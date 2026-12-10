@@ -1,0 +1,51 @@
+# Tailwind standalone CLI (dev tool only, download it per machine)
+tailwindcss.exe
+tailwindcss
+tailwindcss-*
+
+# Generated CSS (rebuilt with the CLI)
+# Uncomment the next line if you want to rebuild on every machine.
+# Leave it commented if you want to commit the built file so the project works without the CLI.
+# public/assets/vendor/tailwind/tailwind.css
+
+# Environment and local config (passwords, keys)
+.env
+.env.*
+config/*.local.php
+
+# Logs
+storage/logs/*
+!storage/logs/.gitkeep
+
+# User uploads (keep the folder, ignore the files)
+public/assets/uploads/*
+!public/assets/uploads/.gitkeep
+
+# Composer (if you add it later)
+/vendor/
+composer.phar
+
+# Node (if you ever use npm instead of the standalone CLI)
+node_modules/
+npm-debug.log*
+
+# Database dumps and backups
+*.sql.bak
+*.dump
+backup/
+
+# IDE and editor files
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Temporary files
+*.tmp
+*.swp
+*~

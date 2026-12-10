@@ -1,0 +1,12 @@
+/*
+ * Tailwind CSS v3 source entry file.
+ *
+ * Build once (minified):
+ *   npm run css:build
+ *
+ * Watch for changes during development:
+ *   npm run css:watch
+ */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

@@ -1,0 +1,15 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Copy this file to config/database.local.php and set your local credentials.
+ * config/*.local.php is ignored by Git.
+ */
+return [
+    'host' => '127.0.0.1',
+    'port' => 3306,
+    'database' => 'taxi_system',
+    'username' => 'root',
+    'password' => '',
+];

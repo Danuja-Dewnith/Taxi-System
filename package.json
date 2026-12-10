@@ -1,0 +1,12 @@
+{
+  "name": "taxi-system",
+  "private": true,
+  "description": "Taxi System PHP MVC application with internal Tailwind CSS",
+  "scripts": {
+    "css:build": "node ./node_modules/tailwindcss/lib/cli.js -i ./src/input.css -o ./public/assets/vendor/tailwind/tailwind.css --minify",
+    "css:watch": "node ./node_modules/tailwindcss/lib/cli.js -i ./src/input.css -o ./public/assets/vendor/tailwind/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.19"
+  }
+}

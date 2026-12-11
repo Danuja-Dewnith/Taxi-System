@@ -6,6 +6,7 @@
  * @var string $pageTitle
  * @var array<string, mixed> $appConfig
  * @var array{type: string, message: string}|null $flash
+ * @var array<string, mixed>|null $authUser
  * @var callable $e
  * @var callable $url
  * @var callable $asset
@@ -29,10 +30,35 @@ $title = isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' — ' . $appNam
                 <span><?= $e($appName) ?></span>
             </a>
 
-            <nav class="flex items-center gap-3">
+            <nav class="flex items-center gap-2 sm:gap-3">
+                <a href="<?= $e($url('/')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
+                    Home
+                </a>
+                <a href="<?= $e($url('/pay')) ?>" class="px-3 py-2 rounded-lg text-sm font-semibold bg-amber-400/20 text-amber-300 hover:bg-amber-400/30 transition">
+                    Driver Payment
+                </a>
                 <a href="<?= $e($url('/bookings')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
                     Bookings
                 </a>
+                <?php if (!empty($authUser) && is_array($authUser)): ?>
+                    <?php $dashUrl = ($authUser['role'] ?? '') === 'admin' ? '/admin/dashboard' : '/driver/dashboard'; ?>
+                    <a href="<?= $e($url($dashUrl)) ?>" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 hover:bg-slate-700 transition">
+                        <?= $e(($authUser['name'] ?? 'User') . ' · ' . ucfirst((string) ($authUser['role'] ?? ''))) ?>
+                    </a>
+                    <form method="POST" action="<?= $e($url('/logout')) ?>" class="inline">
+                        <input type="hidden" name="_token" value="<?= $e($csrfToken ?? '') ?>">
+                        <button type="submit" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+                            Sign Out
+                        </button>
+                    </form>
+                <?php else: ?>
+                    <a href="<?= $e($url('/driver/login')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
+                        Driver Login
+                    </a>
+                    <a href="<?= $e($url('/admin/login')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
+                        Admin Login
+                    </a>
+                <?php endif; ?>
                 <a href="<?= $e($url('/bookings/create')) ?>" class="px-4 py-2 rounded-lg text-sm font-semibold bg-amber-400 text-slate-900 hover:bg-amber-300 transition">
                     + New Booking
                 </a>

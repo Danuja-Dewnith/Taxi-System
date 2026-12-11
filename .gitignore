@@ -11,11 +11,14 @@ tailwindcss-*
 # Environment and local config (passwords, keys)
 .env
 .env.*
+!.env.example
 config/*.local.php
 
-# Logs
+# Logs & security rate limit buckets
 storage/logs/*
 !storage/logs/.gitkeep
+storage/rate_limits/*
+!storage/rate_limits/.gitkeep
 
 # User uploads (keep the folder, ignore the files)
 public/assets/uploads/*

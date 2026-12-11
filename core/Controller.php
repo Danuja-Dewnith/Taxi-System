@@ -17,7 +17,7 @@ class Controller
         $this->basePath = rtrim($basePath, '/');
     }
 
-    protected function render(string $view, array $data = [], string $layout = 'main'): void
+    protected function render(string $view, array $data = [], ?string $layout = 'main'): void
     {
         $viewsRoot = realpath(dirname(__DIR__) . '/app/Views');
         if ($viewsRoot === false) {
@@ -25,13 +25,13 @@ class Controller
         }
 
         $viewPath = $this->resolveViewPath($viewsRoot, $view);
-        $layoutPath = $this->resolveViewPath($viewsRoot, 'layouts/' . $layout);
 
         $helpers = [
             'appConfig' => $this->appConfig,
             'basePath' => $this->basePath,
             'csrfToken' => $this->csrfToken(),
             'flash' => $this->pullFlash(),
+            'authUser' => Security::currentAuthUser(),
             'e' => static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'),
             'url' => fn(string $path = '/'): string => $this->url($path),
             'asset' => fn(string $path): string => $this->url('/' . ltrim($path, '/')),
@@ -40,7 +40,65 @@ class Controller
         $shared = array_merge($helpers, $data);
         $content = $this->renderFile($viewPath, $shared);
 
+        if ($layout === null || $layout === '') {
+            echo $content;
+            return;
+        }
+
+        $layoutPath = $this->resolveViewPath($viewsRoot, 'layouts/' . $layout);
         echo $this->renderFile($layoutPath, array_merge($shared, ['content' => $content]));
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    protected function json(array $payload, int $status = 200): void
+    {
+        Security::sendNoCacheHeaders();
+        http_response_code($status);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    protected function authUser(): ?array
+    {
+        return Security::currentAuthUser();
+    }
+
+    /**
+     * Enforce that the current visitor is authenticated with the exact required role.
+     *
+     * @return array<string, mixed>
+     */
+    protected function requireRole(string $role): array
+    {
+        Security::sendNoCacheHeaders();
+        $user = Security::currentAuthUser();
+        $loginPath = $role === 'admin' ? '/admin/login' : '/driver/login';
+
+        if ($user === null) {
+            Security::auditLog('unauthorized_access', [
+                'required_role' => $role,
+                'reason' => 'unauthenticated',
+                'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+            ]);
+            $this->redirect($loginPath, 'info', 'Please sign in to access this portal.');
+        }
+
+        if (($user['role'] ?? '') !== $role) {
+            Security::auditLog('unauthorized_access', [
+                'required_role' => $role,
+                'actual_role' => $user['role'] ?? 'none',
+                'username' => $user['username'] ?? 'unknown',
+                'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+            ]);
+            $this->redirect($loginPath, 'error', 'You do not have permission to access that portal.');
+        }
+
+        return $user;
     }
 
     protected function redirect(string $path, ?string $flashType = null, ?string $flashMessage = null): void

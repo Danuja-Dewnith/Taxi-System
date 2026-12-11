@@ -13,22 +13,7 @@ if (PHP_SAPI === 'cli-server') {
     }
 }
 
-if (session_status() === PHP_SESSION_NONE) {
-    session_start();
-}
-
 $rootDir = dirname(__DIR__);
-$appConfig = require $rootDir . '/config/app.php';
-
-date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
-
-if (!empty($appConfig['debug'])) {
-    error_reporting(E_ALL);
-    ini_set('display_errors', '1');
-} else {
-    error_reporting(0);
-    ini_set('display_errors', '0');
-}
 
 // Lightweight PSR-4 autoloader (no Composer required yet).
 spl_autoload_register(static function (string $class) use ($rootDir): void {
@@ -48,6 +33,25 @@ spl_autoload_register(static function (string $class) use ($rootDir): void {
         }
     }
 });
+
+// Load .env variables from project root before reading config files.
+Core\Env::load($rootDir . '/.env');
+
+// Start hardened session and send HTTP security headers.
+Core\Security::startHardenedSession();
+Core\Security::sendSecurityHeaders();
+
+$appConfig = require $rootDir . '/config/app.php';
+
+date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
+
+if (!empty($appConfig['debug'])) {
+    error_reporting(E_ALL);
+    ini_set('display_errors', '1');
+} else {
+    error_reporting(0);
+    ini_set('display_errors', '0');
+}
 
 if (PHP_SAPI === 'cli-server') {
     $basePath = '';

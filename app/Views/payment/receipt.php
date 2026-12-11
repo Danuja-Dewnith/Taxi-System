@@ -1,0 +1,50 @@
+<?php
+/** @var array $receipt @var bool $print @var callable|null $url */
+$e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$url = $url ?? static fn(string $path = '/'): string => $path;
+$months = array_map(fn ($m) => date('M Y', strtotime($m . '-01')), $receipt['months']);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Receipt <?= $e($receipt['reference']) ?> | MeterGo</title>
+    <style>
+        body { margin: 0; padding: 24px; font: 14px/1.5 system-ui, sans-serif; color: #1c2530; background: #f4f6fa; }
+        .sheet { max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #dfe6ee; border-radius: 12px; padding: 28px; }
+        h1 { margin: 0 0 2px; font-size: 20px; color: #0b3a5f; }
+        .muted { color: #6b7684; font-size: 12px; }
+        .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef1f5; }
+        .row.total { border: 0; border-top: 2px solid #0b3a5f; margin-top: 6px; font-weight: 800; font-size: 16px; }
+        .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+        button { margin-top: 18px; width: 100%; height: 40px; border: 0; border-radius: 99px; background: #ffc400; font-weight: 700; cursor: pointer; }
+        .back-link { display: block; margin-top: 10px; text-align: center; font-size: 12px; font-weight: 600; color: #0b3a5f; text-decoration: none; }
+        .back-link:hover { text-decoration: underline; }
+        @media print { body { background: #fff; padding: 0; } .sheet { border: 0; } button, .back-link { display: none; } }
+    </style>
+</head>
+<body>
+<div class="sheet">
+    <h1>MeterGo · Payment receipt</h1>
+    <div class="muted">Vehicle revenue licence fee</div>
+    <div style="height:14px"></div>
+
+    <div class="row"><span>Reference</span><b class="mono"><?= $e($receipt['reference']) ?></b></div>
+    <div class="row"><span>Date &amp; time</span><span><?= $e($receipt['paid_at_label']) ?></span></div>
+    <div class="row"><span>Driver</span><span><?= $e($receipt['driver']['name']) ?></span></div>
+    <div class="row"><span>NIC</span><span class="mono"><?= $e($receipt['driver']['nic']) ?></span></div>
+    <div class="row"><span>Vehicle</span><span class="mono"><?= $e($receipt['driver']['vehicle_no']) ?></span></div>
+    <div class="row"><span>Period</span><span><?= $e(implode(', ', $months)) ?></span></div>
+    <div class="row"><span>Monthly fleet fee</span><span>LKR <?= number_format($receipt['fee'], 2) ?></span></div>
+    <div class="row"><span>Late fee</span><span>LKR <?= number_format($receipt['late_fee'], 2) ?></span></div>
+    <div class="row"><span>Gateway service charge</span><span>LKR <?= number_format($receipt['gateway_fee'], 2) ?></span></div>
+    <div class="row total"><span>Amount paid</span><span>LKR <?= number_format($receipt['amount'], 2) ?></span></div>
+
+    <button onclick="window.print()">Print / Save as PDF</button>
+    <a class="back-link" href="<?= $e($url('/pay')) ?>">Make another payment</a>
+    <a class="back-link" href="<?= $e($url('/')) ?>">Back to Home</a>
+</div>
+<?php if (!empty($print)): ?><script>window.addEventListener('load', () => window.print());</script><?php endif; ?>
+</body>
+</html>

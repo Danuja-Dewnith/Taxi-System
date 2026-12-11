@@ -3,9 +3,9 @@
 declare(strict_types=1);
 
 $config = [
-    'name' => 'Taxi System',
+    'name' => getenv('APP_NAME') ?: 'MeterGo',
     'env' => getenv('APP_ENV') ?: 'development',
-    'debug' => (getenv('APP_DEBUG') ?: 'true') === 'true',
+    'debug' => strtolower((string) (getenv('APP_DEBUG') ?: 'true')) === 'true',
     'timezone' => getenv('APP_TIMEZONE') ?: 'Asia/Colombo',
     'currency' => 'LKR',
 ];

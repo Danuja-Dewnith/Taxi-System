@@ -35,7 +35,8 @@ class AuthService
     }
 
     /**
-     * Authenticate an administrator strictly against accesslevel = 'ADMIN'.
+     * Authenticate an administrator or operator via the Admin Portal login.
+     * Strictly accepts accesslevel in ['ADMIN', 'OPERATOR'] and assigns the exact role.
      *
      * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
      */
@@ -59,8 +60,8 @@ class AuthService
         }
 
         try {
-            // Strict least-privilege check: only ADMIN accounts may enter the Admin Portal.
-            $account = UserAccount::findByUsernameAndRole($cleanUser, 'ADMIN');
+            // Strict least-privilege check: only ADMIN or OPERATOR accounts may sign in here.
+            $account = UserAccount::findByUsernameAndRoles($cleanUser, ['ADMIN', 'OPERATOR']);
         } catch (PDOException|RuntimeException $exception) {
             Security::auditLog('db_error', ['portal' => 'admin', 'error' => $exception->getMessage()]);
             return $this->fail(503, 'Authentication service is temporarily unavailable.');
@@ -79,21 +80,29 @@ class AuthService
         }
 
         $accountUsername = (string) $account['username'];
+        $accessLevel = strtoupper(trim((string) ($account['accesslevel'] ?? '')));
+        $role = $accessLevel === 'OPERATOR' ? 'operator' : 'admin';
+
         if ($verification['needsRehash']) {
-            $this->upgradeAccountPassword($accountUsername, 'ADMIN', $password);
+            $this->upgradeAccountPassword($accountUsername, $accessLevel, $password);
         }
 
         $this->clearRateLimits('admin', $cleanUser);
-        Security::auditLog('login_success', ['portal' => 'admin', 'username' => $accountUsername]);
+        Security::auditLog('login_success', [
+            'portal' => 'admin',
+            'username' => $accountUsername,
+            'role' => $role,
+            'accesslevel' => $accessLevel,
+        ]);
 
         return [
             'ok' => true,
             'status' => 200,
             'user' => [
-                'role' => 'admin',
+                'role' => $role,
                 'username' => $accountUsername,
                 'name' => ucfirst($accountUsername),
-                'accesslevel' => 'ADMIN',
+                'accesslevel' => $accessLevel,
             ],
             'error' => null,
         ];

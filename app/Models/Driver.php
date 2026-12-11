@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
+use PDOException;
 
 /**
  * Maps to the `Driver` table in the `taxi` database (zero raw SQL).
@@ -24,7 +25,79 @@ class Driver extends Model
         'ownerID',
         'contact2',
         'IDNumber',
+        'activestate',
     ];
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function allDrivers(): array
+    {
+        return self::query()
+            ->orderBy('driverID', 'ASC')
+            ->get();
+    }
+
+    public static function nextDriverId(): string
+    {
+        $rows = self::query()->select(['driverID'])->get();
+        $max = 0;
+        foreach ($rows as $row) {
+            if (preg_match('/(\d+)$/', (string) ($row['driverID'] ?? ''), $m) === 1) {
+                $max = max($max, (int) $m[1]);
+            }
+        }
+        return 'DRV' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    public static function createDriver(array $attributes): void
+    {
+        try {
+            self::create($attributes);
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
+                unset($attributes['activestate']);
+                self::create($attributes);
+                return;
+            }
+            throw $exception;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    public static function updateDriver(string $driverId, array $attributes): int
+    {
+        try {
+            return self::updateWhere(['driverID' => $driverId], $attributes, 1);
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
+                unset($attributes['activestate']);
+                return self::updateWhere(['driverID' => $driverId], $attributes, 1);
+            }
+            throw $exception;
+        }
+    }
+
+    /**
+     * Returns true if Driver.activestate was updated directly, false if the column hasn't been added yet.
+     */
+    public static function setActiveState(string $driverId, int $active): bool
+    {
+        try {
+            self::updateWhere(['driverID' => $driverId], ['activestate' => $active === 1 ? 1 : 0], 1);
+            return true;
+        } catch (PDOException $exception) {
+            if ($exception->getCode() === '42S22') {
+                return false;
+            }
+            throw $exception;
+        }
+    }
 
     /**
      * @return array<string, mixed>|null

@@ -33,8 +33,14 @@ class AuthController extends Controller
     {
         Security::sendNoCacheHeaders();
         $user = $this->authUser();
-        if ($user !== null && ($user['role'] ?? '') === 'admin') {
-            $this->redirect('/admin/dashboard');
+        if ($user !== null) {
+            $role = (string) ($user['role'] ?? '');
+            if ($role === 'admin') {
+                $this->redirect('/admin/dashboard');
+            }
+            if ($role === 'operator') {
+                $this->redirect('/operator/dashboard');
+            }
         }
 
         $this->render('admin_login', [], null);
@@ -84,9 +90,13 @@ class AuthController extends Controller
 
         Security::establishAuthSession($result['user']);
 
+        $redirectPath = ($result['user']['role'] ?? '') === 'operator'
+            ? '/operator/dashboard'
+            : '/admin/dashboard';
+
         $this->json([
             'ok' => true,
-            'redirect' => $this->url('/admin/dashboard'),
+            'redirect' => $this->url($redirectPath),
         ]);
     }
 

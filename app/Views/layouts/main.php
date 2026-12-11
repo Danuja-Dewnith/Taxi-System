@@ -41,7 +41,12 @@ $title = isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' — ' . $appNam
                     Bookings
                 </a>
                 <?php if (!empty($authUser) && is_array($authUser)): ?>
-                    <?php $dashUrl = ($authUser['role'] ?? '') === 'admin' ? '/admin/dashboard' : '/driver/dashboard'; ?>
+                    <?php
+                    $userRole = (string) ($authUser['role'] ?? '');
+                    $dashUrl = $userRole === 'admin'
+                        ? '/admin/dashboard'
+                        : ($userRole === 'operator' ? '/operator/dashboard' : '/driver/dashboard');
+                    ?>
                     <a href="<?= $e($url($dashUrl)) ?>" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 hover:bg-slate-700 transition">
                         <?= $e(($authUser['name'] ?? 'User') . ' · ' . ucfirst((string) ($authUser['role'] ?? ''))) ?>
                     </a>

@@ -25,7 +25,22 @@ class BillDetail extends Model
     public static function recent(int $limit = 5): array
     {
         return self::query()
-            ->select(['refNo', 'price', 'operator', 'DesNO', 'bdate', 'BillType', 'turn', 'CancelState'])
+            ->select([
+                'refNo',
+                'price',
+                'operator',
+                'extMiles',
+                'extDrops',
+                'actype',
+                'DesNO',
+                'btime',
+                'bdate',
+                'BillType',
+                'turn',
+                'CancelState',
+                'NoOfPassenger',
+                'Remarks',
+            ])
             ->orderBy('refNo', 'DESC')
             ->limit($limit)
             ->get();

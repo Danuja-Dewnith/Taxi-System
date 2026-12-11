@@ -22,18 +22,39 @@ class UserAccount extends Model
      */
     public static function findByUsernameAndRole(string $username, string $accessLevel): ?array
     {
+        return self::findByUsernameAndRoles($username, [$accessLevel]);
+    }
+
+    /**
+     * Look up a user account matching username and any of the allowed access levels.
+     *
+     * @param array<int, string> $accessLevels
+     * @return array<string, mixed>|null
+     */
+    public static function findByUsernameAndRoles(string $username, array $accessLevels): ?array
+    {
+        if ($accessLevels === []) {
+            return null;
+        }
+
+        $allowedUpper = array_map(
+            static fn(string $lvl): string => strtoupper(trim($lvl)),
+            $accessLevels
+        );
+
         $row = self::query()
             ->select(['username', 'password', 'accesslevel'])
             ->where('username', $username)
-            ->where('accesslevel', $accessLevel)
+            ->whereIn('accesslevel', $allowedUpper)
             ->first();
 
         if ($row === null) {
             return null;
         }
 
-        // Enforce exact case-normalized role check in PHP as defense-in-depth
-        if (strtoupper(trim((string) ($row['accesslevel'] ?? ''))) !== strtoupper($accessLevel)) {
+        // Defense-in-depth exact role verification in PHP
+        $actual = strtoupper(trim((string) ($row['accesslevel'] ?? '')));
+        if (!in_array($actual, $allowedUpper, true)) {
             return null;
         }
 

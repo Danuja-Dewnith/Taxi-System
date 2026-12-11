@@ -20,7 +20,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Driver Sign In | MeterGo</title>
+    <title>Driver Sign In | AASL Taxi System</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/login.css')) ?>">
 </head>
 <body class="login-page driver">
@@ -32,7 +32,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
         </span>
         <span>
-            <span class="brand-name">MeterGo</span>
+            <span class="brand-name">AASL Taxi System</span>
             <span class="brand-sub">Vehicle Revenue Licence Portal</span>
         </span>
     </a>
@@ -73,7 +73,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
                 <div class="input-wrap">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
                     <input id="username" name="username" type="text" autocomplete="username"
-                           placeholder="Enter username or mobile number" required>
+                           placeholder="Enter Your NIC Number(123456789V, 1234567890123)" required>
                 </div>
             </div>
 
@@ -102,8 +102,6 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </button>
 
-            <div class="or-divider">or</div>
-            <p class="switch-line">Pay without Login <a href="<?= $e($url('/admin/login')) ?>">Sign in here</a></p>
         </form>
     </section>
 </main>

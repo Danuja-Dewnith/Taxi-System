@@ -22,13 +22,76 @@ class Vehicle extends Model
         'driverID',
         'ownerID',
         'activestate',
+        'activeDate',
+        'activeTime',
         'suspendState',
         'turn',
         'Vtype',
+        'Area',
         'turnName',
+        'mnfDate',
+        'IssueDate',
+        'ExpDate',
+        'Remark',
+        'Pagged',
+        'RegDate',
         'currentDriver',
         'TaxiGroupID',
     ];
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function allVehicles(): array
+    {
+        return self::query()
+            ->orderBy('turn', 'ASC')
+            ->get();
+    }
+
+    public static function nextTurnNumber(): int
+    {
+        $row = self::query()
+            ->select(['turn'])
+            ->orderBy('turn', 'DESC')
+            ->first();
+
+        $max = $row !== null ? (int) ($row['turn'] ?? 100) : 100;
+        return max(101, $max + 1);
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    public static function updateVehicle(int $turn, array $attributes): int
+    {
+        return self::updateWhere(['turn' => $turn], $attributes, 1);
+    }
+
+    public static function setActiveState(int $turn, int $active): int
+    {
+        $isActive = $active === 1 ? 1 : 0;
+        return self::updateWhere(
+            ['turn' => $turn],
+            [
+                'activestate' => $isActive,
+                'suspendState' => $isActive === 1 ? 0 : 1,
+            ],
+            1
+        );
+    }
+
+    public static function setActiveStateByDriverId(string $driverId, int $active): int
+    {
+        $isActive = $active === 1 ? 1 : 0;
+        return self::updateWhere(
+            ['driverID' => $driverId],
+            [
+                'activestate' => $isActive,
+                'suspendState' => $isActive === 1 ? 0 : 1,
+            ]
+        );
+    }
 
     /**
      * @return array<string, mixed>|null

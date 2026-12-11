@@ -7,6 +7,7 @@ use App\Controllers\AuthController;
 use App\Controllers\BookingController;
 use App\Controllers\DriverController;
 use App\Controllers\HomeController;
+use App\Controllers\OperatorController;
 use App\Controllers\PaymentController;
 use Core\Router;
 
@@ -40,6 +41,29 @@ $router->get('/forgot-password', [AuthController::class, 'forgotPassword']);
 // Role-protected dashboards
 $router->get('/admin/dashboard', [AdminController::class, 'dashboard']);
 $router->get('/driver/dashboard', [DriverController::class, 'dashboard']);
+$router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
+
+// Protected operator sub-sections & registration pages
+$router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
+$router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
+$router->get('/operator/registration', [OperatorController::class, 'registration']);
+$router->get('/operator/drivers', [OperatorController::class, 'drivers']);
+$router->get('/operator/drivers/create', [OperatorController::class, 'createDriver']);
+$router->post('/operator/drivers', [OperatorController::class, 'storeDriver']);
+$router->post('/operator/drivers/update', [OperatorController::class, 'updateDriver']);
+$router->post('/operator/drivers/toggle', [OperatorController::class, 'toggleDriver']);
+$router->get('/operator/vehicles', [OperatorController::class, 'vehicles']);
+$router->get('/operator/vehicles/create', [OperatorController::class, 'createVehicle']);
+$router->post('/operator/vehicles', [OperatorController::class, 'storeVehicle']);
+$router->post('/operator/vehicles/update', [OperatorController::class, 'updateVehicle']);
+$router->post('/operator/vehicles/toggle', [OperatorController::class, 'toggleVehicle']);
+$router->get('/operator/sale-end', [OperatorController::class, 'saleEnd']);
+$router->get('/operator/bills', [OperatorController::class, 'bills']);
+$router->get('/operator/bills/{id}', [OperatorController::class, 'billDetail']);
+$router->get('/operator/reports', [OperatorController::class, 'reports']);
+$router->get('/operator/notifications', [OperatorController::class, 'notifications']);
+$router->get('/operator/help', [OperatorController::class, 'help']);
+$router->get('/operator/profile', [OperatorController::class, 'profile']);
 
 // Legacy / direct login path redirects
 $router->get('/driver_login.php', [AuthController::class, 'redirectToDriverLogin']);

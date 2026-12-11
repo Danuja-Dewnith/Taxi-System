@@ -77,7 +77,7 @@ class Controller
     {
         Security::sendNoCacheHeaders();
         $user = Security::currentAuthUser();
-        $loginPath = $role === 'admin' ? '/admin/login' : '/driver/login';
+        $loginPath = $role === 'driver' ? '/driver/login' : '/admin/login';
 
         if ($user === null) {
             Security::auditLog('unauthorized_access', [
@@ -88,14 +88,22 @@ class Controller
             $this->redirect($loginPath, 'info', 'Please sign in to access this portal.');
         }
 
-        if (($user['role'] ?? '') !== $role) {
+        $actualRole = (string) ($user['role'] ?? '');
+        if ($actualRole !== $role) {
             Security::auditLog('unauthorized_access', [
                 'required_role' => $role,
-                'actual_role' => $user['role'] ?? 'none',
+                'actual_role' => $actualRole !== '' ? $actualRole : 'none',
                 'username' => $user['username'] ?? 'unknown',
                 'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
             ]);
-            $this->redirect($loginPath, 'error', 'You do not have permission to access that portal.');
+
+            $roleDashboards = [
+                'admin' => '/admin/dashboard',
+                'operator' => '/operator/dashboard',
+                'driver' => '/driver/dashboard',
+            ];
+            $target = $roleDashboards[$actualRole] ?? $loginPath;
+            $this->redirect($target, 'error', 'You do not have permission to access that portal.');
         }
 
         return $user;

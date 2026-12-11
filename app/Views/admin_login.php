@@ -20,7 +20,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Administrator Sign In | MeterGo</title>
+    <title>Administrator Sign In | AASL Taxi System</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/login.css')) ?>">
 </head>
 <body class="login-page admin">
@@ -32,7 +32,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
         </span>
         <span>
-            <span class="brand-name">MeterGo</span>
+            <span class="brand-name">AASL Taxi System</span>
             <span class="brand-sub">Enterprise Fleet Operations</span>
         </span>
     </a>
@@ -89,8 +89,6 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 012 2v14a2 2 0 01-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg>
             </button>
 
-            <div class="or-divider">or</div>
-            <p class="switch-line">Are you a driver? <a href="<?= $e($url('/driver/login')) ?>">Sign in here</a></p>
         </form>
     </section>
 </main>

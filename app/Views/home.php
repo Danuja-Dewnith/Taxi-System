@@ -40,7 +40,12 @@ $authUser = $authUser ?? null;
             <a class="nav-link" href="<?= $e($url('/pay')) ?>">Driver Payment</a>
             <a class="nav-link" href="<?= $e($url('/bookings')) ?>">Bookings</a>
             <?php if (is_array($authUser)): ?>
-                <?php $dashUrl = ($authUser['role'] ?? '') === 'admin' ? '/admin/dashboard' : '/driver/dashboard'; ?>
+                <?php
+                $userRole = (string) ($authUser['role'] ?? '');
+                $dashUrl = $userRole === 'admin'
+                    ? '/admin/dashboard'
+                    : ($userRole === 'operator' ? '/operator/dashboard' : '/driver/dashboard');
+                ?>
                 <a class="user-pill" href="<?= $e($url($dashUrl)) ?>">
                     <?= $e(($authUser['name'] ?? 'User') . ' (' . ucfirst((string) ($authUser['role'] ?? '')) . ')') ?>
                 </a>

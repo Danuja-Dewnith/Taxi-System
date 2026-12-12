@@ -77,13 +77,15 @@ return static function (array $old = [], array $errors = []): array {
         return $field($cls, $o['key'] ?? $name, $inner);
     };
 
-    /** Select. $options is a list of strings, or value => text. Options: placeholder, required, span, default, value, key */
+    /** Select. $options is a list of strings, or value => text. Options: placeholder, required, span, default, value, key, assoc */
     $select = static function (string $text, string $name, array $options, array $o = []) use ($old, $e, $label, $field): string {
         $req     = $o['required'] ?? true;
         $current = (string) (is_array($o['value'] ?? null) ? '' : ($o['value'] ?? ($old[$name] ?? ($o['default'] ?? ''))));
+        $isList  = !($o['assoc'] ?? false)
+            && ($options === [] || array_keys($options) === range(0, count($options) - 1));
         $opts    = '<option value="">' . $e($o['placeholder'] ?? 'Select') . '</option>';
         foreach ($options as $k => $t) {
-            $v = is_int($k) ? (string) $t : (string) $k;
+            $v = $isList ? (string) $t : (string) $k;
             $opts .= '<option value="' . $e($v) . '"' . ($v === $current ? ' selected' : '') . '>' . $e($t) . '</option>';
         }
         $inner = $label($text, $req, false)
@@ -93,16 +95,18 @@ return static function (array $old = [], array $errors = []): array {
 
     /** Sri Lankan mobile number with a fixed +94 prefix. */
     $phone = static function (string $text, string $name, array $o = []) use ($old, $e, $label, $field): string {
-        $inner = $label($text, true, false)
+        $req = $o['required'] ?? true;
+        $inner = $label($text, $req, $o['optional'] ?? !$req)
             . '<div class="phone"><b>+94</b><input type="tel" name="' . $e($name) . '" inputmode="tel"'
-            . ' placeholder="' . $e($o['placeholder'] ?? '77 482 9104') . '" value="' . $e($old[$name] ?? '') . '" required></div>';
+            . ' placeholder="' . $e($o['placeholder'] ?? '77 482 9104') . '" value="' . $e($old[$name] ?? '') . '"'
+            . ($req ? ' required' : '') . ' ' . ($o['attrs'] ?? '') . '></div>';
         return $field(($o['span'] ?? false) ? 'span2' : '', $name, $inner);
     };
 
     /** Password field with a show/hide button. Never repopulated. */
-    $password = static function (string $text, string $name, string $placeholder) use ($e, $label, $field, $icon): string {
-        $inner = $label($text, true, false)
-            . '<div class="pw"><input type="password" name="' . $e($name) . '" placeholder="' . $e($placeholder) . '" autocomplete="new-password" required>'
+    $password = static function (string $text, string $name, string $placeholder, bool $required = true) use ($e, $label, $field, $icon): string {
+        $inner = $label($text, $required, !$required)
+            . '<div class="pw"><input type="password" name="' . $e($name) . '" placeholder="' . $e($placeholder) . '" autocomplete="new-password"' . ($required ? ' required' : '') . '>'
             . '<button type="button" data-toggle-pw aria-label="Show password">' . $icon('eye') . '</button></div>';
         return $field('', $name, $inner);
     };

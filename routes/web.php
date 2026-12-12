@@ -32,6 +32,8 @@ $router->get('/View/payment/index.php', [PaymentController::class, 'redirectToPa
 
 // Authentication pages & CSRF-protected endpoints
 $router->get('/driver/login', [AuthController::class, 'driverLogin']);
+$router->get('/driver/first-login', [AuthController::class, 'driverFirstLogin']);
+$router->post('/driver/first-login', [AuthController::class, 'submitDriverFirstLogin']);
 $router->get('/admin/login', [AuthController::class, 'adminLogin']);
 $router->post('/auth/driver-login', [AuthController::class, 'submitDriverLogin']);
 $router->post('/auth/admin-login', [AuthController::class, 'submitAdminLogin']);
@@ -41,6 +43,9 @@ $router->get('/forgot-password', [AuthController::class, 'forgotPassword']);
 // Role-protected dashboards
 $router->get('/admin/dashboard', [AdminController::class, 'dashboard']);
 $router->get('/driver/dashboard', [DriverController::class, 'dashboard']);
+$router->get('/driver/payments', [DriverController::class, 'payments']);
+$router->get('/driver/trips', [DriverController::class, 'trips']);
+$router->get('/driver/profile', [DriverController::class, 'profile']);
 $router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
 
 // Protected operator sub-sections & registration pages
@@ -52,6 +57,11 @@ $router->get('/operator/drivers/create', [OperatorController::class, 'createDriv
 $router->post('/operator/drivers', [OperatorController::class, 'storeDriver']);
 $router->post('/operator/drivers/update', [OperatorController::class, 'updateDriver']);
 $router->post('/operator/drivers/toggle', [OperatorController::class, 'toggleDriver']);
+$router->get('/operator/owners', [OperatorController::class, 'owners']);
+$router->get('/operator/owners/create', [OperatorController::class, 'createOwner']);
+$router->post('/operator/owners', [OperatorController::class, 'storeOwner']);
+$router->post('/operator/owners/update', [OperatorController::class, 'updateOwner']);
+$router->post('/operator/owners/toggle', [OperatorController::class, 'toggleOwner']);
 $router->get('/operator/vehicles', [OperatorController::class, 'vehicles']);
 $router->get('/operator/vehicles/create', [OperatorController::class, 'createVehicle']);
 $router->post('/operator/vehicles', [OperatorController::class, 'storeVehicle']);

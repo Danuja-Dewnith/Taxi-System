@@ -11,16 +11,17 @@ $months = array_map(fn ($m) => date('M Y', strtotime($m . '-01')), $receipt['mon
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Receipt <?= $e($receipt['reference']) ?> | MeterGo</title>
     <style>
-        body { margin: 0; padding: 24px; font: 14px/1.5 system-ui, sans-serif; color: #1c2530; background: #f4f6fa; }
-        .sheet { max-width: 460px; margin: 0 auto; background: #fff; border: 1px solid #dfe6ee; border-radius: 12px; padding: 28px; }
-        h1 { margin: 0 0 2px; font-size: 20px; color: #0b3a5f; }
-        .muted { color: #6b7684; font-size: 12px; }
-        .row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid #eef1f5; }
-        .row.total { border: 0; border-top: 2px solid #0b3a5f; margin-top: 6px; font-weight: 800; font-size: 16px; }
+        body { margin: 0; padding: 32px; font: 15px/1.55 system-ui, sans-serif; color: #1c2530; background: #f4f6fa; }
+        .sheet { max-width: 560px; margin: 0 auto; background: #fff; border: 1px solid #dfe6ee; border-radius: 14px; padding: 36px; }
+        h1 { margin: 0 0 4px; font-size: 24px; color: #0b3a5f; }
+        .muted { color: #6b7684; font-size: 14px; }
+        .row { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #eef1f5; }
+        .row.total { border: 0; border-top: 2px solid #0b3a5f; margin-top: 8px; font-weight: 800; font-size: 18px; }
         .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
-        button { margin-top: 18px; width: 100%; height: 40px; border: 0; border-radius: 99px; background: #ffc400; font-weight: 700; cursor: pointer; }
-        .back-link { display: block; margin-top: 10px; text-align: center; font-size: 12px; font-weight: 600; color: #0b3a5f; text-decoration: none; }
+        button { margin-top: 22px; width: 100%; height: 46px; border: 0; border-radius: 99px; background: #ffc400; font: inherit; font-weight: 700; cursor: pointer; }
+        .back-link { display: block; margin-top: 12px; text-align: center; font-size: 14px; font-weight: 600; color: #0b3a5f; text-decoration: none; }
         .back-link:hover { text-decoration: underline; }
+        @media (max-width: 520px) { body { padding: 16px; } .sheet { padding: 24px; } .row { gap: 10px; } }
         @media print { body { background: #fff; padding: 0; } .sheet { border: 0; } button, .back-link { display: none; } }
     </style>
 </head>

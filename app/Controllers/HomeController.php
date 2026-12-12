@@ -52,7 +52,7 @@ class HomeController extends Controller
             // Connected to server, failed listing tables
         }
 
-        $expected = ['user_account', 'driver', 'vehicle', 'owner', 'billdetail'];
+        $expected = ['user_account', 'owner', 'driver', 'turn', 'vehicle', 'billdetail'];
         $lowerTables = array_map('strtolower', $tables);
         $missing = array_values(array_diff($expected, $lowerTables));
 

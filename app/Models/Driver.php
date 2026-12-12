@@ -5,27 +5,25 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
-use PDOException;
 
 /**
- * Maps to the `Driver` table in the `taxi` database (zero raw SQL).
+ * Maps to the `driver` table in the `taxi` database (zero raw SQL).
  */
 class Driver extends Model
 {
-    protected static string $table = 'Driver';
-    protected static string $primaryKey = 'driverID';
+    protected static string $table = 'driver';
+    protected static string $primaryKey = 'driver_id';
 
     /** @var array<int, string> */
     protected static array $fillable = [
-        'driverID',
+        'owner_id',
         'name',
+        'nic_number',
         'address1',
         'address2',
         'contact',
-        'ownerID',
         'contact2',
-        'IDNumber',
-        'activestate',
+        'is_active',
     ];
 
     /**
@@ -34,81 +32,62 @@ class Driver extends Model
     public static function allDrivers(): array
     {
         return self::query()
-            ->orderBy('driverID', 'ASC')
+            ->orderBy('driver_id', 'ASC')
             ->get();
     }
 
-    public static function nextDriverId(): string
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function findByOwnerId(int $ownerId): array
     {
-        $rows = self::query()->select(['driverID'])->get();
-        $max = 0;
-        foreach ($rows as $row) {
-            if (preg_match('/(\d+)$/', (string) ($row['driverID'] ?? ''), $m) === 1) {
-                $max = max($max, (int) $m[1]);
-            }
-        }
-        return 'DRV' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return self::query()
+            ->where('owner_id', $ownerId)
+            ->orderBy('driver_id', 'ASC')
+            ->get();
+    }
+
+    /**
+     * Insert a new driver and return the auto-increment `driver_id`.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function createDriver(array $attributes): int
+    {
+        return self::create($attributes);
     }
 
     /**
      * @param array<string, mixed> $attributes
      */
-    public static function createDriver(array $attributes): void
+    public static function updateDriver(int $driverId, array $attributes): int
     {
-        try {
-            self::create($attributes);
-        } catch (PDOException $exception) {
-            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
-                unset($attributes['activestate']);
-                self::create($attributes);
-                return;
-            }
-            throw $exception;
-        }
+        return self::updateWhere(['driver_id' => $driverId], $attributes, 1);
+    }
+
+    public static function setActiveState(int $driverId, int $active): bool
+    {
+        self::updateWhere(['driver_id' => $driverId], ['is_active' => $active === 1 ? 1 : 0], 1);
+        return true;
     }
 
     /**
-     * @param array<string, mixed> $attributes
-     */
-    public static function updateDriver(string $driverId, array $attributes): int
-    {
-        try {
-            return self::updateWhere(['driverID' => $driverId], $attributes, 1);
-        } catch (PDOException $exception) {
-            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
-                unset($attributes['activestate']);
-                return self::updateWhere(['driverID' => $driverId], $attributes, 1);
-            }
-            throw $exception;
-        }
-    }
-
-    /**
-     * Returns true if Driver.activestate was updated directly, false if the column hasn't been added yet.
-     */
-    public static function setActiveState(string $driverId, int $active): bool
-    {
-        try {
-            self::updateWhere(['driverID' => $driverId], ['activestate' => $active === 1 ? 1 : 0], 1);
-            return true;
-        } catch (PDOException $exception) {
-            if ($exception->getCode() === '42S22') {
-                return false;
-            }
-            throw $exception;
-        }
-    }
-
-    /**
+     * Look up a driver by integer driver_id (also tolerates "DRV001" / "#1" formats).
+     *
+     * @param int|string $driverId
      * @return array<string, mixed>|null
      */
-    public static function findById(string $driverId): ?array
+    public static function findById($driverId): ?array
     {
-        return self::find($driverId);
+        $id = self::parseNumericId($driverId);
+        if ($id <= 0) {
+            return null;
+        }
+        return self::find($id);
     }
 
     /**
-     * Look up a driver by driverID, NIC (IDNumber), or mobile number (contact/contact2).
+     * Look up a driver by driver_id, NIC (nic_number), or mobile number (contact/contact2).
      *
      * @return array<string, mixed>|null
      */
@@ -119,10 +98,23 @@ class Driver extends Model
             return null;
         }
 
+        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
+
+        $numericId = self::parseNumericId($clean);
+        if ($numericId > 0) {
+            $byId = self::query()
+                ->select($cols)
+                ->where('driver_id', $numericId)
+                ->first();
+            if ($byId !== null) {
+                return $byId;
+            }
+        }
+
+        $normalizedNic = strtoupper(preg_replace('/\s+/', '', $clean) ?? '');
         $direct = self::query()
-            ->select(['driverID', 'name', 'address1', 'address2', 'contact', 'ownerID', 'contact2', 'IDNumber'])
-            ->where('driverID', $clean)
-            ->orWhere('IDNumber', $clean)
+            ->select($cols)
+            ->where('nic_number', $normalizedNic)
             ->orWhere('contact', $clean)
             ->orWhere('contact2', $clean)
             ->first();
@@ -135,9 +127,7 @@ class Driver extends Model
         $digits = preg_replace('/\D+/', '', $clean) ?? '';
         if (strlen($digits) >= 9) {
             $targetLast9 = substr($digits, -9);
-            $rows = self::query()
-                ->select(['driverID', 'name', 'address1', 'address2', 'contact', 'ownerID', 'contact2', 'IDNumber'])
-                ->get();
+            $rows = self::query()->select($cols)->get();
 
             foreach ($rows as $row) {
                 foreach (['contact', 'contact2'] as $col) {
@@ -157,22 +147,26 @@ class Driver extends Model
      */
     public static function findByNic(string $normalizedNic): ?array
     {
+        $clean = strtoupper(preg_replace('/\s+/', '', trim($normalizedNic)) ?? '');
+        if ($clean === '') {
+            return null;
+        }
+
+        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
+
         $direct = self::query()
-            ->select(['driverID', 'name', 'address1', 'address2', 'contact', 'ownerID', 'contact2', 'IDNumber'])
-            ->where('IDNumber', $normalizedNic)
+            ->select($cols)
+            ->where('nic_number', $clean)
             ->first();
 
         if ($direct !== null) {
             return $direct;
         }
 
-        $rows = self::query()
-            ->select(['driverID', 'name', 'address1', 'address2', 'contact', 'ownerID', 'contact2', 'IDNumber'])
-            ->get();
-
+        $rows = self::query()->select($cols)->get();
         foreach ($rows as $row) {
-            $rowNic = strtoupper(preg_replace('/\s+/', '', (string) ($row['IDNumber'] ?? '')) ?? '');
-            if ($rowNic === $normalizedNic) {
+            $rowNic = strtoupper(preg_replace('/\s+/', '', (string) ($row['nic_number'] ?? '')) ?? '');
+            if ($rowNic === $clean) {
                 return $row;
             }
         }
@@ -183,5 +177,23 @@ class Driver extends Model
     public static function countAll(): int
     {
         return self::query()->count();
+    }
+
+    /**
+     * @param int|string $raw
+     */
+    private static function parseNumericId($raw): int
+    {
+        if (is_int($raw)) {
+            return $raw > 0 ? $raw : 0;
+        }
+        $str = trim((string) $raw);
+        if (ctype_digit($str)) {
+            return (int) $str;
+        }
+        if (preg_match('/^(?:DRV[-_]?|#)?0*(\d+)$/i', $str, $m) === 1) {
+            return (int) $m[1];
+        }
+        return 0;
     }
 }

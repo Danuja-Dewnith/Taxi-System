@@ -69,19 +69,21 @@ class DriverPayment
                     return null;
                 }
 
-                $driverId = (string) $row['driverID'];
+                $driverId = (string) ($row['driver_id'] ?? '');
                 $vehicle = null;
                 try {
-                    $vehicle = Vehicle::findByDriverId($driverId);
+                    if ($driverId !== '') {
+                        $vehicle = Vehicle::findByDriverId($driverId);
+                    }
                 } catch (PDOException|RuntimeException $exception) {
                     // Vehicle optional
                 }
 
-                $status = 'active';
+                $status = (int) ($row['is_active'] ?? 1) === 0 ? 'inactive' : 'active';
                 if ($vehicle !== null) {
-                    if ((int) ($vehicle['suspendState'] ?? 0) === 1) {
+                    if ((int) ($vehicle['is_suspended'] ?? $vehicle['suspendState'] ?? 0) === 1) {
                         $status = 'suspended';
-                    } elseif ((int) ($vehicle['activestate'] ?? 1) === 0) {
+                    } elseif ((int) ($vehicle['is_active'] ?? $vehicle['activestate'] ?? 1) === 0) {
                         $status = 'inactive';
                     }
                 }
@@ -89,10 +91,10 @@ class DriverPayment
                 return [
                     'driver_id' => $driverId,
                     'name' => (string) $row['name'],
-                    'nic' => (string) ($row['IDNumber'] ?? $normalized),
+                    'nic' => (string) ($row['nic_number'] ?? $normalized),
                     'status' => $status,
-                    'vehicle_no' => $vehicle !== null ? (string) ($vehicle['Vnumber'] ?? 'Unassigned') : 'Unassigned',
-                    'vehicle_type' => $vehicle !== null ? (string) ($vehicle['Vtype'] ?? 'Taxi') : 'Taxi',
+                    'vehicle_no' => $vehicle !== null ? (string) ($vehicle['registration_no'] ?? $vehicle['Vnumber'] ?? 'Unassigned') : 'Unassigned',
+                    'vehicle_type' => $vehicle !== null ? (string) ($vehicle['vehicle_type'] ?? $vehicle['Vtype'] ?? 'Taxi') : 'Taxi',
                     'phone' => (string) ($row['contact'] ?? ''),
                 ];
             } catch (PDOException|RuntimeException $exception) {

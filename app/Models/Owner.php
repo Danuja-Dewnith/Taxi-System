@@ -5,26 +5,24 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
-use PDOException;
 
 /**
- * Maps to the `Owner` table in the `taxi` database (zero raw SQL).
+ * Maps to the `owner` table in the `taxi` database (zero raw SQL).
  */
 class Owner extends Model
 {
-    protected static string $table = 'Owner';
-    protected static string $primaryKey = 'ownerID';
+    protected static string $table = 'owner';
+    protected static string $primaryKey = 'owner_id';
 
     /** @var array<int, string> */
     protected static array $fillable = [
-        'ownerID',
         'name',
-        'contact',
+        'nic_number',
         'address1',
         'address2',
-        'IDNumber',
+        'contact',
         'contact2',
-        'activestate',
+        'is_active',
     ];
 
     /**
@@ -33,16 +31,54 @@ class Owner extends Model
     public static function allOwners(): array
     {
         return self::query()
-            ->orderBy('ownerID', 'ASC')
+            ->orderBy('owner_id', 'ASC')
             ->get();
+    }
+
+    /**
+     * @param int|string $ownerId
+     * @return array<string, mixed>|null
+     */
+    public static function findById($ownerId): ?array
+    {
+        $id = is_int($ownerId) ? $ownerId : (ctype_digit(trim((string) $ownerId)) ? (int) trim((string) $ownerId) : 0);
+        if ($id <= 0) {
+            return null;
+        }
+        return self::find($id);
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    public static function findById(string $ownerId): ?array
+    public static function findByNic(string $normalizedNic): ?array
     {
-        return self::find($ownerId);
+        $clean = strtoupper(preg_replace('/\s+/', '', trim($normalizedNic)) ?? '');
+        if ($clean === '') {
+            return null;
+        }
+
+        $direct = self::query()
+            ->select(['owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'])
+            ->where('nic_number', $clean)
+            ->first();
+
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $rows = self::query()
+            ->select(['owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'])
+            ->get();
+
+        foreach ($rows as $row) {
+            $rowNic = strtoupper(preg_replace('/\s+/', '', (string) ($row['nic_number'] ?? '')) ?? '');
+            if ($rowNic === $clean) {
+                return $row;
+            }
+        }
+
+        return null;
     }
 
     public static function countAll(): int
@@ -50,65 +86,27 @@ class Owner extends Model
         return self::query()->count();
     }
 
-    public static function nextOwnerId(): string
+    /**
+     * Insert a new owner and return the auto-increment `owner_id`.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function createOwner(array $attributes): int
     {
-        $rows = self::query()->select(['ownerID'])->get();
-        $max = 0;
-        foreach ($rows as $row) {
-            if (preg_match('/(\d+)$/', (string) ($row['ownerID'] ?? ''), $m) === 1) {
-                $max = max($max, (int) $m[1]);
-            }
-        }
-        return 'OWN' . str_pad((string) ($max + 1), 3, '0', STR_PAD_LEFT);
+        return self::create($attributes);
     }
 
     /**
      * @param array<string, mixed> $attributes
      */
-    public static function createOwner(array $attributes): void
+    public static function updateOwner(int $ownerId, array $attributes): int
     {
-        try {
-            self::create($attributes);
-        } catch (PDOException $exception) {
-            // If optional activestate column is not yet added in Workbench, retry without it.
-            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
-                unset($attributes['activestate']);
-                self::create($attributes);
-                return;
-            }
-            throw $exception;
-        }
+        return self::updateWhere(['owner_id' => $ownerId], $attributes, 1);
     }
 
-    /**
-     * @param array<string, mixed> $attributes
-     */
-    public static function updateOwner(string $ownerId, array $attributes): int
+    public static function setActiveState(int $ownerId, int $active): bool
     {
-        try {
-            return self::updateWhere(['ownerID' => $ownerId], $attributes, 1);
-        } catch (PDOException $exception) {
-            if ($exception->getCode() === '42S22' && array_key_exists('activestate', $attributes)) {
-                unset($attributes['activestate']);
-                return self::updateWhere(['ownerID' => $ownerId], $attributes, 1);
-            }
-            throw $exception;
-        }
-    }
-
-    /**
-     * Returns true if updated in DB, false if `activestate` column is not present yet.
-     */
-    public static function setActiveState(string $ownerId, int $active): bool
-    {
-        try {
-            self::updateWhere(['ownerID' => $ownerId], ['activestate' => $active === 1 ? 1 : 0], 1);
-            return true;
-        } catch (PDOException $exception) {
-            if ($exception->getCode() === '42S22') {
-                return false;
-            }
-            throw $exception;
-        }
+        self::updateWhere(['owner_id' => $ownerId], ['is_active' => $active === 1 ? 1 : 0], 1);
+        return true;
     }
 }

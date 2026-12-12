@@ -10,14 +10,14 @@
  * @var callable $url
  */
 $name = (string) ($driver['name'] ?? $sessionUser['name'] ?? 'Driver');
-$driverId = (string) ($driver['driverID'] ?? $sessionUser['driver_id'] ?? '');
-$nic = (string) ($driver['IDNumber'] ?? $sessionUser['nic'] ?? '-');
+$driverId = (string) ($driver['driver_id'] ?? $sessionUser['driver_id'] ?? '');
+$nic = (string) ($driver['nic_number'] ?? $sessionUser['nic'] ?? '-');
 $phone = (string) ($driver['contact'] ?? $sessionUser['phone'] ?? '-');
 $address = trim(((string) ($driver['address1'] ?? '')) . ', ' . ((string) ($driver['address2'] ?? '')), ', ');
-$vehicleNo = (string) ($vehicle['Vnumber'] ?? $sessionUser['vehicle_no'] ?? 'Unassigned');
-$vehicleType = (string) ($vehicle['Vtype'] ?? $sessionUser['vehicle_type'] ?? '-');
-$turnName = (string) ($vehicle['turnName'] ?? $sessionUser['turn_name'] ?? '-');
-$expDate = (string) ($vehicle['ExpDate'] ?? '-');
+$vehicleNo = (string) ($vehicle['registration_no'] ?? $sessionUser['vehicle_no'] ?? 'Unassigned');
+$vehicleType = (string) ($vehicle['vehicle_type'] ?? $sessionUser['vehicle_type'] ?? '-');
+$turnName = (string) ($vehicle['turn_name'] ?? $sessionUser['turn_name'] ?? '-');
+$expDate = (string) ($vehicle['expiry_date'] ?? '-');
 ?>
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
     <div>

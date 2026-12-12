@@ -1,12 +1,14 @@
 <?php
 /**
- * Operator: Vehicles Management Page (table + pop-up Register & Edit modals).
+ * Operator: Vehicles Management Page (`vehicle` + `turn` + `taxigroups` tables).
  *
  * @var string $title, $name, $initials, $role
  * @var int $unread
  * @var array<int, array<string, mixed>> $vehicles
- * @var array<int, array{id: string, name: string, nic: string}> $owners
- * @var array<string, string> $ownerOptions, $driverOptions
+ * @var array<int, array{id: int, name: string, nic: string}> $owners
+ * @var array<int, array{id: int, owner_id: int, name: string, nic: string, owner_name: string}> $drivers
+ * @var array<string, string> $ownerOptions, $driverOptions, $turnOptions, $taxiGroupOptions
+ * @var int $nextTurnNo
  * @var array<string, int> $stats
  * @var bool $openCreate
  * @var array<string, mixed> $old
@@ -28,8 +30,12 @@ $role = $role ?? 'ASA Operator';
 $unread = (int) ($unread ?? 0);
 $vehicles = $vehicles ?? [];
 $owners = $owners ?? [];
+$drivers = $drivers ?? [];
 $ownerOptions = $ownerOptions ?? [];
 $driverOptions = $driverOptions ?? [];
+$turnOptions = $turnOptions ?? [];
+$taxiGroupOptions = $taxiGroupOptions ?? [];
+$nextTurnNo = (int) ($nextTurnNo ?? 101);
 $stats = $stats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'ac' => 0];
 $openCreate = !empty($openCreate);
 $old = $old ?? [];
@@ -38,12 +44,14 @@ $dbError = $dbError ?? null;
 $activeNav = 'vehicle';
 
 $vehicleTypes = ['Sedan', 'Mini', 'Van', 'SUV', 'Car', 'Three-Wheeler', 'Mini Bus'];
-$vehicleCategories = ['Economy', 'Comfort', 'Premium', 'Van / Group'];
-$fuelTypes = ['Petrol', 'Diesel', 'Hybrid', 'Electric', 'CNG'];
+$capacities = ['F0', 'F1', 'F2', 'F3'];
+$areas = ['R', 'D'];
+$today = date('Y-m-d');
+$nextYear = date('Y-m-d', strtotime('+1 year'));
 
 $makeHelpers = require __DIR__ . '/partials/form_helpers.php';
 $h = $makeHelpers($old, $errors);
-['icon' => $icon, 'input' => $input, 'select' => $select, 'phone' => $phone] = $h;
+['icon' => $icon, 'input' => $input, 'select' => $select] = $h;
 
 $uniqueTypes = [];
 foreach ($vehicles as $v) {
@@ -108,7 +116,7 @@ foreach ($vehicles as $v) {
             <div class="page-head">
                 <div>
                     <h2>Fleet Vehicles Directory</h2>
-                    <p>View registered vehicles, assign owners or drivers, edit details, and activate or deactivate turns.</p>
+                    <p>View registered vehicles, assign owners, drivers and turns, edit details, and manage fleet status.</p>
                 </div>
                 <button type="button" class="btn-primary" data-open-modal="createModal">
                     <?= $icon('plus') ?>Register New Vehicle
@@ -156,7 +164,7 @@ foreach ($vehicles as $v) {
                 <div class="table-head">
                     <div>
                         <h3>Registered Vehicles</h3>
-                        <p>Manage active status, owner/driver assignments, and permit expiry dates.</p>
+                        <p>Manage active status, owner/driver assignments, turns, capacity, and permit expiry dates.</p>
                     </div>
                     <div class="filters">
                         <label class="filter-search">
@@ -182,9 +190,9 @@ foreach ($vehicles as $v) {
                         <thead>
                             <tr>
                                 <th>Turn</th>
-                                <th>Plate Number</th>
+                                <th>Registration No</th>
                                 <th>Type &amp; AC</th>
-                                <th>Capacity</th>
+                                <th>Capacity &amp; Area</th>
                                 <th>Driver</th>
                                 <th>Owner</th>
                                 <th>Expiry</th>
@@ -199,25 +207,35 @@ foreach ($vehicles as $v) {
                             $statusKey = $isActive ? 'active' : 'inactive';
                             ?>
                             <tr data-type="<?= $e(strtolower($v['type'])) ?>" data-status="<?= $statusKey ?>">
-                                <td class="mono"><?= $e($v['turn_name']) ?></td>
+                                <td>
+                                    <strong class="mono"><?= $e($v['turn_name']) ?></strong>
+                                    <div class="muted mono" style="font-size:10px">No. <?= $e($v['turn_no']) ?></div>
+                                </td>
                                 <td>
                                     <strong class="mono"><?= $e($v['plate']) ?></strong>
-                                    <?php if ($v['year'] !== ''): ?>
-                                        <div class="muted" style="font-size:10.5px">Mfg: <?= $e($v['year']) ?></div>
+                                    <?php if ($v['taxi_group_name'] !== ''): ?>
+                                        <div class="muted" style="font-size:10.5px"><?= $e($v['taxi_group_name']) ?></div>
+                                    <?php elseif ($v['manufacture_date'] !== ''): ?>
+                                        <div class="muted" style="font-size:10.5px">Mfg: <?= $e($v['manufacture_date']) ?></div>
                                     <?php endif; ?>
                                 </td>
                                 <td>
                                     <span class="chip reg"><?= $e($v['type']) ?></span>
                                     <span class="chip"><?= $e($v['actype']) ?></span>
                                 </td>
-                                <td class="muted"><?= $e($v['capacity'] !== '' ? $v['capacity'] : '—') ?></td>
+                                <td>
+                                    <span class="chip pax"><?= $e($v['capacity'] !== '' ? $v['capacity'] : '—') ?></span>
+                                    <?php if ($v['area'] !== ''): ?>
+                                        <span class="chip"><?= $e('Area ' . $v['area']) ?></span>
+                                    <?php endif; ?>
+                                </td>
                                 <td>
                                     <?= $e($v['driver_name']) ?>
-                                    <div class="muted mono" style="font-size:10px"><?= $e($v['driver_id']) ?></div>
+                                    <div class="muted mono" style="font-size:10px">#<?= $e($v['driver_id']) ?></div>
                                 </td>
                                 <td>
                                     <?= $e($v['owner_name']) ?>
-                                    <div class="muted mono" style="font-size:10px"><?= $e($v['owner_id']) ?></div>
+                                    <div class="muted mono" style="font-size:10px">#<?= $e($v['owner_id']) ?></div>
                                 </td>
                                 <td class="muted mono"><?= $e($v['exp_date'] !== '' ? $v['exp_date'] : '—') ?></td>
                                 <td>
@@ -230,23 +248,30 @@ foreach ($vehicles as $v) {
                                         <button type="button"
                                                 class="act-btn act-edit"
                                                 data-edit-vehicle
-                                                data-turn="<?= $e($v['turn']) ?>"
+                                                data-vehicle-id="<?= $e($v['id']) ?>"
+                                                data-turn-id="<?= $e($v['turn_id']) ?>"
                                                 data-turn-name="<?= $e($v['turn_name']) ?>"
                                                 data-plate="<?= $e($v['plate']) ?>"
                                                 data-vtype="<?= $e($v['type']) ?>"
                                                 data-actype="<?= $e($v['actype']) ?>"
                                                 data-capacity="<?= $e($v['capacity']) ?>"
+                                                data-area="<?= $e($v['area']) ?>"
+                                                data-taxi-group-id="<?= $e($v['taxi_group_id']) ?>"
                                                 data-driver-id="<?= $e($v['driver_id']) ?>"
                                                 data-owner-id="<?= $e($v['owner_id']) ?>"
-                                                data-year="<?= $e($v['year']) ?>"
+                                                data-manufacture-date="<?= $e($v['manufacture_date']) ?>"
+                                                data-reg-date="<?= $e($v['registration_date']) ?>"
+                                                data-issue-date="<?= $e($v['issue_date']) ?>"
                                                 data-exp-date="<?= $e($v['exp_date']) ?>"
+                                                data-suspended="<?= !empty($v['is_suspended']) ? '1' : '0' ?>"
+                                                data-pagged="<?= $e($v['pagged']) ?>"
                                                 data-remark="<?= $e($v['remark']) ?>">
                                             Edit
                                         </button>
                                         <form method="post" action="<?= $e($url('/operator/vehicles/toggle')) ?>" class="inline-form"
                                               data-confirm="<?= $e(($isActive ? 'Deactivate ' : 'Activate ') . 'vehicle ' . $v['plate'] . ' (' . $v['turn_name'] . ')?') ?>">
                                             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-                                            <input type="hidden" name="turn" value="<?= $e($v['turn']) ?>">
+                                            <input type="hidden" name="vehicle_id" value="<?= $e($v['id']) ?>">
                                             <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
                                             <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
                                                 <?= $isActive ? 'Deactivate' : 'Activate' ?>
@@ -276,7 +301,7 @@ foreach ($vehicles as $v) {
         <header class="modal-head">
             <div>
                 <h2 id="createVehicleModalTitle">Register New Vehicle</h2>
-                <p>Add a new vehicle, owner assignment, and revenue licence details.</p>
+                <p>Add a vehicle with Owner, Driver, Turn, capacity, and permit details.</p>
             </div>
             <button type="button" class="modal-close" data-close-modal aria-label="Close popup">&times;</button>
         </header>
@@ -285,22 +310,34 @@ foreach ($vehicles as $v) {
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
 
             <div class="modal-body">
-                <!-- Select owner -->
+                <?php if ($owners === [] || $drivers === []): ?>
+                    <div class="flash-bar is-info" role="status">
+                        Vehicles require both an existing Owner and a Driver assigned to that Owner.
+                        <?php if ($owners === []): ?>
+                            <a href="<?= $e($url('/operator/owners?modal=create')) ?>" style="font-weight:700;text-decoration:underline">Register Owner</a>
+                        <?php else: ?>
+                            <a href="<?= $e($url('/operator/drivers?modal=create')) ?>" style="font-weight:700;text-decoration:underline">Register Driver</a>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
+
+                <!-- 01 Owner & Driver Assignment -->
                 <section class="form-card">
                     <header>
-                        <div class="grow"><h3>Select Owner</h3><p>Choose a registered owner to assign this vehicle, or enter owner details manually below.</p></div>
-                        <a href="<?= $e($url('/operator/drivers?modal=create&type=owner')) ?>" class="btn-line"><?= $icon('userplus') ?>New Owner</a>
+                        <span class="step">01</span>
+                        <div class="grow"><h3>Owner &amp; Driver Assignment</h3><p>Select an owner first — drivers are automatically filtered to match that owner.</p></div>
+                        <a href="<?= $e($url('/operator/owners?modal=create')) ?>" class="btn-line"><?= $icon('userplus') ?>New Owner</a>
                     </header>
-                    <div class="owner-row">
+                    <div class="owner-row" style="margin-bottom:12px">
                         <label class="field">
-                            <span class="lbl">Registered Owner</span>
-                            <select name="owner_id" id="ownerSelect">
+                            <span class="lbl">Registered Owner <span class="req">*</span></span>
+                            <select name="owner_id" id="ownerSelect" required>
                                 <option value="">Select a registered owner...</option>
                                 <?php foreach ($owners as $o): ?>
                                     <option value="<?= $e($o['id']) ?>"
                                             data-name="<?= $e($o['name']) ?>"
                                             data-nic="<?= $e($o['nic']) ?>">
-                                        <?= $e($o['name'] . ' — ' . $o['nic']) ?>
+                                        <?= $e($o['name'] . ' (#' . $o['id'] . ' · ' . $o['nic'] . ')') ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
@@ -310,55 +347,78 @@ foreach ($vehicles as $v) {
                             <span>No owner selected</span>
                         </div>
                     </div>
+                    <div class="grid2">
+                        <label class="field span2">
+                            <span class="lbl">Assigned Driver <span class="req">*</span></span>
+                            <select name="driver_id" id="driverSelect" required>
+                                <option value="">Select owner first...</option>
+                                <?php foreach ($drivers as $d): ?>
+                                    <option value="<?= $e($d['id']) ?>"
+                                            data-owner-id="<?= $e($d['owner_id']) ?>">
+                                        <?= $e($d['name'] . ' (#' . $d['id'] . ' · ' . $d['nic'] . ')') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <small id="driverFilterHint" style="font-size:11px;color:#64748b;margin-top:4px;display:block">
+                                Drivers must belong to the chosen owner. <a href="<?= $e($url('/operator/drivers?modal=create')) ?>" style="color:#0a6ea8;font-weight:600">Register a driver</a>
+                            </small>
+                        </label>
+                    </div>
                 </section>
 
-                <!-- 01 Vehicle identification -->
+                <!-- 02 Vehicle Identification & Classification -->
                 <section class="form-card">
-                    <header><span class="step">01</span><h3>Vehicle Identification</h3><span class="req-note">* Required fields</span></header>
+                    <header><span class="step">02</span><h3>Vehicle Identification &amp; Classification</h3><span class="req-note">* Required fields</span></header>
                     <div class="grid2">
-                        <?= $input('Registration Plate Number', 'plate', ['placeholder' => 'E.G. WP CAB-1234', 'mono' => true]) ?>
+                        <?= $input('Registration Number', 'registration_no', ['placeholder' => 'e.g. WP CAB-1234', 'mono' => true, 'attrs' => 'maxlength="50"']) ?>
                         <?= $select('Vehicle Type', 'vehicle_type', $vehicleTypes, ['placeholder' => 'Select vehicle type']) ?>
-                        <?= $input('Vehicle Make', 'make', ['placeholder' => 'e.g. Toyota', 'required' => false]) ?>
-                        <?= $input('Vehicle Model', 'model', ['placeholder' => 'e.g. Axio', 'required' => false]) ?>
-                        <?= $input('Year of Manufacture', 'year', ['type' => 'number', 'placeholder' => 'e.g. 2019', 'required' => false, 'attrs' => 'min="1980" max="' . ((int) date('Y') + 1) . '"']) ?>
-                        <?= $input('Body Color', 'color', ['placeholder' => 'e.g. Pearl White', 'required' => false]) ?>
-                        <?= $select('Vehicle Category', 'category', $vehicleCategories, ['placeholder' => 'Select category', 'required' => false]) ?>
-                        <?= $select('Fuel Type', 'fuel', $fuelTypes, ['placeholder' => 'Select fuel type', 'required' => false]) ?>
+                        <?= $select('AC Type', 'actype', ['AC', 'NON-AC'], ['placeholder' => 'Select AC type', 'default' => 'AC']) ?>
+                        <?= $select('Capacity', 'capacity', $capacities, ['placeholder' => 'Select capacity (F0–F3)']) ?>
+                        <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (Optional)', 'required' => false]) ?>
+                        <?= $select('Taxi Group', 'taxi_group_id', $taxiGroupOptions, ['placeholder' => 'Select taxi group (Optional)', 'required' => false, 'assoc' => true]) ?>
                     </div>
                 </section>
 
-                <!-- 02 Engine & chassis -->
+                <!-- 03 Turn Assignment -->
                 <section class="form-card">
-                    <header><span class="step">02</span><h3>Engine &amp; Chassis Details</h3></header>
+                    <header><span class="step">03</span><h3>Turn Assignment</h3><span class="req-note">* Required</span></header>
                     <div class="grid2">
-                        <?= $input('Chassis Number', 'chassis', ['placeholder' => 'E.G. NKE165-7094812', 'mono' => true, 'required' => false]) ?>
-                        <?= $input('Engine Number', 'engine_no', ['placeholder' => 'E.G. 1NZ-0401620', 'mono' => true, 'required' => false]) ?>
-                        <?= $input('Engine Capacity (cc)', 'engine_cc', ['type' => 'number', 'placeholder' => 'e.g. 1490', 'required' => false, 'attrs' => 'min="50"']) ?>
-                        <?= $input('Seating Capacity', 'seats', ['type' => 'number', 'placeholder' => 'e.g. 4', 'required' => false, 'attrs' => 'min="1" max="60"']) ?>
+                        <label class="field span2">
+                            <span class="lbl">Turn <span class="req">*</span></span>
+                            <select name="turn_id" id="turnSelect" required>
+                                <?php if ($turnOptions !== []): ?>
+                                    <option value="">Select an existing turn...</option>
+                                    <?php foreach ($turnOptions as $tId => $tLabel): ?>
+                                        <option value="<?= $e($tId) ?>"><?= $e($tLabel) ?></option>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                                <option value="__new__"<?= $turnOptions === [] ? ' selected' : '' ?>>+ Create New Turn</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="grid2" id="newTurnFields" style="margin-top:12px"<?= $turnOptions !== [] ? ' hidden' : '' ?>>
+                        <label class="field mono-in">
+                            <span class="lbl">New Turn Number <span class="req">*</span></span>
+                            <input type="number" name="new_turn_no" id="newTurnNo" min="1" value="<?= $e($nextTurnNo) ?>" placeholder="e.g. 101">
+                        </label>
+                        <label class="field">
+                            <span class="lbl">New Turn Name <span class="req">*</span></span>
+                            <input type="text" name="new_turn_name" id="newTurnName" maxlength="150" value="T-<?= $e($nextTurnNo) ?>" placeholder="e.g. T-101">
+                        </label>
                     </div>
                 </section>
 
-                <!-- 03 Owner & driver assignment -->
+                <!-- 04 Permit Dates, Status & Remarks -->
                 <section class="form-card">
-                    <header><span class="step">03</span><h3>Owner &amp; Driver Assignment</h3></header>
+                    <header><span class="step">04</span><h3>Dates, Status &amp; Remarks</h3></header>
                     <div class="grid2">
-                        <?= $input('Registered Owner Name', 'owner_name', ['placeholder' => 'e.g. Nimal Jayasinghe', 'required' => false]) ?>
-                        <?= $input('Owner NIC Number', 'owner_nic', ['placeholder' => '198612345678 or 861234567V', 'mono' => true, 'required' => false]) ?>
-                        <?= $phone('Owner Contact Number', 'owner_phone') ?>
-                        <?= $select('Vehicle Status', 'vehicle_status', ['Active', 'Inactive', 'Under Maintenance'], ['placeholder' => 'Select status', 'default' => 'Active', 'required' => false]) ?>
-                        <?= $input('Assigned Driver (NIC or Driver ID)', 'driver_ref', ['placeholder' => 'e.g. DRV001 or 199421801452', 'required' => false, 'optional' => true, 'span' => true]) ?>
-                    </div>
-                </section>
-
-                <!-- 04 Revenue licence & insurance -->
-                <section class="form-card">
-                    <header><span class="step">04</span><h3>Revenue Licence &amp; Insurance</h3></header>
-                    <div class="grid2">
-                        <?= $input('Revenue Licence Number', 'rev_licence', ['placeholder' => 'E.G. RL-WP-2026-88412', 'mono' => true, 'required' => false]) ?>
-                        <?= $input('Licence Expiry Date', 'rev_expiry', ['type' => 'date', 'required' => false]) ?>
-                        <?= $input('Insurance Policy Number', 'ins_policy', ['placeholder' => 'E.G. POL-CM-992014', 'mono' => true, 'required' => false]) ?>
-                        <?= $input('Insurance Expiry Date', 'ins_expiry', ['type' => 'date', 'required' => false]) ?>
-                        <?= $input('MeterGo Hardware / GPS Unit ID', 'gps_unit', ['placeholder' => 'E.G. MG-MTR-44019', 'mono' => true, 'required' => false, 'optional' => true, 'span' => true]) ?>
+                        <?= $input('Manufacture Year / Date', 'manufacture_date', ['placeholder' => 'e.g. 2020', 'required' => false, 'optional' => true, 'attrs' => 'maxlength="50"']) ?>
+                        <?= $input('Registration Date', 'registration_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
+                        <?= $input('Permit Issue Date', 'issue_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
+                        <?= $input('Permit Expiry Date', 'expiry_date', ['type' => 'date', 'value' => $nextYear, 'required' => false]) ?>
+                        <?= $select('Active Status', 'is_active', ['Active', 'Inactive'], ['placeholder' => 'Select status', 'default' => 'Active', 'required' => false]) ?>
+                        <?= $select('Pagged', 'pagged', ['No', 'Yes'], ['placeholder' => 'Select', 'default' => 'No', 'required' => false]) ?>
+                        <?= $input('Remark', 'remark', ['placeholder' => 'e.g. Toyota Axio · Pearl White', 'required' => false, 'optional' => true, 'span' => true]) ?>
                     </div>
                 </section>
             </div>
@@ -385,63 +445,115 @@ foreach ($vehicles as $v) {
 
         <form id="editVehicleForm" method="post" action="<?= $e($url('/operator/vehicles/update')) ?>">
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-            <input type="hidden" name="turn" id="editTurn">
+            <input type="hidden" name="vehicle_id" id="editVehicleId">
 
             <div class="modal-body">
                 <section class="form-card">
                     <div class="grid2">
                         <label class="field mono-in">
-                            <span class="lbl">Registration Plate <span class="req">*</span></span>
-                            <input type="text" name="plate" id="editPlate" required>
+                            <span class="lbl">Registration Number <span class="req">*</span></span>
+                            <input type="text" name="registration_no" id="editPlate" maxlength="50" required>
                         </label>
                         <label class="field">
                             <span class="lbl">Vehicle Type <span class="req">*</span></span>
-                            <select name="vtype" id="editVtype" required>
+                            <select name="vehicle_type" id="editVtype" required>
                                 <?php foreach ($vehicleTypes as $vt): ?>
                                     <option value="<?= $e($vt) ?>"><?= $e($vt) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </label>
                         <label class="field">
-                            <span class="lbl">AC Type</span>
-                            <select name="actype" id="editActype">
+                            <span class="lbl">AC Type <span class="req">*</span></span>
+                            <select name="actype" id="editActype" required>
                                 <option value="AC">AC</option>
                                 <option value="NON-AC">NON-AC</option>
                             </select>
                         </label>
                         <label class="field">
-                            <span class="lbl">Capacity</span>
-                            <input type="text" name="capacity" id="editCapacity" placeholder="e.g. 4 Pax">
-                        </label>
-                        <label class="field">
-                            <span class="lbl">Assigned Driver</span>
-                            <select name="driver_id" id="editDriverId">
-                                <option value="">Keep current driver</option>
-                                <?php foreach ($driverOptions as $dId => $dLabel): ?>
-                                    <option value="<?= $e($dId) ?>"><?= $e($dLabel) ?></option>
+                            <span class="lbl">Capacity <span class="req">*</span></span>
+                            <select name="capacity" id="editCapacity" required>
+                                <?php foreach ($capacities as $cap): ?>
+                                    <option value="<?= $e($cap) ?>"><?= $e($cap) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </label>
                         <label class="field">
-                            <span class="lbl">Registered Owner</span>
-                            <select name="owner_id" id="editVehicleOwnerId">
-                                <option value="">Keep current owner</option>
+                            <span class="lbl">Area</span>
+                            <select name="area" id="editArea">
+                                <option value="">None</option>
+                                <option value="R">R</option>
+                                <option value="D">D</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Taxi Group</span>
+                            <select name="taxi_group_id" id="editTaxiGroupId">
+                                <option value="">None</option>
+                                <?php foreach ($taxiGroupOptions as $gId => $gLabel): ?>
+                                    <option value="<?= $e($gId) ?>"><?= $e($gLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label class="field span2">
+                            <span class="lbl">Turn <span class="req">*</span></span>
+                            <select name="turn_id" id="editTurnId" required>
+                                <?php foreach ($turnOptions as $tId => $tLabel): ?>
+                                    <option value="<?= $e($tId) ?>"><?= $e($tLabel) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Registered Owner <span class="req">*</span></span>
+                            <select name="owner_id" id="editVehicleOwnerId" required>
                                 <?php foreach ($ownerOptions as $oId => $oLabel): ?>
                                     <option value="<?= $e($oId) ?>"><?= $e($oLabel) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </label>
                         <label class="field">
-                            <span class="lbl">Manufacture Year</span>
-                            <input type="text" name="year" id="editYear" placeholder="e.g. 2020">
+                            <span class="lbl">Assigned Driver <span class="req">*</span></span>
+                            <select name="driver_id" id="editDriverId" required>
+                                <option value="">Select driver</option>
+                                <?php foreach ($drivers as $d): ?>
+                                    <option value="<?= $e($d['id']) ?>" data-owner-id="<?= $e($d['owner_id']) ?>">
+                                        <?= $e($d['name'] . ' (#' . $d['id'] . ')') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Manufacture Year / Date</span>
+                            <input type="text" name="manufacture_date" id="editYear" maxlength="50" placeholder="e.g. 2020">
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Registration Date</span>
+                            <input type="date" name="registration_date" id="editRegDate">
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Permit Issue Date</span>
+                            <input type="date" name="issue_date" id="editIssueDate">
                         </label>
                         <label class="field">
                             <span class="lbl">Permit Expiry Date</span>
-                            <input type="date" name="exp_date" id="editExpDate">
+                            <input type="date" name="expiry_date" id="editExpDate">
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Suspended</span>
+                            <select name="is_suspended" id="editSuspended">
+                                <option value="0">No</option>
+                                <option value="1">Yes (Suspended)</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Pagged</span>
+                            <select name="pagged" id="editPagged">
+                                <option value="No">No</option>
+                                <option value="Yes">Yes</option>
+                            </select>
                         </label>
                         <label class="field span2">
-                            <span class="lbl">Remarks</span>
-                            <input type="text" name="remark" id="editRemark" placeholder="Notes or vehicle condition">
+                            <span class="lbl">Remark</span>
+                            <input type="text" name="remark" id="editRemark" placeholder="Notes or vehicle details">
                         </label>
                     </div>
                 </section>

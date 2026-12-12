@@ -1,19 +1,18 @@
 <?php
 /**
- * Operator: Register New Vehicle view.
+ * Operator: Standalone Register New Vehicle view (`vehicle` + `turn` + `taxigroups` tables).
  *
- * @var string $title
- * @var string $name, $initials, $role
+ * @var string $title, $name, $initials, $role
  * @var int $unread
- * @var array<string, mixed> $old                 Previous input after a failed POST
- * @var array<string, string> $errors             Field => message
- * @var array<int, array{id: int|string, name: string, nic: string}> $owners
- * @var array<int, string> $vehicleTypes, $vehicleCategories, $fuelTypes
+ * @var array<int, array{id: int, name: string, nic: string}> $owners
+ * @var array<int, array{id: int, owner_id: int, name: string, nic: string}> $drivers
+ * @var array<string, string> $turnOptions, $taxiGroupOptions
+ * @var int $nextTurnNo
+ * @var array<string, mixed> $old
+ * @var array<string, string> $errors
  * @var string $csrfToken
  * @var array{type: string, message: string}|null $flash
- * @var callable $e
- * @var callable $url
- * @var callable $asset
+ * @var callable $e, $url, $asset
  */
 $e = $e ?? static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $url = $url ?? static fn(string $path = '/'): string => $path;
@@ -23,31 +22,26 @@ $flash = $flash ?? null;
 $title = $title ?? 'Register New Vehicle';
 $name = $name ?? 'Operator';
 $initials = $initials ?? 'OP';
-$role = $role ?? 'ASA User';
+$role = $role ?? 'ASA Operator';
 $unread = $unread ?? 0;
+$owners = $owners ?? [];
+$drivers = $drivers ?? [];
+$turnOptions = $turnOptions ?? [];
+$taxiGroupOptions = $taxiGroupOptions ?? [];
+$nextTurnNo = (int) ($nextTurnNo ?? 101);
 $old = $old ?? [];
 $errors = $errors ?? [];
-$owners = $owners ?? [];
 $activeNav = 'vehicle';
 
-$vehicleTypes = $vehicleTypes ?? ['Car', 'Van', 'Three-Wheeler', 'Motorcycle', 'Mini Bus', 'Bus'];
-$vehicleCategories = $vehicleCategories ?? ['Economy', 'Comfort', 'Premium', 'Van / Group'];
-$fuelTypes = $fuelTypes ?? ['Petrol', 'Diesel', 'Hybrid', 'Electric', 'CNG'];
+$vehicleTypes = ['Sedan', 'Mini', 'Van', 'SUV', 'Car', 'Three-Wheeler', 'Mini Bus'];
+$capacities = ['F0', 'F1', 'F2', 'F3'];
+$areas = ['R', 'D'];
+$today = date('Y-m-d');
+$nextYear = date('Y-m-d', strtotime('+1 year'));
 
 $makeHelpers = require __DIR__ . '/partials/form_helpers.php';
 $h = $makeHelpers($old, $errors);
-['icon' => $icon, 'nav' => $nav, 'input' => $input, 'select' => $select, 'phone' => $phone] = $h;
-
-// Currently selected owner (if the form is being re-shown after a failed POST)
-$selectedOwnerId = (string) ($old['owner_id'] ?? '');
-$selectedOwner = null;
-foreach ($owners as $o) {
-    if ((string) $o['id'] === $selectedOwnerId) {
-        $selectedOwner = $o;
-        break;
-    }
-}
-$ownerError = $errors['owner_id'] ?? null;
+['icon' => $icon, 'input' => $input, 'select' => $select] = $h;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -68,7 +62,6 @@ $ownerError = $errors['owner_id'] ?? null;
     <?php require __DIR__ . '/partials/sidebar.php'; ?>
 
     <div class="main">
-        <!-- Top bar -->
         <header class="topbar no-search">
             <button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
             <div class="title-block"><h1><?= $e($title) ?></h1><small>Dashboard / Vehicles / Register Vehicle</small></div>
@@ -98,7 +91,7 @@ $ownerError = $errors['owner_id'] ?? null;
                 <div class="page-head">
                     <div>
                         <h2>Register New Vehicle</h2>
-                        <p>Add a new vehicle, owner assignment, and revenue licence details to the MeterGo platform.</p>
+                        <p>Add a new vehicle with owner, driver, turn, and permit details.</p>
                     </div>
                     <a href="<?= $e($url('/operator/vehicles')) ?>" class="btn-line"><?= $icon('back') ?>Back to Vehicles</a>
                 </div>
@@ -106,86 +99,104 @@ $ownerError = $errors['owner_id'] ?? null;
                 <form id="regForm" class="form-page" style="max-width:none;padding:0" method="post" action="<?= $e($url('/operator/vehicles')) ?>" novalidate>
                     <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
 
-                    <!-- Select owner -->
+                    <!-- 01 Owner & Driver -->
                     <section class="form-card">
                         <header>
-                            <div class="grow"><h3>Select Owner</h3><p>Choose a registered owner to assign this vehicle, or enter owner details manually below.</p></div>
-                            <a href="<?= $e($url('/operator/drivers/create?type=owner')) ?>" class="btn-line"><?= $icon('userplus') ?>New Owner</a>
+                            <span class="step">01</span>
+                            <div class="grow"><h3>Owner &amp; Driver Assignment</h3><p>Select an owner first — drivers are filtered to match that owner.</p></div>
+                            <a href="<?= $e($url('/operator/owners?modal=create')) ?>" class="btn-line"><?= $icon('userplus') ?>New Owner</a>
                         </header>
-                        <div class="owner-row">
-                            <label class="field<?= is_string($ownerError) ? ' invalid' : '' ?>">
-                                <span class="lbl">Registered Owner</span>
-                                <select name="owner_id" id="ownerSelect">
+                        <div class="owner-row" style="margin-bottom:12px">
+                            <label class="field">
+                                <span class="lbl">Registered Owner <span class="req">*</span></span>
+                                <select name="owner_id" id="ownerSelect" required>
                                     <option value="">Select a registered owner...</option>
                                     <?php foreach ($owners as $o): ?>
-                                        <option value="<?= $e($o['id']) ?>"
-                                                data-name="<?= $e($o['name']) ?>"
-                                                data-nic="<?= $e($o['nic']) ?>"<?= (string) $o['id'] === $selectedOwnerId ? ' selected' : '' ?>>
-                                            <?= $e($o['name'] . ' — ' . $o['nic']) ?>
+                                        <option value="<?= $e($o['id']) ?>" data-name="<?= $e($o['name']) ?>" data-nic="<?= $e($o['nic']) ?>">
+                                            <?= $e($o['name'] . ' (#' . $o['id'] . ' · ' . $o['nic'] . ')') ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
-                                <?php if (is_string($ownerError)): ?><small class="err"><?= $e($ownerError) ?></small><?php endif; ?>
                             </label>
-                            <div class="owner-card<?= $selectedOwner ? ' set' : '' ?>" id="ownerCard">
+                            <div class="owner-card" id="ownerCard">
                                 <?= $icon('owner') ?>
-                                <span><?= $selectedOwner ? $e($selectedOwner['name'] . ' — ' . $selectedOwner['nic']) : 'No owner selected' ?></span>
+                                <span>No owner selected</span>
                             </div>
                         </div>
+                        <div class="grid2">
+                            <label class="field span2">
+                                <span class="lbl">Assigned Driver <span class="req">*</span></span>
+                                <select name="driver_id" id="driverSelect" required>
+                                    <option value="">Select owner first...</option>
+                                    <?php foreach ($drivers as $d): ?>
+                                        <option value="<?= $e($d['id']) ?>" data-owner-id="<?= $e($d['owner_id']) ?>">
+                                            <?= $e($d['name'] . ' (#' . $d['id'] . ' · ' . $d['nic'] . ')') ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <small id="driverFilterHint" style="font-size:11px;color:#64748b;margin-top:4px;display:block">Drivers must belong to the chosen owner.</small>
+                            </label>
+                        </div>
                     </section>
 
-                    <!-- 01 Vehicle identification -->
+                    <!-- 02 Vehicle Classification -->
                     <section class="form-card">
-                        <header><span class="step">01</span><h3>Vehicle Identification</h3><span class="req-note">* Required fields</span></header>
+                        <header><span class="step">02</span><h3>Vehicle Identification &amp; Classification</h3><span class="req-note">* Required fields</span></header>
                         <div class="grid2">
-                            <?= $input('Registration Plate Number', 'plate', ['placeholder' => 'E.G. WP CAB-1234', 'mono' => true]) ?>
+                            <?= $input('Registration Number', 'registration_no', ['placeholder' => 'e.g. WP CAB-1234', 'mono' => true, 'attrs' => 'maxlength="50"']) ?>
                             <?= $select('Vehicle Type', 'vehicle_type', $vehicleTypes, ['placeholder' => 'Select vehicle type']) ?>
-                            <?= $input('Vehicle Make', 'make', ['placeholder' => 'e.g. Toyota']) ?>
-                            <?= $input('Vehicle Model', 'model', ['placeholder' => 'e.g. Axio']) ?>
-                            <?= $input('Year of Manufacture', 'year', ['type' => 'number', 'placeholder' => 'e.g. 2019', 'attrs' => 'min="1980" max="' . ((int) date('Y') + 1) . '"']) ?>
-                            <?= $input('Body Color', 'color', ['placeholder' => 'e.g. Pearl White']) ?>
-                            <?= $select('Vehicle Category', 'category', $vehicleCategories, ['placeholder' => 'Select category']) ?>
-                            <?= $select('Fuel Type', 'fuel', $fuelTypes, ['placeholder' => 'Select fuel type']) ?>
+                            <?= $select('AC Type', 'actype', ['AC', 'NON-AC'], ['placeholder' => 'Select AC type', 'default' => 'AC']) ?>
+                            <?= $select('Capacity', 'capacity', $capacities, ['placeholder' => 'Select capacity (F0–F3)']) ?>
+                            <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (Optional)', 'required' => false]) ?>
+                            <?= $select('Taxi Group', 'taxi_group_id', $taxiGroupOptions, ['placeholder' => 'Select taxi group (Optional)', 'required' => false, 'assoc' => true]) ?>
                         </div>
                     </section>
 
-                    <!-- 02 Engine & chassis -->
+                    <!-- 03 Turn Assignment -->
                     <section class="form-card">
-                        <header><span class="step">02</span><h3>Engine &amp; Chassis Details</h3></header>
+                        <header><span class="step">03</span><h3>Turn Assignment</h3><span class="req-note">* Required</span></header>
                         <div class="grid2">
-                            <?= $input('Chassis Number', 'chassis', ['placeholder' => 'E.G. NKE165-7094812', 'mono' => true]) ?>
-                            <?= $input('Engine Number', 'engine_no', ['placeholder' => 'E.G. 1NZ-0401620', 'mono' => true]) ?>
-                            <?= $input('Engine Capacity (cc)', 'engine_cc', ['type' => 'number', 'placeholder' => 'e.g. 1490', 'attrs' => 'min="50"']) ?>
-                            <?= $input('Seating Capacity', 'seats', ['type' => 'number', 'placeholder' => 'e.g. 4', 'attrs' => 'min="1" max="60"']) ?>
+                            <label class="field span2">
+                                <span class="lbl">Turn <span class="req">*</span></span>
+                                <select name="turn_id" id="turnSelect" required>
+                                    <?php if ($turnOptions !== []): ?>
+                                        <option value="">Select an existing turn...</option>
+                                        <?php foreach ($turnOptions as $tId => $tLabel): ?>
+                                            <option value="<?= $e($tId) ?>"><?= $e($tLabel) ?></option>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                    <option value="__new__"<?= $turnOptions === [] ? ' selected' : '' ?>>+ Create New Turn</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="grid2" id="newTurnFields" style="margin-top:12px"<?= $turnOptions !== [] ? ' hidden' : '' ?>>
+                            <label class="field mono-in">
+                                <span class="lbl">New Turn Number <span class="req">*</span></span>
+                                <input type="number" name="new_turn_no" id="newTurnNo" min="1" value="<?= $e($nextTurnNo) ?>">
+                            </label>
+                            <label class="field">
+                                <span class="lbl">New Turn Name <span class="req">*</span></span>
+                                <input type="text" name="new_turn_name" id="newTurnName" maxlength="150" value="T-<?= $e($nextTurnNo) ?>">
+                            </label>
                         </div>
                     </section>
 
-                    <!-- 03 Owner & driver assignment -->
+                    <!-- 04 Dates & Remarks -->
                     <section class="form-card">
-                        <header><span class="step">03</span><h3>Owner &amp; Driver Assignment</h3></header>
+                        <header><span class="step">04</span><h3>Dates, Status &amp; Remarks</h3></header>
                         <div class="grid2">
-                            <?= $input('Registered Owner Name', 'owner_name', ['placeholder' => 'e.g. Nimal Jayasinghe']) ?>
-                            <?= $input('Owner NIC Number', 'owner_nic', ['placeholder' => '198612345678 or 861234567V', 'mono' => true]) ?>
-                            <?= $phone('Owner Contact Number', 'owner_phone') ?>
-                            <?= $select('Vehicle Status', 'vehicle_status', ['Active', 'Inactive', 'Under Maintenance'], ['placeholder' => 'Select status', 'default' => 'Active']) ?>
-                            <?= $input('Assigned Driver (NIC or Driver ID)', 'driver_ref', ['placeholder' => 'e.g. Kasun Perera — DRV-1042', 'required' => false, 'optional' => true, 'span' => true]) ?>
-                        </div>
-                    </section>
-
-                    <!-- 04 Revenue licence & insurance -->
-                    <section class="form-card">
-                        <header><span class="step">04</span><h3>Revenue Licence &amp; Insurance</h3></header>
-                        <div class="grid2">
-                            <?= $input('Revenue Licence Number', 'rev_licence', ['placeholder' => 'E.G. RL-WP-2026-88412', 'mono' => true]) ?>
-                            <?= $input('Licence Expiry Date', 'rev_expiry', ['type' => 'date']) ?>
-                            <?= $input('Insurance Policy Number', 'ins_policy', ['placeholder' => 'E.G. POL-CM-992014', 'mono' => true]) ?>
-                            <?= $input('Insurance Expiry Date', 'ins_expiry', ['type' => 'date']) ?>
-                            <?= $input('MeterGo Hardware / GPS Unit ID', 'gps_unit', ['placeholder' => 'E.G. MG-MTR-44019', 'mono' => true, 'required' => false, 'optional' => true, 'span' => true]) ?>
+                            <?= $input('Manufacture Year / Date', 'manufacture_date', ['placeholder' => 'e.g. 2020', 'required' => false, 'optional' => true, 'attrs' => 'maxlength="50"']) ?>
+                            <?= $input('Registration Date', 'registration_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
+                            <?= $input('Permit Issue Date', 'issue_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
+                            <?= $input('Permit Expiry Date', 'expiry_date', ['type' => 'date', 'value' => $nextYear, 'required' => false]) ?>
+                            <?= $select('Active Status', 'is_active', ['Active', 'Inactive'], ['placeholder' => 'Select status', 'default' => 'Active', 'required' => false]) ?>
+                            <?= $select('Pagged', 'pagged', ['No', 'Yes'], ['placeholder' => 'Select', 'default' => 'No', 'required' => false]) ?>
+                            <?= $input('Remark', 'remark', ['placeholder' => 'e.g. Toyota Axio · Pearl White', 'required' => false, 'optional' => true, 'span' => true]) ?>
                         </div>
                     </section>
 
                     <div class="form-actions">
-                        <a href="<?= $e($url('/operator/dashboard')) ?>" class="btn-line pill">Cancel</a>
+                        <a href="<?= $e($url('/operator/vehicles')) ?>" class="btn-line pill">Cancel</a>
                         <button type="reset" class="btn-line pill">Reset Form</button>
                         <button type="submit" class="btn-primary push">Register Vehicle</button>
                     </div>

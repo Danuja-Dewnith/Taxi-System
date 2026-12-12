@@ -7,36 +7,40 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `Vehicle` table in the `taxi` database (zero raw SQL).
+ * Maps to the `vehicle` table in the `taxi` database (zero raw SQL).
  */
 class Vehicle extends Model
 {
-    protected static string $table = 'Vehicle';
-    protected static string $primaryKey = 'turn';
+    protected static string $table = 'vehicle';
+    protected static string $primaryKey = 'vehicle_id';
 
     /** @var array<int, string> */
     protected static array $fillable = [
-        'Vnumber',
+        'registration_no',
         'actype',
-        'capasity',
-        'driverID',
-        'ownerID',
-        'activestate',
-        'activeDate',
-        'activeTime',
-        'suspendState',
-        'turn',
-        'Vtype',
-        'Area',
-        'turnName',
-        'mnfDate',
-        'IssueDate',
-        'ExpDate',
-        'Remark',
-        'Pagged',
-        'RegDate',
-        'currentDriver',
-        'TaxiGroupID',
+        'capacity',
+        'vehicle_type',
+        'owner_id',
+        'driver_id',
+        'turn_id',
+        'is_active',
+        'is_suspended',
+        'monthly_income',
+        'active_date',
+        'active_time',
+        'src',
+        'vrc',
+        'vehicle_count',
+        'src_count',
+        'manufacture_date',
+        'issue_date',
+        'expiry_date',
+        'registration_date',
+        'area',
+        'remark',
+        'pagged',
+        'current_driver',
+        'taxi_group_id',
     ];
 
     /**
@@ -45,75 +49,133 @@ class Vehicle extends Model
     public static function allVehicles(): array
     {
         return self::query()
-            ->orderBy('turn', 'ASC')
+            ->orderBy('vehicle_id', 'ASC')
             ->get();
-    }
-
-    public static function nextTurnNumber(): int
-    {
-        $row = self::query()
-            ->select(['turn'])
-            ->orderBy('turn', 'DESC')
-            ->first();
-
-        $max = $row !== null ? (int) ($row['turn'] ?? 100) : 100;
-        return max(101, $max + 1);
-    }
-
-    /**
-     * @param array<string, mixed> $attributes
-     */
-    public static function updateVehicle(int $turn, array $attributes): int
-    {
-        return self::updateWhere(['turn' => $turn], $attributes, 1);
-    }
-
-    public static function setActiveState(int $turn, int $active): int
-    {
-        $isActive = $active === 1 ? 1 : 0;
-        return self::updateWhere(
-            ['turn' => $turn],
-            [
-                'activestate' => $isActive,
-                'suspendState' => $isActive === 1 ? 0 : 1,
-            ],
-            1
-        );
-    }
-
-    public static function setActiveStateByDriverId(string $driverId, int $active): int
-    {
-        $isActive = $active === 1 ? 1 : 0;
-        return self::updateWhere(
-            ['driverID' => $driverId],
-            [
-                'activestate' => $isActive,
-                'suspendState' => $isActive === 1 ? 0 : 1,
-            ]
-        );
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    public static function findByDriverId(string $driverId): ?array
+    public static function findById(int $vehicleId): ?array
     {
+        if ($vehicleId <= 0) {
+            return null;
+        }
+        return self::find($vehicleId);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function findByRegistrationNo(string $regNo): ?array
+    {
+        $clean = strtoupper(trim($regNo));
+        if ($clean === '') {
+            return null;
+        }
+
+        $direct = self::query()
+            ->select(['vehicle_id', 'registration_no'])
+            ->where('registration_no', $clean)
+            ->first();
+
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $compact = preg_replace('/\s+/', '', $clean) ?? $clean;
+        $rows = self::query()->select(['vehicle_id', 'registration_no'])->get();
+        foreach ($rows as $row) {
+            $candidate = strtoupper(preg_replace('/\s+/', '', (string) ($row['registration_no'] ?? '')) ?? '');
+            if ($candidate === $compact) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Insert a new vehicle and return the auto-increment `vehicle_id`.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function createVehicle(array $attributes): int
+    {
+        return self::create($attributes);
+    }
+
+    /**
+     * @param array<string, mixed> $attributes
+     */
+    public static function updateVehicle(int $vehicleId, array $attributes): int
+    {
+        return self::updateWhere(['vehicle_id' => $vehicleId], $attributes, 1);
+    }
+
+    public static function setActiveState(int $vehicleId, int $active): int
+    {
+        $isActive = $active === 1 ? 1 : 0;
+        $payload = [
+            'is_active' => $isActive,
+            'is_suspended' => $isActive === 1 ? 0 : 1,
+        ];
+        if ($isActive === 1) {
+            $payload['active_date'] = date('Y-m-d');
+            $payload['active_time'] = date('H:i:s');
+        }
+        return self::updateWhere(['vehicle_id' => $vehicleId], $payload, 1);
+    }
+
+    /**
+     * @param int|string $driverId
+     */
+    public static function setActiveStateByDriverId($driverId, int $active): int
+    {
+        $id = is_int($driverId) ? $driverId : (ctype_digit(trim((string) $driverId)) ? (int) trim((string) $driverId) : 0);
+        if ($id <= 0) {
+            return 0;
+        }
+        $isActive = $active === 1 ? 1 : 0;
+        return self::updateWhere(
+            ['driver_id' => $id],
+            [
+                'is_active' => $isActive,
+                'is_suspended' => $isActive === 1 ? 0 : 1,
+            ]
+        );
+    }
+
+    /**
+     * @param int|string $driverId
+     * @return array<string, mixed>|null
+     */
+    public static function findByDriverId($driverId): ?array
+    {
+        $id = is_int($driverId) ? $driverId : (ctype_digit(trim((string) $driverId)) ? (int) trim((string) $driverId) : 0);
+        if ($id <= 0) {
+            return null;
+        }
+
         return self::query()
             ->select([
-                'Vnumber',
+                'vehicle_id',
+                'registration_no',
                 'actype',
-                'capasity',
-                'driverID',
-                'ownerID',
-                'activestate',
-                'suspendState',
-                'turn',
-                'Vtype',
-                'turnName',
-                'ExpDate',
+                'capacity',
+                'vehicle_type',
+                'owner_id',
+                'driver_id',
+                'turn_id',
+                'is_active',
+                'is_suspended',
+                'expiry_date',
+                'area',
+                'taxi_group_id',
             ])
-            ->where('driverID', $driverId)
-            ->orderBy('activestate', 'DESC')
+            ->where('driver_id', $id)
+            ->orderBy('is_active', 'DESC')
+            ->orderBy('vehicle_id', 'DESC')
             ->first();
     }
 
@@ -125,8 +187,8 @@ class Vehicle extends Model
     public static function countActive(): int
     {
         return self::query()
-            ->where('activestate', 1)
-            ->where('suspendState', 0)
+            ->where('is_active', 1)
+            ->where('is_suspended', 0)
             ->count();
     }
 }

@@ -80,15 +80,27 @@ class Security
 
     public static function hashPassword(string $plain): string
     {
+        [$algo, $options] = self::preferredHashConfig();
+        return password_hash($plain, $algo, $options);
+    }
+
+    /**
+     * @return array{0: string|int, 1: array<string, int>}
+     */
+    private static function preferredHashConfig(): array
+    {
         if (defined('PASSWORD_ARGON2ID')) {
-            return password_hash($plain, PASSWORD_ARGON2ID, [
-                'memory_cost' => 65536,
-                'time_cost' => 3,
-                'threads' => 1,
-            ]);
+            return [
+                PASSWORD_ARGON2ID,
+                [
+                    'memory_cost' => 65536,
+                    'time_cost' => 3,
+                    'threads' => 1,
+                ],
+            ];
         }
 
-        return password_hash($plain, PASSWORD_BCRYPT, ['cost' => 12]);
+        return [PASSWORD_BCRYPT, ['cost' => 12]];
     }
 
     /**
@@ -107,8 +119,8 @@ class Security
         // Standard PHP password_hash() formats (bcrypt / argon2)
         if (preg_match('/^\$(2[aby]|argon2id?)\$/', $storedHash) === 1) {
             $valid = password_verify($plain, $storedHash);
-            $preferredAlgo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_BCRYPT;
-            $needsRehash = $valid && password_needs_rehash($storedHash, $preferredAlgo);
+            [$preferredAlgo, $preferredOptions] = self::preferredHashConfig();
+            $needsRehash = $valid && password_needs_rehash($storedHash, $preferredAlgo, $preferredOptions);
             return ['valid' => $valid, 'needsRehash' => $needsRehash];
         }
 

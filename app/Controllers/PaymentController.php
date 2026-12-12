@@ -23,7 +23,7 @@ class PaymentController extends Controller
 
     public function index(): void
     {
-        $this->render('payment/index', [
+        $this->renderForDevice('payment/index', 'payment/mobile/index', [
             'csrf' => $this->csrfToken(),
             'demoDrivers' => $this->paymentModel->sampleDriverList(),
         ], null);

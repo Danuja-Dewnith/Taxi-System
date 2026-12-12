@@ -38,16 +38,19 @@ $upgraded = 0;
 $skipped = 0;
 
 foreach ($accounts as $row) {
+    $userId = (int) ($row['user_id'] ?? 0);
     $username = (string) ($row['username'] ?? '');
-    $accessLevel = (string) ($row['accesslevel'] ?? '');
+    $accessLevel = (string) ($row['access_level'] ?? '');
     $stored = (string) ($row['password'] ?? '');
 
-    if ($username === '' || $stored === '') {
+    if ($userId <= 0 || $username === '' || $stored === '') {
         continue;
     }
 
-    // Already Argon2id or bcrypt?
-    if (preg_match('/^\$(2[aby]|argon2id?)\$/', $stored) === 1) {
+    // Already Argon2id or valid 60-char bcrypt?
+    if (preg_match('/^\$argon2id?\$/', $stored) === 1
+        || (preg_match('/^\$2[aby]\$/', $stored) === 1 && strlen($stored) >= 59)
+    ) {
         $skipped++;
         continue;
     }
@@ -61,7 +64,7 @@ foreach ($accounts as $row) {
 
     // Plaintext password -> hash immediately
     $newHash = Core\Security::hashPassword($stored);
-    App\Models\UserAccount::updatePasswordHash($username, $accessLevel, $newHash);
+    App\Models\UserAccount::updatePasswordHash($userId, $newHash);
     echo "  [HASHED] {$username} ({$accessLevel})\n";
     $upgraded++;
 }

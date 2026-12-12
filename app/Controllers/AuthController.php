@@ -23,10 +23,53 @@ class AuthController extends Controller
         Security::sendNoCacheHeaders();
         $user = $this->authUser();
         if ($user !== null && ($user['role'] ?? '') === 'driver') {
+            $target = !empty($user['must_change_credentials']) ? '/driver/first-login' : '/driver/dashboard';
+            $this->redirect($target);
+        }
+
+        $this->renderForDevice('driver_login', 'driver/mobile/login', [], null);
+    }
+
+    public function driverFirstLogin(): void
+    {
+        $user = $this->requireRole('driver', true);
+        if (empty($user['must_change_credentials'])) {
             $this->redirect('/driver/dashboard');
         }
 
-        $this->render('driver_login', [], null);
+        $oldUsername = (string) ($_SESSION['_first_login_username'] ?? $user['username'] ?? '');
+        unset($_SESSION['_first_login_username']);
+
+        $this->renderForDevice('driver/first_login', 'driver/mobile/first_login', [
+            'sessionUser' => $user,
+            'oldUsername' => $oldUsername,
+        ], null, null);
+    }
+
+    public function submitDriverFirstLogin(): void
+    {
+        $user = $this->requireRole('driver', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/driver/dashboard');
+        }
+
+        if (!$this->verifyPostCsrf()) {
+            Security::auditLog('csrf_failed', ['portal' => 'driver_first_login']);
+            $this->redirect('/driver/first-login', 'error', 'Session expired. Please try again.');
+        }
+
+        $newUsername = (string) ($_POST['new_username'] ?? '');
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+        $result = $this->authService->completeDriverFirstLogin($user, $newUsername, $newPassword, $confirmPassword);
+        if (!$result['ok'] || $result['user'] === null) {
+            $_SESSION['_first_login_username'] = trim($newUsername);
+            $this->redirect('/driver/first-login', 'error', $result['error'] ?? 'Could not update credentials.');
+        }
+
+        Security::establishAuthSession($result['user']);
+        $this->redirect('/driver/dashboard', 'success', 'Your username and password have been updated. Welcome to MeterGo!');
     }
 
     public function adminLogin(): void
@@ -65,9 +108,13 @@ class AuthController extends Controller
 
         Security::establishAuthSession($result['user']);
 
+        $redirectPath = !empty($result['user']['must_change_credentials'])
+            ? '/driver/first-login'
+            : '/driver/dashboard';
+
         $this->json([
             'ok' => true,
-            'redirect' => $this->url('/driver/dashboard'),
+            'redirect' => $this->url($redirectPath),
         ]);
     }
 

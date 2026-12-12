@@ -79,8 +79,8 @@
         var sub = document.getElementById('editModalSub');
         var ownerWrap = document.getElementById('editOwnerWrap');
 
-        if (title) title.textContent = (isOwner ? 'Edit Owner — ' : 'Edit Driver — ') + id;
-        if (sub) sub.textContent = isOwner ? 'Update owner details in the Owner table.' : 'Update driver details in the Driver table.';
+        if (title) title.textContent = (isOwner ? 'Edit Owner — #' : 'Edit Driver — #') + id;
+        if (sub) sub.textContent = isOwner ? 'Update owner details in the owner table.' : 'Update driver details in the driver table.';
         if (ownerWrap) ownerWrap.hidden = isOwner;
 
         var setVal = function (elId, val) {
@@ -100,16 +100,77 @@
         openModal('editModal');
     });
 
+    // ---------- Helper: Filter Driver Dropdown by Selected Owner (composite FK safe) ----------
+    function filterDriversByOwner(ownerSel, driverSel, hintEl, preferredDriverId) {
+        if (!ownerSel || !driverSel) return;
+        var ownerId = ownerSel.value || '';
+        var matchCount = 0;
+        var firstMatchValue = '';
+
+        Array.prototype.forEach.call(driverSel.options, function (opt) {
+            if (!opt.value) return;
+            var matches = ownerId !== '' && opt.dataset.ownerId === ownerId;
+            opt.hidden = !matches;
+            opt.disabled = !matches;
+            if (matches) {
+                matchCount++;
+                if (!firstMatchValue) firstMatchValue = opt.value;
+            }
+        });
+
+        var placeholder = driverSel.options[0];
+        if (placeholder && !placeholder.value) {
+            if (!ownerId) {
+                placeholder.textContent = 'Select owner first...';
+            } else if (matchCount === 0) {
+                placeholder.textContent = 'No drivers assigned to this owner';
+            } else {
+                placeholder.textContent = 'Select assigned driver (' + matchCount + ' available)...';
+            }
+        }
+
+        if (preferredDriverId) {
+            var prefOpt = Array.prototype.find.call(driverSel.options, function (o) {
+                return o.value === String(preferredDriverId) && !o.disabled;
+            });
+            driverSel.value = prefOpt ? prefOpt.value : '';
+        } else {
+            var currentOpt = driverSel.options[driverSel.selectedIndex];
+            if (!currentOpt || currentOpt.disabled) {
+                driverSel.value = matchCount === 1 ? firstMatchValue : '';
+            }
+        }
+
+        if (hintEl) {
+            if (!ownerId) {
+                hintEl.style.color = '#64748b';
+            } else if (matchCount === 0) {
+                hintEl.style.color = '#b91c1c';
+            } else {
+                hintEl.style.color = '#15803d';
+            }
+        }
+    }
+
     // ---------- Edit Vehicle Modal (Vehicles page) ----------
+    var editVehicleOwnerSel = document.getElementById('editVehicleOwnerId');
+    var editDriverSel = document.getElementById('editDriverId');
+    if (editVehicleOwnerSel && editDriverSel) {
+        editVehicleOwnerSel.addEventListener('change', function () {
+            filterDriversByOwner(editVehicleOwnerSel, editDriverSel, null, '');
+        });
+    }
+
     document.addEventListener('click', function (e) {
         var btn = e.target.closest('[data-edit-vehicle]');
         if (!btn) return;
 
-        var turnName = btn.dataset.turnName || ('T-' + (btn.dataset.turn || ''));
+        var vehicleId = btn.dataset.vehicleId || '';
+        var turnName = btn.dataset.turnName || ('#' + vehicleId);
         var title = document.getElementById('editVehicleModalTitle');
         var sub = document.getElementById('editVehicleSub');
-        if (title) title.textContent = 'Edit Vehicle — ' + turnName;
-        if (sub) sub.textContent = 'Plate: ' + (btn.dataset.plate || '');
+        if (title) title.textContent = 'Edit Vehicle — #' + vehicleId + ' (' + turnName + ')';
+        if (sub) sub.textContent = 'Registration No: ' + (btn.dataset.plate || '');
 
         var setVal = function (elId, val) {
             var el = document.getElementById(elId);
@@ -126,16 +187,23 @@
             el.value = val || '';
         };
 
-        setVal('editTurn', btn.dataset.turn);
+        setVal('editVehicleId', vehicleId);
         setVal('editPlate', btn.dataset.plate);
         setVal('editVtype', btn.dataset.vtype);
         setVal('editActype', btn.dataset.actype || 'AC');
-        setVal('editCapacity', btn.dataset.capacity);
-        setVal('editDriverId', btn.dataset.driverId);
-        setVal('editVehicleOwnerId', btn.dataset.ownerId);
-        setVal('editYear', btn.dataset.year);
-        setVal('editExpDate', btn.dataset.expDate);
-        setVal('editRemark', btn.dataset.remark);
+        setVal('editCapacity', btn.dataset.capacity || 'F0');
+        setVal('editArea', btn.dataset.area || '');
+        setVal('editTaxiGroupId', btn.dataset.taxiGroupId || '');
+        setVal('editTurnId', btn.dataset.turnId || '');
+        setVal('editVehicleOwnerId', btn.dataset.ownerId || '');
+        filterDriversByOwner(editVehicleOwnerSel, editDriverSel, null, btn.dataset.driverId || '');
+        setVal('editYear', btn.dataset.manufactureDate || '');
+        setVal('editRegDate', btn.dataset.regDate || '');
+        setVal('editIssueDate', btn.dataset.issueDate || '');
+        setVal('editExpDate', btn.dataset.expDate || '');
+        setVal('editSuspended', btn.dataset.suspended || '0');
+        setVal('editPagged', btn.dataset.pagged || 'No');
+        setVal('editRemark', btn.dataset.remark || '');
 
         openModal('editModal');
     });
@@ -323,11 +391,17 @@
         });
     }
 
-    // 4. Select Registered Owner on Vehicle Registration modal
+    // 4. Select Registered Owner -> Filter Drivers & Turn Inline Creation on Vehicle Registration modal
     var ownerSelect = document.getElementById('ownerSelect');
     var ownerCard = document.getElementById('ownerCard');
+    var driverSelect = document.getElementById('driverSelect');
+    var driverHint = document.getElementById('driverFilterHint');
+    var turnSelect = document.getElementById('turnSelect');
+    var newTurnFields = document.getElementById('newTurnFields');
+    var newTurnNo = document.getElementById('newTurnNo');
+    var newTurnName = document.getElementById('newTurnName');
 
-    function syncOwnerCard(autoFillInputs) {
+    function syncOwnerCard(announce) {
         if (!ownerSelect || !ownerCard) return;
         var opt = ownerSelect.options[ownerSelect.selectedIndex];
         var labelSpan = ownerCard.querySelector('span');
@@ -336,18 +410,20 @@
             var ownerNic = opt.dataset.nic || '';
             ownerCard.classList.add('set');
             if (labelSpan) labelSpan.textContent = ownerName + (ownerNic ? ' — ' + ownerNic : '');
-
-            if (autoFillInputs) {
-                var nameIn = form.querySelector('input[name="owner_name"]');
-                var nicIn = form.querySelector('input[name="owner_nic"]');
-                if (nameIn && ownerName) nameIn.value = ownerName;
-                if (nicIn && ownerNic) nicIn.value = ownerNic;
-                showToast('Owner selected: ' + ownerName);
-            }
+            if (announce) showToast('Owner selected: ' + ownerName);
         } else {
             ownerCard.classList.remove('set');
             if (labelSpan) labelSpan.textContent = 'No owner selected';
         }
+        filterDriversByOwner(ownerSelect, driverSelect, driverHint, '');
+    }
+
+    function syncTurnFields() {
+        if (!turnSelect || !newTurnFields) return;
+        var isNew = turnSelect.value === '__new__';
+        newTurnFields.hidden = !isNew;
+        if (newTurnNo) newTurnNo.required = isNew;
+        if (newTurnName) newTurnName.required = isNew;
     }
 
     if (ownerSelect) {
@@ -355,6 +431,22 @@
             syncOwnerCard(true);
         });
         syncOwnerCard(false);
+    }
+
+    if (turnSelect) {
+        turnSelect.addEventListener('change', syncTurnFields);
+        syncTurnFields();
+    }
+
+    if (newTurnNo && newTurnName) {
+        newTurnNo.addEventListener('input', function () {
+            if (!newTurnName.dataset.touched) {
+                newTurnName.value = newTurnNo.value ? ('T-' + newTurnNo.value) : '';
+            }
+        });
+        newTurnName.addEventListener('input', function () {
+            newTurnName.dataset.touched = '1';
+        });
     }
 
     // 5. Clear invalid styling when editing a field
@@ -383,6 +475,7 @@
                 });
             }
             if (ownerSelect) syncOwnerCard(false);
+            if (turnSelect) syncTurnFields();
             showToast('Form reset');
         }, 0);
     });

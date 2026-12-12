@@ -50,6 +50,55 @@ class Controller
     }
 
     /**
+     * Detect phone vs laptop. Order: ?view= override (cookie) > Sec-CH-UA-Mobile > User-Agent.
+     */
+    protected function isMobileRequest(): bool
+    {
+        $override = isset($_GET['view']) && is_string($_GET['view']) ? strtolower($_GET['view']) : '';
+        if (in_array($override, ['mobile', 'desktop', 'auto'], true) && !headers_sent()) {
+            setcookie('view_mode', $override, [
+                'expires' => $override === 'auto' ? time() - 3600 : time() + 86400 * 30,
+                'path' => '/',
+                'samesite' => 'Lax',
+            ]);
+            $_COOKIE['view_mode'] = $override;
+        }
+        $mode = (string) ($_COOKIE['view_mode'] ?? '');
+        if ($mode === 'mobile') {
+            return true;
+        }
+        if ($mode === 'desktop') {
+            return false;
+        }
+
+        $ch = trim((string) ($_SERVER['HTTP_SEC_CH_UA_MOBILE'] ?? ''));
+        if ($ch === '?1') {
+            return true;
+        }
+        if ($ch === '?0') {
+            return false;
+        }
+
+        $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+        return preg_match('/iPhone|iPod|Android.*Mobile|Windows Phone|IEMobile|Opera Mini|BlackBerry|webOS|Mobile/i', $ua) === 1;
+    }
+
+    /**
+     * Render the mobile view on phones and the desktop view elsewhere, on the same URL.
+     */
+    protected function renderForDevice(string $desktopView, string $mobileView, array $data = [], ?string $layout = null, ?string $mobileLayout = null): void
+    {
+        if (!headers_sent()) {
+            header('Vary: User-Agent, Sec-CH-UA-Mobile, Cookie');
+        }
+        if ($this->isMobileRequest()) {
+            $this->render($mobileView, $data, $mobileLayout);
+            return;
+        }
+        $this->render($desktopView, $data, $layout);
+    }
+
+    /**
      * @param array<string, mixed> $payload
      */
     protected function json(array $payload, int $status = 200): void
@@ -73,7 +122,7 @@ class Controller
      *
      * @return array<string, mixed>
      */
-    protected function requireRole(string $role): array
+    protected function requireRole(string $role, bool $allowFirstLogin = false): array
     {
         Security::sendNoCacheHeaders();
         $user = Security::currentAuthUser();
@@ -100,10 +149,14 @@ class Controller
             $roleDashboards = [
                 'admin' => '/admin/dashboard',
                 'operator' => '/operator/dashboard',
-                'driver' => '/driver/dashboard',
+                'driver' => !empty($user['must_change_credentials']) ? '/driver/first-login' : '/driver/dashboard',
             ];
             $target = $roleDashboards[$actualRole] ?? $loginPath;
             $this->redirect($target, 'error', 'You do not have permission to access that portal.');
+        }
+
+        if ($role === 'driver' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+            $this->redirect('/driver/first-login', 'info', 'Please set a new username and password before continuing.');
         }
 
         return $user;

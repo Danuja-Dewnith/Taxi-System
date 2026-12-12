@@ -1,0 +1,123 @@
+/* Mobile /pay — matches the MeterGo mobile design (loaded after payment.css) */
+html { -webkit-text-size-adjust: 100%; }
+body.pay-mobile {
+    min-height: 100vh;
+    min-height: 100dvh;
+    background: #f3f4f7;
+    overflow-x: hidden;
+    font-size: 14px;
+}
+
+/* ---------- Top header: brand + step + progress ---------- */
+.m-top {
+    position: sticky; top: 0; z-index: 10;
+    background: #fff;
+    padding: calc(env(safe-area-inset-top) + 12px) 16px 10px;
+    border-bottom: 1px solid #e8ecf1;
+}
+.m-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.m-brand { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; color: #1c2530; }
+.m-logo { width: 28px; height: 28px; border-radius: 8px; background: #ffc400; color: #1b1500; display: grid; place-items: center; }
+.m-logo svg { width: 17px; height: 17px; }
+.m-name { font-weight: 800; font-size: 15px; }
+.m-stepno { font-size: 12px; color: #6b7684; }
+.m-progress { height: 6px; margin: 10px 0 6px; border-radius: 99px; background: #e9edf2; overflow: hidden; }
+.m-progress i { display: block; height: 100%; border-radius: 99px; background: #ffc400; transition: width .25s ease; }
+.m-sub { font-size: 12px; color: #6b7684; }
+.m-sub b { color: #1c2530; font-weight: 700; }
+
+/* ---------- Layout ---------- */
+.pay-mobile .pay-main { padding: 16px 14px calc(env(safe-area-inset-bottom) + 110px); }
+.pay-mobile .step { max-width: 520px; margin: 0 auto; }
+.pay-mobile .card {
+    background: #fff; border: 1px solid #e8ecf1; border-radius: 16px;
+    padding: 20px 16px 20px; box-shadow: 0 2px 8px rgba(15, 42, 71, .05);
+}
+.pay-mobile .card h1 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; font-weight: 800; color: #0b1f33; }
+.pay-mobile .card h1.h-sm { font-size: 22px; }
+.pay-mobile .sub { font-size: 13px; line-height: 1.45; margin: 0 0 16px; }
+.pay-mobile .lbl-sm { font-size: 13px; }
+
+/* ---------- Inputs / buttons (16px stops iOS zoom, 44px+ targets) ---------- */
+.pay-mobile .nic-row { flex-direction: column; gap: 10px; }
+.pay-mobile .input-wrap input { height: 48px; font-size: 16px; padding: 0 14px; border-radius: 10px; }
+.pay-mobile .btn { height: 48px; font-size: 14px; border-radius: 99px; }
+.pay-mobile .btn-navy { width: 100%; height: 48px; border-radius: 10px; background: #0b3a5f; font-size: 15px; }
+.pay-mobile .btn-y { background: #ffc400; color: #1b1500; }
+.pay-mobile .btn-o { background: #fff; border: 1px solid #cfd8e3; color: #1c2530; }
+.pay-mobile .hint { font-size: 12px; }
+
+/* Driver card after verification */
+.pay-mobile .driver-card { background: #fff; border: 1px solid #e8ecf1; border-radius: 12px; padding: 14px; }
+.pay-mobile .avatar { background: #fff4c2; color: #7a5a00; }
+.pay-mobile .d-name { font-size: 16px; overflow-wrap: anywhere; }
+.pay-mobile .d-grid { grid-template-columns: 1fr; gap: 10px; border-top: 0; padding-top: 6px; }
+.pay-mobile .d-grid .k { font-size: 12px; }
+.pay-mobile .d-grid .k svg { display: none; }
+.pay-mobile .d-grid .v { font-size: 14px; }
+.pay-mobile .confirm-q { font-size: 15px; margin: 16px 0 0; }
+
+/* Fixed bottom action bars (as in the design) */
+.pay-mobile .confirm-btns,
+.pay-mobile .bar-btns,
+.pay-mobile .step[data-step="3"] .row-btns {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 9;
+    display: flex; gap: 10px; flex-wrap: nowrap;
+    padding: 12px 14px calc(env(safe-area-inset-bottom) + 12px);
+    background: #fff; border-top: 1px solid #e8ecf1;
+    box-shadow: 0 -6px 18px rgba(15, 42, 71, .08);
+}
+.pay-mobile .confirm-btns .btn,
+.pay-mobile .bar-btns .btn,
+.pay-mobile .step[data-step="3"] .row-btns .btn { flex: 1 1 0; width: auto; min-width: 0; padding: 0 12px; }
+.pay-mobile .bar-btns #periodNext,
+.pay-mobile .row-btns #payNow,
+.pay-mobile .confirm-btns .btn-y { flex: 1.6 1 0; }
+
+/* ---------- Step 2 ---------- */
+.pay-mobile .seg { display: flex; width: 100%; margin-bottom: 14px; padding: 3px; border-radius: 10px; background: #f1f4f8; }
+.pay-mobile .seg button { flex: 1; padding: 9px 0; font-size: 14px; border-radius: 8px; }
+.pay-mobile .months { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pay-mobile .mo {
+    min-height: 52px; padding: 8px 10px; border-radius: 8px; border: 1px solid #cfd8e3;
+    flex-direction: row; align-items: center; justify-content: flex-start;
+}
+.pay-mobile .mo .n { font-size: 14px; font-weight: 600; }
+.pay-mobile .mo .s { display: none; }
+.pay-mobile .mo.m-expired .s,
+.pay-mobile .mo.m-unavailable .s { display: none; }
+.pay-mobile .mo .ic { width: 16px; height: 16px; top: 8px; right: 8px; }
+.pay-mobile .mo.is-sel { background: #ffc400; border: 1px solid #ffc400; }
+.pay-mobile .mo.is-sel .n { color: #1b1500; }
+.pay-mobile .mo.is-sel .tick { background: none; color: #1b1500; width: 16px; height: 16px; }
+.pay-mobile .mo.is-sel .tick svg { width: 14px; height: 14px; }
+.pay-mobile .mo.m-expired { border-color: #f0b9b5; }
+.pay-mobile .legend { font-size: 12px; gap: 6px 14px; margin-top: 16px; padding-top: 14px; }
+.pay-mobile .lg { width: 10px; height: 10px; }
+.pay-mobile .lg-sel { background: #ffc400; }
+.pay-mobile .bar { display: block; margin-top: 14px; padding: 12px 0 0; background: none; border: 0; border-top: 1px solid #e8ecf1; border-radius: 0; }
+.pay-mobile .bar-top { font-size: 13px; font-weight: 700; }
+.pay-mobile .bar-amt { font-size: 13px; font-weight: 500; color: #6b7684; }
+
+/* ---------- Step 3 ---------- */
+.pay-mobile .panel { background: #fff; border: 1px solid #e8ecf1; border-radius: 12px; padding: 14px; }
+.pay-mobile .chip { background: #fff4c2; color: #5b4300; font-size: 12px; padding: 4px 9px; }
+.pay-mobile .line { font-size: 13px; }
+.pay-mobile .line span { min-width: 0; overflow-wrap: anywhere; }
+.pay-mobile .total { background: none; border: 0; border-top: 1px solid #e8ecf1; border-radius: 0; padding: 14px 0 4px; font-size: 14px; }
+.pay-mobile .total strong { font-size: 22px; }
+.pay-mobile .note { font-size: 12px; }
+
+/* ---------- Step 4 ---------- */
+.pay-mobile .end-btns { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.pay-mobile .end-btns .btn { width: 100%; }
+.pay-mobile .r-row { font-size: 13px; }
+.pay-mobile .r-row b, .pay-mobile .r-row .mono { overflow-wrap: anywhere; text-align: right; }
+.pay-mobile .r-row.paid { font-size: 14px; }
+/* no fixed bar on step 4, so drop the extra bottom space */
+body.pay-mobile[data-step="4"] .pay-main { padding-bottom: 28px; }
+
+@media (max-width: 340px) {
+    .pay-mobile .months { grid-template-columns: repeat(2, 1fr); }
+    .pay-mobile .btn { font-size: 13px; }
+}

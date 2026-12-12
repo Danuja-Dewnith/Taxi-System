@@ -41,9 +41,8 @@ $badgeClass = static function (string $status): string {
 <?php if ($usingSampleData): ?>
     <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
         <strong>Sample Mode:</strong> Showing built-in example data because the MySQL database is not connected yet.
-        Import <code class="font-mono text-xs bg-amber-100 px-1.5 py-0.5 rounded">database/schema.sql</code> and copy
-        <code class="font-mono text-xs bg-amber-100 px-1.5 py-0.5 rounded">config/database.local.php.example</code> to
-        <code class="font-mono text-xs bg-amber-100 px-1.5 py-0.5 rounded">config/database.local.php</code> to use live storage.
+        Import <code class="font-mono text-xs bg-amber-100 px-1.5 py-0.5 rounded">database/schema.sql</code> in MySQL Workbench and set your credentials in
+        <code class="font-mono text-xs bg-amber-100 px-1.5 py-0.5 rounded">.env</code> to use live storage.
     </div>
 <?php endif; ?>
 

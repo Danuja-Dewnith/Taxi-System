@@ -2,17 +2,27 @@
 
 declare(strict_types=1);
 
+$envValue = static function (array $keys, string $default = ''): string {
+    foreach ($keys as $key) {
+        $val = getenv($key);
+        if ($val !== false) {
+            return (string) $val;
+        }
+    }
+    return $default;
+};
+
 $config = [
     'driver' => 'mysql',
-    'host' => getenv('DB_HOST') ?: '127.0.0.1',
-    'port' => (int) (getenv('DB_PORT') ?: 3306),
-    'database' => getenv('DB_NAME') ?: 'taxi_system',
+    'host' => $envValue(['DB_HOST'], '127.0.0.1') ?: '127.0.0.1',
+    'port' => (int) ($envValue(['DB_PORT'], '3306') ?: '3306'),
+    'database' => $envValue(['DB_NAME', 'DB_DATABASE'], 'taxi_system') ?: 'taxi_system',
     'charset' => 'utf8mb4',
-    'username' => getenv('DB_USER') ?: 'root',
-    'password' => getenv('DB_PASS') !== false ? (string) getenv('DB_PASS') : '',
+    'username' => $envValue(['DB_USER', 'DB_USERNAME'], 'root') ?: 'root',
+    'password' => $envValue(['DB_PASS', 'DB_PASSWORD'], ''),
 ];
 
-// Create config/database.local.php (gitignored) to override credentials on your machine.
+// Optional: config/database.local.php (gitignored) can also override .env values.
 $localConfigFile = __DIR__ . '/database.local.php';
 if (is_file($localConfigFile)) {
     $localConfig = require $localConfigFile;

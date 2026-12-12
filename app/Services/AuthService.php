@@ -1,0 +1,452 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\Driver;
+use App\Models\Turn;
+use App\Models\UserAccount;
+use App\Models\Vehicle;
+use Core\RateLimiter;
+use Core\Security;
+use PDOException;
+use RuntimeException;
+
+/**
+ * Security-hardened authentication service for Admin/Operator & Driver portals.
+ * Uses only QueryBuilder-backed Models (zero raw SQL).
+ */
+class AuthService
+{
+    private const MAX_USERNAME_LEN = 100;
+    private const MAX_PASSWORD_LEN = 256;
+
+    private const USER_MAX_ATTEMPTS = 5;
+    private const IP_MAX_ATTEMPTS = 15;
+    private const WINDOW_SECONDS = 900; // 15 minutes
+
+    private const GENERIC_LOGIN_ERROR = 'Invalid credentials. Please check your details and try again.';
+
+    /** Staff access levels permitted on /admin/login */
+    private const STAFF_ACCESS_LEVELS = ['ADMIN', 'OPERATOR', 'ASA_USER', 'ASA_SUP', 'DUTY_MANAGER'];
+    private const OPERATOR_ACCESS_LEVELS = ['OPERATOR', 'ASA_USER'];
+
+    private RateLimiter $rateLimiter;
+
+    public function __construct(?RateLimiter $rateLimiter = null)
+    {
+        $this->rateLimiter = $rateLimiter ?? new RateLimiter();
+    }
+
+    /**
+     * Authenticate an administrator or operator via the Admin Portal login.
+     *
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function attemptAdminLogin(string $username, string $password): array
+    {
+        $cleanUser = trim($username);
+        if ($cleanUser === '' || $password === '') {
+            return $this->fail(422, 'Please enter your username and password.');
+        }
+        if (strlen($cleanUser) > self::MAX_USERNAME_LEN || strlen($password) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $lock = $this->checkRateLimits('admin', $cleanUser);
+        if ($lock !== null) {
+            return $lock;
+        }
+
+        if (!UserAccount::isAvailable()) {
+            return $this->fail(503, 'Database is unavailable. Verify your .env settings and MySQL service.');
+        }
+
+        try {
+            $account = UserAccount::findByUsernameAndRoles($cleanUser, self::STAFF_ACCESS_LEVELS);
+        } catch (PDOException|RuntimeException $exception) {
+            Security::auditLog('db_error', ['portal' => 'admin', 'error' => $exception->getMessage()]);
+            return $this->fail(503, 'Authentication service is temporarily unavailable.');
+        }
+
+        if ($account === null) {
+            Security::equalizeTiming();
+            $this->recordFailure('admin', $cleanUser, 'account_not_found');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $verification = Security::verifyPassword($password, (string) ($account['password'] ?? ''));
+        if (!$verification['valid']) {
+            $this->recordFailure('admin', $cleanUser, 'invalid_password');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $userId = (int) ($account['user_id'] ?? 0);
+        $accountUsername = (string) $account['username'];
+        $accessLevel = strtoupper(trim((string) ($account['access_level'] ?? '')));
+
+        if ((int) ($account['is_active'] ?? 1) === 0) {
+            Security::auditLog('login_blocked_inactive', [
+                'portal' => 'admin',
+                'user_id' => $userId,
+                'username' => $accountUsername,
+            ]);
+            return $this->fail(403, 'Your account is currently inactive. Please contact system administration.');
+        }
+
+        $role = in_array($accessLevel, self::OPERATOR_ACCESS_LEVELS, true) ? 'operator' : 'admin';
+
+        if ($verification['needsRehash'] && $userId > 0) {
+            $this->upgradeAccountPassword($userId, $accountUsername, $accessLevel, $password);
+        }
+
+        if ($userId > 0) {
+            try {
+                UserAccount::touchLastLogin($userId);
+            } catch (PDOException|RuntimeException $exception) {
+                // Non-fatal
+            }
+        }
+
+        $this->clearRateLimits('admin', $cleanUser);
+        Security::auditLog('login_success', [
+            'portal' => 'admin',
+            'user_id' => $userId,
+            'username' => $accountUsername,
+            'role' => $role,
+            'access_level' => $accessLevel,
+        ]);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'user' => [
+                'user_id' => $userId,
+                'role' => $role,
+                'username' => $accountUsername,
+                'name' => ucfirst($accountUsername),
+                'access_level' => $accessLevel,
+            ],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Authenticate a driver against access_level = 'DRIVER' + driver/account active status.
+     * Supports signing in with custom username, NIC, mobile number, or driver ID.
+     *
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function attemptDriverLogin(string $identifier, string $password): array
+    {
+        $cleanId = trim($identifier);
+        if ($cleanId === '' || $password === '') {
+            return $this->fail(422, 'Please enter your username/NIC and password.');
+        }
+        if (strlen($cleanId) > self::MAX_USERNAME_LEN || strlen($password) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $lock = $this->checkRateLimits('driver', $cleanId);
+        if ($lock !== null) {
+            return $lock;
+        }
+
+        if (!UserAccount::isAvailable()) {
+            return $this->fail(503, 'Database is unavailable. Verify your .env settings and MySQL service.');
+        }
+
+        try {
+            $account = UserAccount::findByUsernameAndRole($cleanId, 'DRIVER');
+            $driver = null;
+
+            if ($account !== null) {
+                $linkedDriverId = (int) ($account['driver_id'] ?? 0);
+                if ($linkedDriverId > 0) {
+                    $driver = Driver::findById($linkedDriverId);
+                }
+                if ($driver === null) {
+                    $driver = Driver::findByIdentifier((string) $account['username']);
+                }
+            } else {
+                $driver = Driver::findByIdentifier($cleanId);
+                if ($driver !== null) {
+                    $dId = (int) ($driver['driver_id'] ?? 0);
+                    if ($dId > 0) {
+                        $account = UserAccount::findByDriverId($dId);
+                        if ($account !== null && strtoupper(trim((string) ($account['access_level'] ?? ''))) !== 'DRIVER') {
+                            $account = null;
+                        }
+                    }
+                    if ($account === null) {
+                        $candidates = array_values(array_unique(array_filter([
+                            (string) ($driver['nic_number'] ?? ''),
+                            $dId > 0 ? (string) $dId : '',
+                            $dId > 0 ? 'DRV' . str_pad((string) $dId, 3, '0', STR_PAD_LEFT) : '',
+                        ])));
+                        foreach ($candidates as $candidate) {
+                            $account = UserAccount::findByUsernameAndRole($candidate, 'DRIVER');
+                            if ($account !== null) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            Security::auditLog('db_error', ['portal' => 'driver', 'error' => $exception->getMessage()]);
+            return $this->fail(503, 'Authentication service is temporarily unavailable.');
+        }
+
+        if ($account === null || $driver === null) {
+            Security::equalizeTiming();
+            $this->recordFailure('driver', $cleanId, 'account_not_found');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $verification = Security::verifyPassword($password, (string) ($account['password'] ?? ''));
+        if (!$verification['valid']) {
+            $this->recordFailure('driver', $cleanId, 'invalid_password');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $userId = (int) ($account['user_id'] ?? 0);
+        $driverId = (string) ($driver['driver_id'] ?? '');
+        $accountUsername = (string) ($account['username'] ?? '');
+
+        if ((int) ($account['is_active'] ?? 1) === 0 || (int) ($driver['is_active'] ?? 1) === 0) {
+            Security::auditLog('login_blocked_inactive', [
+                'portal' => 'driver',
+                'user_id' => $userId,
+                'driver_id' => $driverId,
+            ]);
+            return $this->fail(403, 'Your driver account is currently inactive. Please contact fleet administration.');
+        }
+
+        $vehicle = null;
+        $turnName = '';
+        try {
+            $vehicle = Vehicle::findByDriverId($driverId);
+            if ($vehicle !== null && !empty($vehicle['turn_id'])) {
+                $turn = Turn::findById((int) $vehicle['turn_id']);
+                if ($turn !== null) {
+                    $turnName = (string) ($turn['turn_name'] ?? ('T-' . (int) ($turn['turn_no'] ?? 0)));
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            // Vehicle table optional during auth check
+        }
+
+        if ($vehicle !== null && (int) ($vehicle['is_suspended'] ?? 0) === 1) {
+            Security::auditLog('login_blocked_suspended', [
+                'portal' => 'driver',
+                'driver_id' => $driverId,
+            ]);
+            return $this->fail(403, 'Your driver account is currently suspended. Please contact fleet administration.');
+        }
+
+        if ($verification['needsRehash'] && $userId > 0) {
+            $this->upgradeAccountPassword($userId, $accountUsername, 'DRIVER', $password);
+        }
+
+        $mustChange = (int) ($account['must_change_credentials'] ?? 0) === 1;
+        if (!$mustChange && $userId > 0) {
+            try {
+                UserAccount::touchLastLogin($userId);
+            } catch (PDOException|RuntimeException $exception) {
+                // Non-fatal
+            }
+        }
+
+        $this->clearRateLimits('driver', $cleanId);
+        Security::auditLog('login_success', [
+            'portal' => 'driver',
+            'user_id' => $userId,
+            'driver_id' => $driverId,
+            'first_login' => $mustChange,
+        ]);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'user' => [
+                'user_id' => $userId,
+                'role' => 'driver',
+                'username' => $accountUsername,
+                'driver_id' => $driverId,
+                'name' => (string) ($driver['name'] ?? $driverId),
+                'nic' => (string) ($driver['nic_number'] ?? ''),
+                'phone' => (string) ($driver['contact'] ?? ''),
+                'vehicle_no' => $vehicle !== null ? (string) ($vehicle['registration_no'] ?? '') : '',
+                'vehicle_type' => $vehicle !== null ? (string) ($vehicle['vehicle_type'] ?? '') : '',
+                'turn_name' => $turnName,
+                'access_level' => 'DRIVER',
+                'must_change_credentials' => $mustChange,
+            ],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Complete a driver's mandatory first-login credential update (new username & password).
+     *
+     * @param array<string, mixed> $sessionUser
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function completeDriverFirstLogin(
+        array $sessionUser,
+        string $newUsername,
+        string $newPassword,
+        string $confirmPassword
+    ): array {
+        $userId = (int) ($sessionUser['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return $this->fail(401, 'Your session has expired. Please sign in again.');
+        }
+
+        $cleanUsername = trim($newUsername);
+        if (strlen($cleanUsername) < 4 || strlen($cleanUsername) > 50) {
+            return $this->fail(422, 'Username must be between 4 and 50 characters.');
+        }
+        if (preg_match('/^[A-Za-z0-9._-]+$/', $cleanUsername) !== 1) {
+            return $this->fail(422, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
+        }
+
+        if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
+            return $this->fail(422, 'New password must be at least 8 characters long.');
+        }
+        if (!hash_equals($newPassword, $confirmPassword)) {
+            return $this->fail(422, 'New password and confirmation do not match.');
+        }
+
+        $nic = strtoupper(trim((string) ($sessionUser['nic'] ?? '')));
+        if ($nic !== '' && strcasecmp($newPassword, $nic) === 0) {
+            return $this->fail(422, 'New password must be different from your NIC number.');
+        }
+
+        try {
+            $account = UserAccount::findById($userId);
+            if ($account === null || strtoupper(trim((string) ($account['access_level'] ?? ''))) !== 'DRIVER') {
+                return $this->fail(404, 'Driver account not found.');
+            }
+
+            $sameAsOld = Security::verifyPassword($newPassword, (string) ($account['password'] ?? ''));
+            if ($sameAsOld['valid']) {
+                return $this->fail(422, 'Please choose a new password different from your initial password.');
+            }
+
+            if (UserAccount::usernameExists($cleanUsername, $userId)) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+
+            $newHash = Security::hashPassword($newPassword);
+            UserAccount::completeFirstLogin($userId, $cleanUsername, $newHash);
+
+            Security::auditLog('driver_first_login_completed', [
+                'user_id' => $userId,
+                'driver_id' => $sessionUser['driver_id'] ?? '',
+                'old_username' => $account['username'] ?? '',
+                'new_username' => $cleanUsername,
+            ]);
+
+            $updatedUser = $sessionUser;
+            $updatedUser['username'] = $cleanUsername;
+            $updatedUser['must_change_credentials'] = false;
+
+            return [
+                'ok' => true,
+                'status' => 200,
+                'user' => $updatedUser,
+                'error' => null,
+            ];
+        } catch (PDOException $exception) {
+            $code = (int) ($exception->errorInfo[1] ?? 0);
+            if ($code === 1062) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+            Security::auditLog('db_error', ['action' => 'driver_first_login', 'error' => $exception->getMessage()]);
+            return $this->fail(500, 'Could not update credentials. Please try again.');
+        } catch (RuntimeException $exception) {
+            return $this->fail(500, 'Could not update credentials. Please try again.');
+        }
+    }
+
+    /**
+     * @return array{ok: bool, status: int, user: null, error: string}|null
+     */
+    private function checkRateLimits(string $portal, string $identifier): ?array
+    {
+        $ip = Security::clientIp();
+        $ipKey = 'login_ip:' . $portal . ':' . $ip;
+        $userKey = 'login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier);
+
+        $ipStatus = $this->rateLimiter->check($ipKey, self::IP_MAX_ATTEMPTS, self::WINDOW_SECONDS);
+        $userStatus = $this->rateLimiter->check($userKey, self::USER_MAX_ATTEMPTS, self::WINDOW_SECONDS);
+
+        if (!$ipStatus['allowed'] || !$userStatus['allowed']) {
+            $retryAfter = max($ipStatus['retryAfter'], $userStatus['retryAfter']);
+            $minutes = (int) ceil($retryAfter / 60);
+
+            Security::auditLog('login_locked', [
+                'portal' => $portal,
+                'identifier' => strtolower($identifier),
+                'retry_after' => $retryAfter,
+            ]);
+
+            return $this->fail(
+                429,
+                'Too many failed sign-in attempts. Please wait ' . $minutes . ' minute' . ($minutes === 1 ? '' : 's') . ' and try again.'
+            );
+        }
+
+        return null;
+    }
+
+    private function recordFailure(string $portal, string $identifier, string $reason): void
+    {
+        $ip = Security::clientIp();
+        $this->rateLimiter->hit('login_ip:' . $portal . ':' . $ip, self::WINDOW_SECONDS);
+        $this->rateLimiter->hit('login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier), self::WINDOW_SECONDS);
+
+        Security::auditLog('login_failed', [
+            'portal' => $portal,
+            'identifier' => strtolower($identifier),
+            'reason' => $reason,
+        ]);
+    }
+
+    private function clearRateLimits(string $portal, string $identifier): void
+    {
+        $ip = Security::clientIp();
+        $this->rateLimiter->clear('login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier));
+    }
+
+    private function upgradeAccountPassword(int $userId, string $username, string $accessLevel, string $plain): void
+    {
+        try {
+            $newHash = Security::hashPassword($plain);
+            UserAccount::updatePasswordHash($userId, $newHash);
+            Security::auditLog('password_upgraded', [
+                'user_id' => $userId,
+                'username' => $username,
+                'access_level' => $accessLevel,
+            ]);
+        } catch (PDOException|RuntimeException $exception) {
+            // Do not fail login if opportunistic rehash fails
+        }
+    }
+
+    /**
+     * @return array{ok: false, status: int, user: null, error: string}
+     */
+    private function fail(int $status, string $message): array
+    {
+        return [
+            'ok' => false,
+            'status' => $status,
+            'user' => null,
+            'error' => $message,
+        ];
+    }
+}

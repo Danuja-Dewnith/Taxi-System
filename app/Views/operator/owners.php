@@ -151,6 +151,7 @@ $h = $makeHelpers($old, $errors);
                             <option value="">All Statuses</option>
                             <option value="active">Active</option>
                             <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
                         </select>
                     </div>
                 </div>
@@ -172,10 +173,13 @@ $h = $makeHelpers($old, $errors);
                         <tbody>
                         <?php foreach ($records as $rec): ?>
                             <?php
+                            $isSuspended = !empty($rec['is_suspended']);
                             $isActive = !empty($rec['active']);
-                            $statusKey = $isActive ? 'active' : 'inactive';
+                            $statusKey = (string) ($rec['status_key'] ?? ($isSuspended ? 'suspended' : ($isActive ? 'active' : 'inactive')));
+                            $statusLabel = (string) ($rec['status_label'] ?? ($isSuspended ? 'Suspended' : ($isActive ? 'Active' : 'Inactive')));
+                            $chipCls = $isSuspended ? 'susp' : ($isActive ? 'done' : 'off');
                             ?>
-                            <tr data-type="owner" data-status="<?= $statusKey ?>">
+                            <tr data-type="owner" data-status="<?= $e($statusKey) ?>">
                                 <td class="mono">#<?= $e($rec['id']) ?></td>
                                 <td><strong><?= $e($rec['name']) ?></strong></td>
                                 <td class="mono"><?= $e($rec['nic'] !== '' ? $rec['nic'] : '—') ?></td>
@@ -193,8 +197,8 @@ $h = $makeHelpers($old, $errors);
                                 </td>
                                 <td class="muted"><?= $e($rec['driver_label']) ?></td>
                                 <td>
-                                    <span class="chip <?= $isActive ? 'done' : 'off' ?>">
-                                        <?= $isActive ? 'Active' : 'Inactive' ?>
+                                    <span class="chip <?= $chipCls ?>">
+                                        <?= $e($statusLabel) ?>
                                     </span>
                                 </td>
                                 <td class="r">
@@ -212,14 +216,25 @@ $h = $makeHelpers($old, $errors);
                                                 data-address2="<?= $e($rec['address2']) ?>">
                                             Edit
                                         </button>
-                                        <form method="post" action="<?= $e($url('/operator/owners/toggle')) ?>" class="inline-form"
-                                              data-confirm="<?= $e(($isActive ? 'Deactivate owner ' : 'Activate owner ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
+                                        <?php if (!$isSuspended): ?>
+                                            <form method="post" action="<?= $e($url('/operator/owners/toggle')) ?>" class="inline-form"
+                                                  data-confirm="<?= $e(($isActive ? 'Deactivate owner ' : 'Activate owner ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="record_type" value="owner">
+                                                <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
+                                                <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
+                                                <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
+                                                    <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <form method="post" action="<?= $e($url('/operator/owners/suspend')) ?>" class="inline-form"
+                                              data-confirm="<?= $e(($isSuspended ? 'Unsuspend owner ' : 'Suspend owner ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
                                             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-                                            <input type="hidden" name="record_type" value="owner">
                                             <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
-                                            <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
-                                            <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
-                                                <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                            <input type="hidden" name="target_suspended" value="<?= $isSuspended ? '0' : '1' ?>">
+                                            <button type="submit" class="act-btn <?= $isSuspended ? 'act-unsusp' : 'act-susp' ?>">
+                                                <?= $isSuspended ? 'Unsuspend' : 'Suspend' ?>
                                             </button>
                                         </form>
                                     </div>
@@ -256,6 +271,10 @@ $h = $makeHelpers($old, $errors);
             <input type="hidden" name="account_type" value="owner">
 
             <div class="modal-body">
+                <div class="flash-bar is-info" style="margin-bottom:14px">
+                    An Owner Portal login account will be created automatically using the owner's <strong>NIC Number</strong> as both initial username and password. The owner will be prompted to set a new username and password on first sign-in.
+                </div>
+
                 <!-- 01 Personal & Contact -->
                 <section class="form-card">
                     <header><span class="step">01</span><h3>Owner Details &amp; Contact</h3><span class="req-note">* Required fields</span></header>

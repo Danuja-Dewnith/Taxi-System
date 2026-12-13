@@ -118,11 +118,22 @@ class Vehicle extends Model
         $isActive = $active === 1 ? 1 : 0;
         $payload = [
             'is_active' => $isActive,
-            'is_suspended' => $isActive === 1 ? 0 : 1,
         ];
         if ($isActive === 1) {
             $payload['active_date'] = date('Y-m-d');
             $payload['active_time'] = date('H:i:s');
+        }
+        return self::updateWhere(['vehicle_id' => $vehicleId], $payload, 1);
+    }
+
+    public static function setSuspendedState(int $vehicleId, int $suspended): int
+    {
+        $isSuspended = $suspended === 1 ? 1 : 0;
+        $payload = [
+            'is_suspended' => $isSuspended,
+        ];
+        if ($isSuspended === 1) {
+            $payload['is_active'] = 0;
         }
         return self::updateWhere(['vehicle_id' => $vehicleId], $payload, 1);
     }
@@ -139,10 +150,7 @@ class Vehicle extends Model
         $isActive = $active === 1 ? 1 : 0;
         return self::updateWhere(
             ['driver_id' => $id],
-            [
-                'is_active' => $isActive,
-                'is_suspended' => $isActive === 1 ? 0 : 1,
-            ]
+            ['is_active' => $isActive]
         );
     }
 
@@ -177,6 +185,22 @@ class Vehicle extends Model
             ->orderBy('is_active', 'DESC')
             ->orderBy('vehicle_id', 'DESC')
             ->first();
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public static function findByOwnerId(int $ownerId): array
+    {
+        if ($ownerId <= 0) {
+            return [];
+        }
+
+        return self::query()
+            ->where('owner_id', $ownerId)
+            ->orderBy('is_active', 'DESC')
+            ->orderBy('vehicle_id', 'ASC')
+            ->get();
     }
 
     public static function countAll(): int

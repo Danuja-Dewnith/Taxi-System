@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Driver;
+use App\Models\Owner;
 use App\Models\Turn;
 use App\Models\UserAccount;
 use App\Models\Vehicle;
@@ -215,6 +216,14 @@ class AuthService
         $driverId = (string) ($driver['driver_id'] ?? '');
         $accountUsername = (string) ($account['username'] ?? '');
 
+        if ((int) ($driver['is_suspended'] ?? 0) === 1) {
+            Security::auditLog('login_blocked_suspended', [
+                'portal' => 'driver',
+                'driver_id' => $driverId,
+            ]);
+            return $this->fail(403, 'Your driver account is currently suspended. Please contact fleet administration.');
+        }
+
         if ((int) ($account['is_active'] ?? 1) === 0 || (int) ($driver['is_active'] ?? 1) === 0) {
             Security::auditLog('login_blocked_inactive', [
                 'portal' => 'driver',
@@ -366,6 +375,230 @@ class AuthService
                 return $this->fail(409, 'That username is already taken. Please choose a different username.');
             }
             Security::auditLog('db_error', ['action' => 'driver_first_login', 'error' => $exception->getMessage()]);
+            return $this->fail(500, 'Could not update credentials. Please try again.');
+        } catch (RuntimeException $exception) {
+            return $this->fail(500, 'Could not update credentials. Please try again.');
+        }
+    }
+
+    /**
+     * Authenticate a vehicle owner against access_level = 'OWNER' + owner/account active status.
+     * Supports signing in with custom username, NIC, mobile number, or owner ID.
+     *
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function attemptOwnerLogin(string $identifier, string $password): array
+    {
+        $cleanId = trim($identifier);
+        if ($cleanId === '' || $password === '') {
+            return $this->fail(422, 'Please enter your username/NIC and password.');
+        }
+        if (strlen($cleanId) > self::MAX_USERNAME_LEN || strlen($password) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $lock = $this->checkRateLimits('owner', $cleanId);
+        if ($lock !== null) {
+            return $lock;
+        }
+
+        if (!UserAccount::isAvailable()) {
+            return $this->fail(503, 'Database is unavailable. Verify your .env settings and MySQL service.');
+        }
+
+        try {
+            $account = UserAccount::findByUsernameAndRole($cleanId, 'OWNER');
+            $owner = null;
+
+            if ($account !== null) {
+                $linkedOwnerId = (int) ($account['owner_id'] ?? 0);
+                if ($linkedOwnerId > 0) {
+                    $owner = Owner::findById($linkedOwnerId);
+                }
+                if ($owner === null) {
+                    $owner = Owner::findByIdentifier((string) $account['username']);
+                }
+            } else {
+                $owner = Owner::findByIdentifier($cleanId);
+                if ($owner !== null) {
+                    $oId = (int) ($owner['owner_id'] ?? 0);
+                    if ($oId > 0) {
+                        $account = UserAccount::findByOwnerId($oId);
+                        if ($account !== null && strtoupper(trim((string) ($account['access_level'] ?? ''))) !== 'OWNER') {
+                            $account = null;
+                        }
+                    }
+                    if ($account === null) {
+                        $candidates = array_values(array_unique(array_filter([
+                            (string) ($owner['nic_number'] ?? ''),
+                            $oId > 0 ? (string) $oId : '',
+                            $oId > 0 ? 'OWN' . str_pad((string) $oId, 3, '0', STR_PAD_LEFT) : '',
+                        ])));
+                        foreach ($candidates as $candidate) {
+                            $account = UserAccount::findByUsernameAndRole($candidate, 'OWNER');
+                            if ($account !== null) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            Security::auditLog('db_error', ['portal' => 'owner', 'error' => $exception->getMessage()]);
+            return $this->fail(503, 'Authentication service is temporarily unavailable.');
+        }
+
+        if ($account === null || $owner === null) {
+            Security::equalizeTiming();
+            $this->recordFailure('owner', $cleanId, 'account_not_found');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $verification = Security::verifyPassword($password, (string) ($account['password'] ?? ''));
+        if (!$verification['valid']) {
+            $this->recordFailure('owner', $cleanId, 'invalid_password');
+            return $this->fail(401, self::GENERIC_LOGIN_ERROR);
+        }
+
+        $userId = (int) ($account['user_id'] ?? 0);
+        $ownerId = (int) ($owner['owner_id'] ?? 0);
+        $accountUsername = (string) ($account['username'] ?? '');
+
+        if ((int) ($owner['is_suspended'] ?? 0) === 1) {
+            Security::auditLog('login_blocked_suspended', [
+                'portal' => 'owner',
+                'user_id' => $userId,
+                'owner_id' => $ownerId,
+            ]);
+            return $this->fail(403, 'Your owner account is currently suspended. Please contact fleet administration.');
+        }
+
+        if ((int) ($account['is_active'] ?? 1) === 0 || (int) ($owner['is_active'] ?? 1) === 0) {
+            Security::auditLog('login_blocked_inactive', [
+                'portal' => 'owner',
+                'user_id' => $userId,
+                'owner_id' => $ownerId,
+            ]);
+            return $this->fail(403, 'Your owner account is currently inactive. Please contact fleet administration.');
+        }
+
+        if ($verification['needsRehash'] && $userId > 0) {
+            $this->upgradeAccountPassword($userId, $accountUsername, 'OWNER', $password);
+        }
+
+        $mustChange = (int) ($account['must_change_credentials'] ?? 0) === 1;
+        if (!$mustChange && $userId > 0) {
+            try {
+                UserAccount::touchLastLogin($userId);
+            } catch (PDOException|RuntimeException $exception) {
+                // Non-fatal
+            }
+        }
+
+        $this->clearRateLimits('owner', $cleanId);
+        Security::auditLog('login_success', [
+            'portal' => 'owner',
+            'user_id' => $userId,
+            'owner_id' => $ownerId,
+            'first_login' => $mustChange,
+        ]);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'user' => [
+                'user_id' => $userId,
+                'role' => 'owner',
+                'username' => $accountUsername,
+                'owner_id' => $ownerId,
+                'name' => (string) ($owner['name'] ?? ('Owner #' . $ownerId)),
+                'nic' => (string) ($owner['nic_number'] ?? ''),
+                'phone' => (string) ($owner['contact'] ?? ''),
+                'access_level' => 'OWNER',
+                'must_change_credentials' => $mustChange,
+            ],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * Complete an owner's mandatory first-login credential update (new username & password).
+     *
+     * @param array<string, mixed> $sessionUser
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function completeOwnerFirstLogin(
+        array $sessionUser,
+        string $newUsername,
+        string $newPassword,
+        string $confirmPassword
+    ): array {
+        $userId = (int) ($sessionUser['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return $this->fail(401, 'Your session has expired. Please sign in again.');
+        }
+
+        $cleanUsername = trim($newUsername);
+        if (strlen($cleanUsername) < 4 || strlen($cleanUsername) > 50) {
+            return $this->fail(422, 'Username must be between 4 and 50 characters.');
+        }
+        if (preg_match('/^[A-Za-z0-9._-]+$/', $cleanUsername) !== 1) {
+            return $this->fail(422, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
+        }
+
+        if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
+            return $this->fail(422, 'New password must be at least 8 characters long.');
+        }
+        if (!hash_equals($newPassword, $confirmPassword)) {
+            return $this->fail(422, 'New password and confirmation do not match.');
+        }
+
+        $nic = strtoupper(trim((string) ($sessionUser['nic'] ?? '')));
+        if ($nic !== '' && strcasecmp($newPassword, $nic) === 0) {
+            return $this->fail(422, 'New password must be different from your NIC number.');
+        }
+
+        try {
+            $account = UserAccount::findById($userId);
+            if ($account === null || strtoupper(trim((string) ($account['access_level'] ?? ''))) !== 'OWNER') {
+                return $this->fail(404, 'Owner account not found.');
+            }
+
+            $sameAsOld = Security::verifyPassword($newPassword, (string) ($account['password'] ?? ''));
+            if ($sameAsOld['valid']) {
+                return $this->fail(422, 'Please choose a new password different from your initial password.');
+            }
+
+            if (UserAccount::usernameExists($cleanUsername, $userId)) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+
+            $newHash = Security::hashPassword($newPassword);
+            UserAccount::completeFirstLogin($userId, $cleanUsername, $newHash);
+
+            Security::auditLog('owner_first_login_completed', [
+                'user_id' => $userId,
+                'owner_id' => $sessionUser['owner_id'] ?? '',
+                'old_username' => $account['username'] ?? '',
+                'new_username' => $cleanUsername,
+            ]);
+
+            $updatedUser = $sessionUser;
+            $updatedUser['username'] = $cleanUsername;
+            $updatedUser['must_change_credentials'] = false;
+
+            return [
+                'ok' => true,
+                'status' => 200,
+                'user' => $updatedUser,
+                'error' => null,
+            ];
+        } catch (PDOException $exception) {
+            $code = (int) ($exception->errorInfo[1] ?? 0);
+            if ($code === 1062) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+            Security::auditLog('db_error', ['action' => 'owner_first_login', 'error' => $exception->getMessage()]);
             return $this->fail(500, 'Could not update credentials. Please try again.');
         } catch (RuntimeException $exception) {
             return $this->fail(500, 'Could not update credentials. Please try again.');

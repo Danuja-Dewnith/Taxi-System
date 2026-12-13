@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\VehiclePayments;
+use PDOException;
+use RuntimeException;
+
 /**
  * Data for the mobile driver portal pages.
  *
@@ -22,16 +26,55 @@ final class DriverPortalData
     {
         $plate = (string) ($vehicle['registration_no'] ?? $user['vehicle_no'] ?? 'WP CAB-1234');
         $nic = strtoupper((string) ($user['nic'] ?? ''));
+        $driverId = (int) ($user['driver_id'] ?? 0);
+        $vehicleId = (int) ($vehicle['vehicle_id'] ?? 0);
+
+        $rows = [];
+        $seenRefs = [];
+
+        if (VehiclePayments::isAvailable()) {
+            try {
+                foreach (VehiclePayments::recentAll(100) as $dbPay) {
+                    $pNic = strtoupper(preg_replace('/\s+/', '', (string) ($dbPay['payer_nic'] ?? '')) ?? '');
+                    $pDriverId = (int) ($dbPay['driver_id'] ?? 0);
+                    $pVehicleId = (int) ($dbPay['vehicle_id'] ?? 0);
+                    $pPlate = strtoupper(trim((string) ($dbPay['vehicle_no'] ?? '')));
+
+                    $matches = ($nic !== '' && $pNic === $nic)
+                        || ($driverId > 0 && $pDriverId === $driverId)
+                        || ($vehicleId > 0 && $pVehicleId === $vehicleId)
+                        || ($plate !== '' && $pPlate === strtoupper($plate));
+
+                    if (!$matches) {
+                        continue;
+                    }
+
+                    $ref = (string) ($dbPay['reference'] ?? '');
+                    $seenRefs[$ref] = true;
+                    $st = (string) ($dbPay['status'] ?? 'pending');
+                    $rows[] = [
+                        'reference' => $ref,
+                        'status' => $st === 'cancelled' ? 'failed' : $st,
+                        'vehicle' => (string) ($dbPay['vehicle_no'] ?: $plate),
+                        'channel' => (string) ($dbPay['payment_method'] ?: 'PayHere'),
+                        'total_amount' => (float) ($dbPay['amount'] ?? 0),
+                        'created_at' => (string) ($dbPay['paid_at'] ?? $dbPay['created_at'] ?? date('Y-m-d H:i:s')),
+                        'receipt' => $st === 'success',
+                    ];
+                }
+            } catch (PDOException|RuntimeException $e) {
+                // Fall back to sample rows if payments table is unavailable
+            }
+        }
 
         // [days ago, status, channel, amount, reference]
         $seed = [
-            [3, 'pending', 'Online Bank', 9800.00, 'TXN-MG-8392'],
-            [39, 'failed', 'Debit Card', 4500.00, 'TXN-MG-8205'],
-            [177, 'success', 'Credit Card', 12500.00, 'TXN-MG-8410'],
-            [310, 'success', 'Cash', 9000.00, 'TXN-MG-8001'],
+            [3, 'pending', 'Online Bank', 4000.00, 'TXN-MG-8392'],
+            [39, 'failed', 'Debit Card', 4000.00, 'TXN-MG-8205'],
+            [177, 'success', 'Credit Card', 4000.00, 'TXN-MG-8410'],
+            [310, 'success', 'Cash', 4000.00, 'TXN-MG-8001'],
         ];
 
-        $rows = [];
         foreach ($seed as [$days, $status, $channel, $amount, $ref]) {
             $rows[] = [
                 'reference' => $ref,
@@ -47,7 +90,7 @@ final class DriverPortalData
         $receipts = $_SESSION['_sample_receipts'] ?? [];
         if (is_array($receipts)) {
             foreach ($receipts as $reference => $receipt) {
-                if (!is_array($receipt) || strtoupper((string) ($receipt['driver']['nic'] ?? '')) !== $nic) {
+                if (!is_array($receipt) || isset($seenRefs[(string) $reference]) || strtoupper((string) ($receipt['driver']['nic'] ?? '')) !== $nic) {
                     continue;
                 }
                 $ts = strtotime((string) ($receipt['paid_at_label'] ?? ''));

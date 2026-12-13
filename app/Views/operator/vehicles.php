@@ -180,7 +180,8 @@ foreach ($vehicles as $v) {
                         <select id="manageStatus" aria-label="Status filter">
                             <option value="">All Statuses</option>
                             <option value="active">Active</option>
-                            <option value="inactive">Inactive / Suspended</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
                         </select>
                     </div>
                 </div>
@@ -203,8 +204,10 @@ foreach ($vehicles as $v) {
                         <tbody>
                         <?php foreach ($vehicles as $v): ?>
                             <?php
+                            $isSuspended = !empty($v['is_suspended']);
                             $isActive = !empty($v['active']);
-                            $statusKey = $isActive ? 'active' : 'inactive';
+                            $statusKey = $isSuspended ? 'suspended' : ($isActive ? 'active' : 'inactive');
+                            $chipCls = $isSuspended ? 'susp' : ($isActive ? 'done' : 'off');
                             ?>
                             <tr data-type="<?= $e(strtolower($v['type'])) ?>" data-status="<?= $statusKey ?>">
                                 <td>
@@ -239,7 +242,7 @@ foreach ($vehicles as $v) {
                                 </td>
                                 <td class="muted mono"><?= $e($v['exp_date'] !== '' ? $v['exp_date'] : '—') ?></td>
                                 <td>
-                                    <span class="chip <?= $isActive ? 'done' : 'off' ?>">
+                                    <span class="chip <?= $chipCls ?>">
                                         <?= $e($v['status_label']) ?>
                                     </span>
                                 </td>
@@ -263,18 +266,29 @@ foreach ($vehicles as $v) {
                                                 data-reg-date="<?= $e($v['registration_date']) ?>"
                                                 data-issue-date="<?= $e($v['issue_date']) ?>"
                                                 data-exp-date="<?= $e($v['exp_date']) ?>"
-                                                data-suspended="<?= !empty($v['is_suspended']) ? '1' : '0' ?>"
+                                                data-suspended="<?= $isSuspended ? '1' : '0' ?>"
                                                 data-pagged="<?= $e($v['pagged']) ?>"
                                                 data-remark="<?= $e($v['remark']) ?>">
                                             Edit
                                         </button>
-                                        <form method="post" action="<?= $e($url('/operator/vehicles/toggle')) ?>" class="inline-form"
-                                              data-confirm="<?= $e(($isActive ? 'Deactivate ' : 'Activate ') . 'vehicle ' . $v['plate'] . ' (' . $v['turn_name'] . ')?') ?>">
+                                        <?php if (!$isSuspended): ?>
+                                            <form method="post" action="<?= $e($url('/operator/vehicles/toggle')) ?>" class="inline-form"
+                                                  data-confirm="<?= $e(($isActive ? 'Deactivate ' : 'Activate ') . 'vehicle ' . $v['plate'] . '?') ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="vehicle_id" value="<?= $e($v['id']) ?>">
+                                                <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
+                                                <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
+                                                    <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <form method="post" action="<?= $e($url('/operator/vehicles/suspend')) ?>" class="inline-form"
+                                              data-confirm="<?= $e(($isSuspended ? 'Unsuspend ' : 'Suspend ') . 'vehicle ' . $v['plate'] . '?') ?>">
                                             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
                                             <input type="hidden" name="vehicle_id" value="<?= $e($v['id']) ?>">
-                                            <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
-                                            <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
-                                                <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                            <input type="hidden" name="target_suspended" value="<?= $isSuspended ? '0' : '1' ?>">
+                                            <button type="submit" class="act-btn <?= $isSuspended ? 'act-unsusp' : 'act-susp' ?>">
+                                                <?= $isSuspended ? 'Unsuspend' : 'Suspend' ?>
                                             </button>
                                         </form>
                                     </div>
@@ -309,7 +323,7 @@ foreach ($vehicles as $v) {
         <form id="regForm" method="post" action="<?= $e($url('/operator/vehicles')) ?>" novalidate>
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
 
-            <div class="modal-body">
+                        <div class="modal-body">
                 <?php if ($owners === [] || $drivers === []): ?>
                     <div class="flash-bar is-info" role="status">
                         Vehicles require both an existing Owner and a Driver assigned to that Owner.
@@ -366,59 +380,16 @@ foreach ($vehicles as $v) {
                     </div>
                 </section>
 
-                <!-- 02 Vehicle Identification & Classification -->
+                <!-- 02 Vehicle Details -->
                 <section class="form-card">
-                    <header><span class="step">02</span><h3>Vehicle Identification &amp; Classification</h3><span class="req-note">* Required fields</span></header>
+                    <header><span class="step">02</span><h3>Vehicle Details</h3><span class="req-note">* Required fields</span></header>
                     <div class="grid2">
                         <?= $input('Registration Number', 'registration_no', ['placeholder' => 'e.g. WP CAB-1234', 'mono' => true, 'attrs' => 'maxlength="50"']) ?>
                         <?= $select('Vehicle Type', 'vehicle_type', $vehicleTypes, ['placeholder' => 'Select vehicle type']) ?>
                         <?= $select('AC Type', 'actype', ['AC', 'NON-AC'], ['placeholder' => 'Select AC type', 'default' => 'AC']) ?>
                         <?= $select('Capacity', 'capacity', $capacities, ['placeholder' => 'Select capacity (F0–F3)']) ?>
-                        <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (Optional)', 'required' => false]) ?>
-                        <?= $select('Taxi Group', 'taxi_group_id', $taxiGroupOptions, ['placeholder' => 'Select taxi group (Optional)', 'required' => false, 'assoc' => true]) ?>
-                    </div>
-                </section>
-
-                <!-- 03 Turn Assignment -->
-                <section class="form-card">
-                    <header><span class="step">03</span><h3>Turn Assignment</h3><span class="req-note">* Required</span></header>
-                    <div class="grid2">
-                        <label class="field span2">
-                            <span class="lbl">Turn <span class="req">*</span></span>
-                            <select name="turn_id" id="turnSelect" required>
-                                <?php if ($turnOptions !== []): ?>
-                                    <option value="">Select an existing turn...</option>
-                                    <?php foreach ($turnOptions as $tId => $tLabel): ?>
-                                        <option value="<?= $e($tId) ?>"><?= $e($tLabel) ?></option>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                                <option value="__new__"<?= $turnOptions === [] ? ' selected' : '' ?>>+ Create New Turn</option>
-                            </select>
-                        </label>
-                    </div>
-                    <div class="grid2" id="newTurnFields" style="margin-top:12px"<?= $turnOptions !== [] ? ' hidden' : '' ?>>
-                        <label class="field mono-in">
-                            <span class="lbl">New Turn Number <span class="req">*</span></span>
-                            <input type="number" name="new_turn_no" id="newTurnNo" min="1" value="<?= $e($nextTurnNo) ?>" placeholder="e.g. 101">
-                        </label>
-                        <label class="field">
-                            <span class="lbl">New Turn Name <span class="req">*</span></span>
-                            <input type="text" name="new_turn_name" id="newTurnName" maxlength="150" value="T-<?= $e($nextTurnNo) ?>" placeholder="e.g. T-101">
-                        </label>
-                    </div>
-                </section>
-
-                <!-- 04 Permit Dates, Status & Remarks -->
-                <section class="form-card">
-                    <header><span class="step">04</span><h3>Dates, Status &amp; Remarks</h3></header>
-                    <div class="grid2">
-                        <?= $input('Manufacture Year / Date', 'manufacture_date', ['placeholder' => 'e.g. 2020', 'required' => false, 'optional' => true, 'attrs' => 'maxlength="50"']) ?>
-                        <?= $input('Registration Date', 'registration_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
-                        <?= $input('Permit Issue Date', 'issue_date', ['type' => 'date', 'value' => $today, 'required' => false]) ?>
-                        <?= $input('Permit Expiry Date', 'expiry_date', ['type' => 'date', 'value' => $nextYear, 'required' => false]) ?>
-                        <?= $select('Active Status', 'is_active', ['Active', 'Inactive'], ['placeholder' => 'Select status', 'default' => 'Active', 'required' => false]) ?>
-                        <?= $select('Pagged', 'pagged', ['No', 'Yes'], ['placeholder' => 'Select', 'default' => 'No', 'required' => false]) ?>
-                        <?= $input('Remark', 'remark', ['placeholder' => 'e.g. Toyota Axio · Pearl White', 'required' => false, 'optional' => true, 'span' => true]) ?>
+                        <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (R / D)']) ?>
+                        <?= $input('Registration Date', 'registration_date', ['type' => 'date', 'value' => $today]) ?>
                     </div>
                 </section>
             </div>

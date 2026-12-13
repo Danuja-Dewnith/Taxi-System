@@ -58,7 +58,7 @@ class Security
             . "font-src 'self' https://fonts.gstatic.com; "
             . "img-src 'self' data:; "
             . "connect-src 'self'; "
-            . "form-action 'self'; "
+            . "form-action 'self' https://sandbox.payhere.lk https://www.payhere.lk; "
             . "frame-ancestors 'none'; "
             . "base-uri 'self'"
         );

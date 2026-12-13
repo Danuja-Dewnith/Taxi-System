@@ -153,6 +153,7 @@ $h = $makeHelpers($old, $errors);
                             <option value="">All Statuses</option>
                             <option value="active">Active</option>
                             <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
                         </select>
                     </div>
                 </div>
@@ -174,10 +175,13 @@ $h = $makeHelpers($old, $errors);
                         <tbody>
                         <?php foreach ($records as $rec): ?>
                             <?php
+                            $isSuspended = !empty($rec['is_suspended']);
                             $isActive = !empty($rec['active']);
-                            $statusKey = $isActive ? 'active' : 'inactive';
+                            $statusKey = (string) ($rec['status_key'] ?? ($isSuspended ? 'suspended' : ($isActive ? 'active' : 'inactive')));
+                            $statusLabel = (string) ($rec['status_label'] ?? ($isSuspended ? 'Suspended' : ($isActive ? 'Active' : 'Inactive')));
+                            $chipCls = $isSuspended ? 'susp' : ($isActive ? 'done' : 'off');
                             ?>
-                            <tr data-type="driver" data-status="<?= $statusKey ?>">
+                            <tr data-type="driver" data-status="<?= $e($statusKey) ?>">
                                 <td class="mono">#<?= $e($rec['id']) ?></td>
                                 <td><strong><?= $e($rec['name']) ?></strong></td>
                                 <td class="mono"><?= $e($rec['nic'] !== '' ? $rec['nic'] : '—') ?></td>
@@ -200,8 +204,8 @@ $h = $makeHelpers($old, $errors);
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <span class="chip <?= $isActive ? 'done' : 'off' ?>">
-                                        <?= $isActive ? 'Active' : 'Inactive' ?>
+                                    <span class="chip <?= $chipCls ?>">
+                                        <?= $e($statusLabel) ?>
                                     </span>
                                 </td>
                                 <td class="r">
@@ -220,14 +224,25 @@ $h = $makeHelpers($old, $errors);
                                                 data-owner-id="<?= $e($rec['owner_id']) ?>">
                                             Edit
                                         </button>
-                                        <form method="post" action="<?= $e($url('/operator/drivers/toggle')) ?>" class="inline-form"
-                                              data-confirm="<?= $e(($isActive ? 'Deactivate driver ' : 'Activate driver ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
+                                        <?php if (!$isSuspended): ?>
+                                            <form method="post" action="<?= $e($url('/operator/drivers/toggle')) ?>" class="inline-form"
+                                                  data-confirm="<?= $e(($isActive ? 'Deactivate driver ' : 'Activate driver ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="record_type" value="driver">
+                                                <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
+                                                <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
+                                                <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
+                                                    <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <form method="post" action="<?= $e($url('/operator/drivers/suspend')) ?>" class="inline-form"
+                                              data-confirm="<?= $e(($isSuspended ? 'Unsuspend driver ' : 'Suspend driver ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
                                             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-                                            <input type="hidden" name="record_type" value="driver">
                                             <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
-                                            <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
-                                            <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
-                                                <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                            <input type="hidden" name="target_suspended" value="<?= $isSuspended ? '0' : '1' ?>">
+                                            <button type="submit" class="act-btn <?= $isSuspended ? 'act-unsusp' : 'act-susp' ?>">
+                                                <?= $isSuspended ? 'Unsuspend' : 'Suspend' ?>
                                             </button>
                                         </form>
                                     </div>

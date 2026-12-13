@@ -295,7 +295,9 @@ class OperatorController extends Controller
         foreach ($driversRaw as $d) {
             $id = (int) ($d['driver_id'] ?? 0);
             $ownerId = (int) ($d['owner_id'] ?? 0);
-            $isActive = (int) ($d['is_active'] ?? 1) === 1;
+            $isSuspended = (int) ($d['is_suspended'] ?? 0) === 1;
+            $isActiveRow = (int) ($d['is_active'] ?? 1) === 1;
+            $isActive = $isActiveRow && !$isSuspended;
 
             if ($isActive) {
                 $activeDrivers++;
@@ -315,6 +317,9 @@ class OperatorController extends Controller
                 'owner_id' => $ownerId,
                 'owner_name' => $ownerMap[$ownerId] ?? ($ownerId > 0 ? '#' . $ownerId : '—'),
                 'active' => $isActive,
+                'is_suspended' => $isSuspended,
+                'status_key' => $isSuspended ? 'suspended' : ($isActive ? 'active' : 'inactive'),
+                'status_label' => $isSuspended ? 'Suspended' : ($isActive ? 'Active' : 'Inactive'),
             ];
         }
 
@@ -369,7 +374,9 @@ class OperatorController extends Controller
         foreach ($ownersRaw as $o) {
             $id = (int) ($o['owner_id'] ?? 0);
             $linkedDrivers = $driversByOwner[$id] ?? [];
-            $isActive = (int) ($o['is_active'] ?? 1) === 1;
+            $isSuspended = (int) ($o['is_suspended'] ?? 0) === 1;
+            $isActiveRow = (int) ($o['is_active'] ?? 1) === 1;
+            $isActive = $isActiveRow && !$isSuspended;
 
             if ($isActive) {
                 $activeOwners++;
@@ -391,6 +398,9 @@ class OperatorController extends Controller
                 'driver_count' => $dCount,
                 'driver_label' => $dCount . ' driver' . ($dCount === 1 ? '' : 's'),
                 'active' => $isActive,
+                'is_suspended' => $isSuspended,
+                'status_key' => $isSuspended ? 'suspended' : ($isActive ? 'active' : 'inactive'),
+                'status_label' => $isSuspended ? 'Suspended' : ($isActive ? 'Active' : 'Inactive'),
             ];
         }
 
@@ -444,22 +454,56 @@ class OperatorController extends Controller
             if (Owner::findByNic($nic) !== null) {
                 $this->redirect('/operator/owners?modal=create', 'error', "An owner with NIC {$nic} is already registered.");
             }
+            if (UserAccount::usernameExists($nic)) {
+                $this->redirect('/operator/owners?modal=create', 'error', "A user account with username {$nic} already exists.");
+            }
 
-            $ownerId = Owner::createOwner([
-                'name' => substr($fullName, 0, 150),
-                'nic_number' => substr($nic, 0, 20),
-                'address1' => substr($address1, 0, 255),
-                'address2' => $address2 !== '' ? substr($address2, 0, 255) : null,
-                'contact' => substr($contact, 0, 20),
-                'contact2' => $contact2 !== '' ? substr($contact2, 0, 20) : null,
-                'is_active' => $isActive,
-            ]);
+            $pdo = Database::connection();
+            if ($pdo === null) {
+                throw new RuntimeException('Database connection unavailable.');
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $ownerId = Owner::createOwner([
+                    'name' => substr($fullName, 0, 150),
+                    'nic_number' => substr($nic, 0, 20),
+                    'address1' => substr($address1, 0, 255),
+                    'address2' => $address2 !== '' ? substr($address2, 0, 255) : null,
+                    'contact' => substr($contact, 0, 20),
+                    'contact2' => $contact2 !== '' ? substr($contact2, 0, 20) : null,
+                    'is_active' => $isActive,
+                ]);
+
+                // Automatically create OWNER login account using NIC as initial username & password
+                $userId = UserAccount::create([
+                    'username' => substr($nic, 0, 100),
+                    'password' => Security::hashPassword($nic),
+                    'access_level' => 'OWNER',
+                    'owner_id' => $ownerId,
+                    'is_active' => $isActive,
+                    'must_change_credentials' => 1,
+                    'last_login' => null,
+                ]);
+
+                $pdo->commit();
+            } catch (PDOException|RuntimeException $txException) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $txException;
+            }
 
             Security::auditLog('owner_created', [
                 'operator' => $operator['username'] ?? 'operator',
                 'owner_id' => $ownerId,
+                'user_id' => $userId,
             ]);
-            $this->redirect('/operator/owners', 'success', "Owner {$fullName} (#{$ownerId}) registered successfully.");
+            $this->redirect(
+                '/operator/owners',
+                'success',
+                "Owner {$fullName} (#{$ownerId}) registered. Initial username & password set to NIC ({$nic}) — must be changed on first sign-in."
+            );
         } catch (PDOException $exception) {
             $this->redirect('/operator/owners?modal=create', 'error', $this->friendlyDbError($exception, 'Could not save owner.'));
         } catch (RuntimeException $exception) {
@@ -681,7 +725,14 @@ class OperatorController extends Controller
         }
 
         try {
+            if ($targetActive === 1) {
+                $existing = Owner::findById($ownerId);
+                if ($existing !== null && (int) ($existing['is_suspended'] ?? 0) === 1) {
+                    $this->redirect('/operator/owners', 'error', "Owner #{$ownerId} is suspended. Unsuspend this owner first before activating.");
+                }
+            }
             Owner::setActiveState($ownerId, $targetActive);
+            UserAccount::setActiveByOwnerId($ownerId, $targetActive);
             Security::auditLog('owner_status_changed', [
                 'operator' => $operator['username'] ?? 'operator',
                 'owner_id' => $ownerId,
@@ -690,6 +741,37 @@ class OperatorController extends Controller
             $this->redirect('/operator/owners', 'success', "Owner #{$ownerId} has been {$stateLabel}.");
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect('/operator/owners', 'error', 'Status update failed: ' . $exception->getMessage());
+        }
+    }
+
+    public function suspendOwner(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/owners', 'error', 'Session expired. Please try again.');
+        }
+
+        $ownerId = (int) ($_POST['record_id'] ?? 0);
+        $targetSuspend = isset($_POST['target_suspended']) && (string) $_POST['target_suspended'] === '1' ? 1 : 0;
+        $label = $targetSuspend === 1 ? 'suspended' : 'unsuspended';
+
+        if ($ownerId <= 0) {
+            $this->redirect('/operator/owners', 'error', 'Invalid owner selected.');
+        }
+
+        try {
+            Owner::setSuspendedState($ownerId, $targetSuspend);
+            if ($targetSuspend === 1) {
+                UserAccount::setActiveByOwnerId($ownerId, 0);
+            }
+            Security::auditLog('owner_suspension_changed', [
+                'operator' => $operator['username'] ?? 'operator',
+                'owner_id' => $ownerId,
+                'is_suspended' => $targetSuspend,
+            ]);
+            $this->redirect('/operator/owners', 'success', "Owner #{$ownerId} has been {$label}.");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect('/operator/owners', 'error', 'Suspension update failed: ' . $exception->getMessage());
         }
     }
 
@@ -714,6 +796,12 @@ class OperatorController extends Controller
         }
 
         try {
+            if ($targetActive === 1) {
+                $existing = Driver::findById($driverId);
+                if ($existing !== null && (int) ($existing['is_suspended'] ?? 0) === 1) {
+                    $this->redirect('/operator/drivers', 'error', "Driver #{$driverId} is suspended. Unsuspend this driver first before activating.");
+                }
+            }
             Driver::setActiveState($driverId, $targetActive);
             UserAccount::setActiveByDriverId($driverId, $targetActive);
             Security::auditLog('driver_status_changed', [
@@ -724,6 +812,37 @@ class OperatorController extends Controller
             $this->redirect('/operator/drivers', 'success', "Driver #{$driverId} has been {$stateLabel}.");
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect('/operator/drivers', 'error', 'Status update failed: ' . $exception->getMessage());
+        }
+    }
+
+    public function suspendDriver(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/drivers', 'error', 'Session expired. Please try again.');
+        }
+
+        $driverId = (int) ($_POST['record_id'] ?? 0);
+        $targetSuspend = isset($_POST['target_suspended']) && (string) $_POST['target_suspended'] === '1' ? 1 : 0;
+        $label = $targetSuspend === 1 ? 'suspended' : 'unsuspended';
+
+        if ($driverId <= 0) {
+            $this->redirect('/operator/drivers', 'error', 'Invalid driver selected.');
+        }
+
+        try {
+            Driver::setSuspendedState($driverId, $targetSuspend);
+            if ($targetSuspend === 1) {
+                UserAccount::setActiveByDriverId($driverId, 0);
+            }
+            Security::auditLog('driver_suspension_changed', [
+                'operator' => $operator['username'] ?? 'operator',
+                'driver_id' => $driverId,
+                'is_suspended' => $targetSuspend,
+            ]);
+            $this->redirect('/operator/drivers', 'success', "Driver #{$driverId} has been {$label}.");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect('/operator/drivers', 'error', 'Suspension update failed: ' . $exception->getMessage());
         }
     }
 
@@ -847,8 +966,7 @@ class OperatorController extends Controller
             $oId = (int) ($v['owner_id'] ?? 0);
             $tId = (int) ($v['turn_id'] ?? 0);
             $gId = isset($v['taxi_group_id']) && $v['taxi_group_id'] !== null ? (int) $v['taxi_group_id'] : 0;
-            $turnInfo = $turnMap[$tId] ?? ['turn_no' => $tId, 'turn_name' => 'Turn #' . $tId];
-
+            $turnInfo = $tId > 0 ? ($turnMap[$tId] ?? ['turn_no' => $tId, 'turn_name' => 'Turn #' . $tId]) : ['turn_no' => 0, 'turn_name' => '—'];
             $vehicles[] = [
                 'id' => $vId,
                 'turn_id' => $tId,
@@ -901,40 +1019,27 @@ class OperatorController extends Controller
         ]), null);
     }
 
-    public function storeVehicle(): void
+        public function storeVehicle(): void
     {
         $operator = $this->requireRole('operator');
         if (!$this->verifyPostCsrf()) {
             $this->redirect('/operator/vehicles', 'error', 'Session expired. Please try again.');
         }
 
-        $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? $_POST['plate'] ?? '')));
-        $vType = trim((string) ($_POST['vehicle_type'] ?? ''));
-        $acType = strtoupper(trim((string) ($_POST['actype'] ?? 'AC')));
-        $capacity = strtoupper(trim((string) ($_POST['capacity'] ?? '')));
-        $areaRaw = strtoupper(trim((string) ($_POST['area'] ?? '')));
         $ownerId = (int) ($_POST['owner_id'] ?? 0);
         $driverId = (int) ($_POST['driver_id'] ?? 0);
-        $turnSelection = trim((string) ($_POST['turn_id'] ?? ''));
-        $newTurnNo = (int) ($_POST['new_turn_no'] ?? 0);
-        $newTurnName = trim((string) ($_POST['new_turn_name'] ?? ''));
-        $taxiGroupId = (int) ($_POST['taxi_group_id'] ?? 0);
-        $manufactureDate = trim((string) ($_POST['manufacture_date'] ?? $_POST['year'] ?? ''));
+        $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? '')));
+        $acType = strtoupper(trim((string) ($_POST['actype'] ?? '')));
+        $capacity = strtoupper(trim((string) ($_POST['capacity'] ?? '')));
+        $vType = trim((string) ($_POST['vehicle_type'] ?? ''));
         $regDate = trim((string) ($_POST['registration_date'] ?? ''));
-        $issueDate = trim((string) ($_POST['issue_date'] ?? ''));
-        $expDate = trim((string) ($_POST['expiry_date'] ?? $_POST['rev_expiry'] ?? ''));
-        $statusStr = strtolower(trim((string) ($_POST['is_active'] ?? $_POST['vehicle_status'] ?? 'active')));
-        $isActive = ($statusStr === 'inactive' || $statusStr === '0') ? 0 : 1;
-        $suspendedStr = strtolower(trim((string) ($_POST['is_suspended'] ?? '0')));
-        $isSuspended = ($suspendedStr === '1' || $suspendedStr === 'yes' || $suspendedStr === 'suspended') ? 1 : 0;
-        $pagged = trim((string) ($_POST['pagged'] ?? 'No')) ?: 'No';
-        $remark = trim((string) ($_POST['remark'] ?? ''));
+        $area = strtoupper(trim((string) ($_POST['area'] ?? '')));
 
-        if ($plate === '' || $vType === '' || $ownerId <= 0 || $driverId <= 0) {
+        if ($ownerId <= 0 || $driverId <= 0 || $plate === '' || $vType === '' || $regDate === '') {
             $this->redirect(
                 '/operator/vehicles?modal=create',
                 'error',
-                'Registration Number, Vehicle Type, Owner, and Driver are required.'
+                'Owner, Assigned Driver, Registration Number, Vehicle Type, and Registration Date are required.'
             );
         }
 
@@ -943,15 +1048,11 @@ class OperatorController extends Controller
         }
 
         if (!in_array($capacity, ['F0', 'F1', 'F2', 'F3'], true)) {
-            $this->redirect('/operator/vehicles?modal=create', 'error', 'Capacity must be one of F0, F1, F2, or F3.');
+            $this->redirect('/operator/vehicles?modal=create', 'error', 'Capacity must be F0, F1, F2, or F3.');
         }
 
-        $area = null;
-        if ($areaRaw !== '') {
-            if (!in_array($areaRaw, ['R', 'D'], true)) {
-                $this->redirect('/operator/vehicles?modal=create', 'error', 'Area must be R or D.');
-            }
-            $area = $areaRaw;
+        if (!in_array($area, ['R', 'D'], true)) {
+            $this->redirect('/operator/vehicles?modal=create', 'error', 'Area must be R or D.');
         }
 
         try {
@@ -975,78 +1076,31 @@ class OperatorController extends Controller
                 );
             }
 
-            $pdo = Database::connection();
-            if ($pdo === null) {
-                throw new RuntimeException('Database connection unavailable.');
-            }
-
-            $pdo->beginTransaction();
-            try {
-                if ($turnSelection === '__new__' || $turnSelection === '') {
-                    $resolvedTurnNo = $newTurnNo > 0 ? $newTurnNo : Turn::nextTurnNo();
-                    $resolvedTurnName = $newTurnName !== '' ? substr($newTurnName, 0, 150) : ('T-' . $resolvedTurnNo);
-                    if (Turn::findByTurnNo($resolvedTurnNo) !== null) {
-                        throw new RuntimeException("Turn number {$resolvedTurnNo} already exists. Select it from the dropdown or enter a different turn number.");
-                    }
-                    $turnId = Turn::createTurn([
-                        'turn_no' => $resolvedTurnNo,
-                        'turn_name' => $resolvedTurnName,
-                        'is_active' => 1,
-                    ]);
-                    $turnLabel = $resolvedTurnName;
-                } else {
-                    $turnId = (int) $turnSelection;
-                    $turnRow = Turn::findById($turnId);
-                    if ($turnRow === null) {
-                        throw new RuntimeException('Selected turn does not exist.');
-                    }
-                    $turnLabel = (string) ($turnRow['turn_name'] ?? ('Turn #' . $turnId));
-                }
-
-                $today = date('Y-m-d');
-                $vehicleId = Vehicle::createVehicle([
-                    'registration_no' => substr($plate, 0, 50),
-                    'actype' => $acType,
-                    'capacity' => $capacity,
-                    'vehicle_type' => substr($vType, 0, 50),
-                    'owner_id' => $ownerId,
-                    'driver_id' => $driverId,
-                    'turn_id' => $turnId,
-                    'is_active' => $isActive,
-                    'is_suspended' => $isSuspended,
-                    'active_date' => $isActive === 1 ? $today : null,
-                    'active_time' => $isActive === 1 ? date('H:i:s') : null,
-                    'manufacture_date' => $manufactureDate !== '' ? substr($manufactureDate, 0, 50) : null,
-                    'issue_date' => $issueDate !== '' ? substr($issueDate, 0, 50) : $today,
-                    'expiry_date' => $expDate !== '' ? substr($expDate, 0, 50) : date('Y-m-d', strtotime('+1 year')),
-                    'registration_date' => $regDate !== '' ? $regDate : $today,
-                    'area' => $area,
-                    'remark' => $remark !== '' ? $remark : null,
-                    'pagged' => substr($pagged, 0, 50),
-                    'current_driver' => (string) $driverId,
-                    'taxi_group_id' => $taxiGroupId > 0 ? $taxiGroupId : null,
-                ]);
-
-                $pdo->commit();
-            } catch (PDOException|RuntimeException $txException) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $txException;
-            }
+            $vehicleId = Vehicle::createVehicle([
+                'owner_id' => $ownerId,
+                'driver_id' => $driverId,
+                'current_driver' => (string) $driverId,
+                'registration_no' => substr($plate, 0, 50),
+                'actype' => $acType,
+                'capacity' => $capacity,
+                'vehicle_type' => substr($vType, 0, 50),
+                'registration_date' => $regDate,
+                'area' => $area,
+                'is_active' => 1,
+                'is_suspended' => 0,
+            ]);
 
             Security::auditLog('vehicle_created', [
                 'operator' => $operator['username'] ?? 'operator',
                 'vehicle_id' => $vehicleId,
-                'turn_id' => $turnId,
                 'registration_no' => $plate,
             ]);
 
-            $this->redirect('/operator/vehicles', 'success', "Vehicle {$plate} ({$turnLabel}) registered successfully.");
+            $this->redirect('/operator/vehicles', 'success', "Vehicle {$plate} registered successfully.");
         } catch (PDOException $exception) {
-            $this->redirect('/operator/vehicles?modal=create', 'error', $this->friendlyDbError($exception, 'Could not register vehicle.'));
+            $this->redirect('/operator/vehicles?modal=create', 'error', $this->friendlyDbError($exception, 'Could not save vehicle.'));
         } catch (RuntimeException $exception) {
-            $this->redirect('/operator/vehicles?modal=create', 'error', $exception->getMessage());
+            $this->redirect('/operator/vehicles?modal=create', 'error', 'Could not save vehicle: ' . $exception->getMessage());
         }
     }
 
@@ -1158,6 +1212,12 @@ class OperatorController extends Controller
         }
 
         try {
+            if ($targetActive === 1) {
+                $existing = Vehicle::findById($vehicleId);
+                if ($existing !== null && (int) ($existing['is_suspended'] ?? 0) === 1) {
+                    $this->redirect('/operator/vehicles', 'error', "Vehicle #{$vehicleId} is suspended. Unsuspend this vehicle first before activating.");
+                }
+            }
             Vehicle::setActiveState($vehicleId, $targetActive);
             Security::auditLog('vehicle_status_changed', [
                 'operator' => $operator['username'] ?? 'operator',
@@ -1168,6 +1228,34 @@ class OperatorController extends Controller
             $this->redirect('/operator/vehicles', 'success', "Vehicle #{$vehicleId} has been {$stateLabel}.");
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect('/operator/vehicles', 'error', 'Status update failed: ' . $exception->getMessage());
+        }
+    }
+
+    public function suspendVehicle(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/vehicles', 'error', 'Session expired. Please try again.');
+        }
+
+        $vehicleId = (int) ($_POST['vehicle_id'] ?? 0);
+        $targetSuspend = isset($_POST['target_suspended']) && (string) $_POST['target_suspended'] === '1' ? 1 : 0;
+        $label = $targetSuspend === 1 ? 'suspended' : 'unsuspended';
+
+        if ($vehicleId <= 0) {
+            $this->redirect('/operator/vehicles', 'error', 'Invalid vehicle selected.');
+        }
+
+        try {
+            Vehicle::setSuspendedState($vehicleId, $targetSuspend);
+            Security::auditLog('vehicle_suspension_changed', [
+                'operator' => $operator['username'] ?? 'operator',
+                'vehicle_id' => $vehicleId,
+                'is_suspended' => $targetSuspend,
+            ]);
+            $this->redirect('/operator/vehicles', 'success', "Vehicle #{$vehicleId} has been {$label}.");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect('/operator/vehicles', 'error', 'Suspension update failed: ' . $exception->getMessage());
         }
     }
 

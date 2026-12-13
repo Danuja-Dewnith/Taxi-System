@@ -44,7 +44,9 @@ $authUser = $authUser ?? null;
                 $userRole = (string) ($authUser['role'] ?? '');
                 $dashUrl = $userRole === 'admin'
                     ? '/admin/dashboard'
-                    : ($userRole === 'operator' ? '/operator/dashboard' : '/driver/dashboard');
+                    : ($userRole === 'operator'
+                        ? '/operator/dashboard'
+                        : ($userRole === 'owner' ? '/owner/dashboard' : '/driver/dashboard'));
                 ?>
                 <a class="user-pill" href="<?= $e($url($dashUrl)) ?>">
                     <?= $e(($authUser['name'] ?? 'User') . ' (' . ucfirst((string) ($authUser['role'] ?? '')) . ')') ?>
@@ -55,6 +57,7 @@ $authUser = $authUser ?? null;
                 </form>
             <?php else: ?>
                 <a class="nav-link" href="<?= $e($url('/driver/login')) ?>">Driver Login</a>
+                <a class="nav-link" href="<?= $e($url('/owner/login')) ?>">Owner Login</a>
                 <a class="nav-link" href="<?= $e($url('/admin/login')) ?>">Admin Login</a>
             <?php endif; ?>
             <a class="btn btn-yellow btn-nav" href="<?= $e($url('/pay')) ?>">
@@ -119,6 +122,21 @@ $authUser = $authUser ?? null;
                     <p>Sign in with your username or mobile number to access your driver profile, licence status, and full payment history.</p>
                     <a class="btn btn-outline btn-block" href="<?= $e($url('/driver/login')) ?>">
                         Sign in as Driver
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </a>
+                </article>
+
+                <article class="portal-card">
+                    <div class="portal-top">
+                        <span class="portal-ico ico-blue">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2 21c0-3.5 3.2-5.5 7-5.5s7 2 7 5.5"/><circle cx="17" cy="9" r="2.8"/><path d="M18.5 15.2c2 .6 3.5 2.2 3.5 4.8"/></svg>
+                        </span>
+                        <span class="portal-tag tag-blue">Owner Portal</span>
+                    </div>
+                    <h2>Owner Sign In</h2>
+                    <p>Sign in with your username or NIC to view your vehicles, check your drivers, and pay fleet licence fees.</p>
+                    <a class="btn btn-outline btn-block" href="<?= $e($url('/owner/login')) ?>">
+                        Sign in as Owner
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </a>
                 </article>
@@ -195,6 +213,7 @@ $authUser = $authUser ?? null;
         <div class="footer-links">
             <a href="<?= $e($url('/pay')) ?>">Quick Pay</a>
             <a href="<?= $e($url('/driver/login')) ?>">Driver Portal</a>
+            <a href="<?= $e($url('/owner/login')) ?>">Owner Portal</a>
             <a href="<?= $e($url('/admin/login')) ?>">Admin Portal</a>
             <a href="<?= $e($url('/bookings')) ?>">Taxi Bookings</a>
         </div>

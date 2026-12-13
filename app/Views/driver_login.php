@@ -102,6 +102,10 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
             </button>
 
+            <p style="margin-top:14px;text-align:center;font-size:13px;color:#64748b">
+                Are you a vehicle owner? <a href="<?= $e($url('/owner/login')) ?>" style="color:#0b2a47;font-weight:600">Sign in to Owner Portal</a>
+            </p>
+
         </form>
     </section>
 </main>

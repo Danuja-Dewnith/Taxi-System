@@ -76,7 +76,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
             Pay Licence Fee without Login
         </a>
-        <p class="m-switch">Are you an administrator? <a href="<?= $e($url('/admin/login')) ?>">Sign in here.</a></p>
+        <p class="m-switch">Are you a vehicle owner? <a href="<?= $e($url('/owner/login')) ?>">Owner sign in</a> · <a href="<?= $e($url('/admin/login')) ?>">Admin</a></p>
     </form>
 
     <footer class="m-foot">Secure vehicle licence payment portal</footer>

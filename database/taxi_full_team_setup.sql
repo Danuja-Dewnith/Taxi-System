@@ -78,6 +78,7 @@ CREATE TABLE `owner` (
     `contact`    VARCHAR(20)  NOT NULL,
     `contact2`   VARCHAR(20)  DEFAULT NULL,
     `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+    `is_suspended` TINYINT(1) NOT NULL DEFAULT 0,
     `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`owner_id`),
@@ -94,6 +95,7 @@ CREATE TABLE `driver` (
     `contact`    VARCHAR(20)  NOT NULL,
     `contact2`   VARCHAR(20)  DEFAULT NULL,
     `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+    `is_suspended` TINYINT(1) NOT NULL DEFAULT 0,
     `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`driver_id`),
@@ -184,6 +186,7 @@ CREATE TABLE `user_account` (
     `password`                VARCHAR(255) NOT NULL,
     `access_level`            VARCHAR(50)  NOT NULL,
     `driver_id`               INT          DEFAULT NULL,
+    `owner_id`                INT          DEFAULT NULL,
     `is_active`               TINYINT(1)   NOT NULL DEFAULT 1,
     `must_change_credentials` TINYINT(1)   NOT NULL DEFAULT 0,
     `last_login`              DATETIME     DEFAULT NULL,
@@ -192,9 +195,15 @@ CREATE TABLE `user_account` (
     PRIMARY KEY (`user_id`),
     UNIQUE KEY `username` (`username`),
     UNIQUE KEY `driver_id` (`driver_id`),
+    UNIQUE KEY `owner_id` (`owner_id`),
     CONSTRAINT `fk_user_account_driver`
         FOREIGN KEY (`driver_id`)
         REFERENCES `driver` (`driver_id`)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL,
+    CONSTRAINT `fk_user_account_owner`
+        FOREIGN KEY (`owner_id`)
+        REFERENCES `owner` (`owner_id`)
         ON UPDATE CASCADE
         ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -488,23 +497,29 @@ INSERT INTO `vehicle` (
     (3, 'WP KQ-7712',  'AC',     'F2', 'Van',   3, 3, 3, 1, 0, 245000.0000, '2026-12-10', '08:30:00.000000', 15, 6, 51, 12, '2018', '2026-01-01', '2027-01-01', '2019-07-10', 'D', 'Toyota KDH · Luggage carrier',  'Yes', '3', 3),
     (4, 'WP PH-5540',  'NON-AC', 'F1', 'Sedan', 4, 4, 4, 0, 1,  98000.0000, '2026-12-09', '07:45:00.000000',  6, 2, 20,  5, '2017', '2026-01-01', '2026-12-31', '2018-09-12', 'D', 'Suspended pending inspection',  'No',  '4', 1);
 
--- 4.7 User Accounts (Staff + Drivers)
+-- 4.7 User Accounts (Staff + Drivers + Owners)
 --   operator / asa001    -> oper123
 --   admin / asa_sup01 / manager01 -> admin123
 --   kamal / nimal / dinesh -> driver123
 --   199012345678 (Driver #3, first-login demo) -> 199012345678 (must_change_credentials = 1)
+--   sunil / rohan / mahesh -> owner123
+--   198109803344 (Owner #3, first-login demo)  -> 198109803344 (must_change_credentials = 1)
 INSERT INTO `user_account` (
-    `user_id`, `username`, `password`, `access_level`, `driver_id`, `is_active`, `must_change_credentials`, `last_login`
+    `user_id`, `username`, `password`, `access_level`, `driver_id`, `owner_id`, `is_active`, `must_change_credentials`, `last_login`
 ) VALUES
-    (1, 'operator',     'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'Operator',     NULL, 1, 0, NULL),
-    (2, 'asa001',       'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'ASA_USER',     NULL, 1, 0, NULL),
-    (3, 'asa_sup01',    'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ASA_SUP',      NULL, 1, 0, NULL),
-    (4, 'manager01',    'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'DUTY_MANAGER', NULL, 1, 0, NULL),
-    (5, 'admin',        'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ADMIN',        NULL, 1, 0, NULL),
-    (6, 'kamal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       1,    1, 0, '2026-12-10 08:00:00'),
-    (7, 'nimal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       2,    1, 0, '2026-12-10 08:15:00'),
-    (8, '199012345678', 'pbkdf2_sha256$100000$metergo_nic_salt_03$fc963b38b6a26664fc7bfb25695068527ceb32e95b4053926549e45a38fa45dd', 'DRIVER',       3,    1, 1, NULL),
-    (9, 'dinesh',       'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       4,    1, 0, NULL);
+    (1,  'operator',     'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'Operator',     NULL, NULL, 1, 0, NULL),
+    (2,  'asa001',       'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'ASA_USER',     NULL, NULL, 1, 0, NULL),
+    (3,  'asa_sup01',    'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ASA_SUP',      NULL, NULL, 1, 0, NULL),
+    (4,  'manager01',    'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'DUTY_MANAGER', NULL, NULL, 1, 0, NULL),
+    (5,  'admin',        'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ADMIN',        NULL, NULL, 1, 0, NULL),
+    (6,  'kamal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       1,    NULL, 1, 0, '2026-12-10 08:00:00'),
+    (7,  'nimal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       2,    NULL, 1, 0, '2026-12-10 08:15:00'),
+    (8,  '199012345678', 'pbkdf2_sha256$100000$metergo_nic_salt_03$fc963b38b6a26664fc7bfb25695068527ceb32e95b4053926549e45a38fa45dd', 'DRIVER',       3,    NULL, 1, 1, NULL),
+    (9,  'dinesh',       'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER',       4,    NULL, 1, 0, NULL),
+    (10, 'sunil',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',        NULL, 1,    1, 0, '2026-12-10 08:30:00'),
+    (11, 'rohan',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',        NULL, 2,    1, 0, '2026-12-10 08:45:00'),
+    (12, '198109803344', 'pbkdf2_sha256$100000$metergo_own_nic_03$8adebc3e4fc680d1794928817fc01b62940afbe0799b6c0a1270c8fefe406874', 'OWNER',        NULL, 3,    1, 1, NULL),
+    (13, 'mahesh',       'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',        NULL, 4,    1, 0, NULL);
 
 -- 4.8 Sample Operational & Billing Rows (populates Operator/Admin Dashboards)
 INSERT INTO `activation_log` (`Turn`, `Date`, `Time`, `Method`, `Cycle`, `Opartor`) VALUES

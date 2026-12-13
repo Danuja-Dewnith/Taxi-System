@@ -20,6 +20,7 @@ class UserAccount extends Model
         'password',
         'access_level',
         'driver_id',
+        'owner_id',
         'is_active',
         'must_change_credentials',
         'last_login',
@@ -32,6 +33,7 @@ class UserAccount extends Model
         'password',
         'access_level',
         'driver_id',
+        'owner_id',
         'is_active',
         'must_change_credentials',
         'last_login',
@@ -80,6 +82,21 @@ class UserAccount extends Model
         return self::query()
             ->select(self::COLUMNS)
             ->where('driver_id', $driverId)
+            ->first();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function findByOwnerId(int $ownerId): ?array
+    {
+        if ($ownerId <= 0) {
+            return null;
+        }
+
+        return self::query()
+            ->select(self::COLUMNS)
+            ->where('owner_id', $ownerId)
             ->first();
     }
 
@@ -175,6 +192,19 @@ class UserAccount extends Model
 
         return self::updateWhere(
             ['driver_id' => $driverId],
+            ['is_active' => $active === 1 ? 1 : 0],
+            1
+        );
+    }
+
+    public static function setActiveByOwnerId(int $ownerId, int $active): int
+    {
+        if ($ownerId <= 0) {
+            return 0;
+        }
+
+        return self::updateWhere(
+            ['owner_id' => $ownerId],
             ['is_active' => $active === 1 ? 1 : 0],
             1
         );

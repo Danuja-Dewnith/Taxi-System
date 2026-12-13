@@ -622,6 +622,12 @@
     color: #b42318;
 }
 
+.chip.susp {
+    background: #fff3cd;
+    color: #9a5400;
+    border: 1px solid #f7d57d;
+}
+
 .seg-tabs {
     display: inline-flex;
     align-items: center;
@@ -708,6 +714,26 @@
 
 .act-act:hover {
     background: #cbeedb;
+}
+
+.act-susp {
+    background: #fff4d6;
+    border-color: #f4ce74;
+    color: #9a5400;
+}
+
+.act-susp:hover {
+    background: #ffe8ad;
+}
+
+.act-unsusp {
+    background: #eef2ff;
+    border-color: #c7d2fe;
+    color: #3730a3;
+}
+
+.act-unsusp:hover {
+    background: #e0e7ff;
 }
 
 /* ---------- Pop-up Modal System ---------- */

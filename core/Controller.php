@@ -126,7 +126,9 @@ class Controller
     {
         Security::sendNoCacheHeaders();
         $user = Security::currentAuthUser();
-        $loginPath = $role === 'driver' ? '/driver/login' : '/admin/login';
+        $loginPath = $role === 'driver'
+            ? '/driver/login'
+            : ($role === 'owner' ? '/owner/login' : '/admin/login');
 
         if ($user === null) {
             Security::auditLog('unauthorized_access', [
@@ -150,6 +152,7 @@ class Controller
                 'admin' => '/admin/dashboard',
                 'operator' => '/operator/dashboard',
                 'driver' => !empty($user['must_change_credentials']) ? '/driver/first-login' : '/driver/dashboard',
+                'owner' => !empty($user['must_change_credentials']) ? '/owner/first-login' : '/owner/dashboard',
             ];
             $target = $roleDashboards[$actualRole] ?? $loginPath;
             $this->redirect($target, 'error', 'You do not have permission to access that portal.');
@@ -157,6 +160,10 @@ class Controller
 
         if ($role === 'driver' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
             $this->redirect('/driver/first-login', 'info', 'Please set a new username and password before continuing.');
+        }
+
+        if ($role === 'owner' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+            $this->redirect('/owner/first-login', 'info', 'Please set a new username and password before continuing.');
         }
 
         return $user;

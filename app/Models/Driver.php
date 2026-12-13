@@ -24,6 +24,7 @@ class Driver extends Model
         'contact',
         'contact2',
         'is_active',
+        'is_suspended',
     ];
 
     /**
@@ -71,6 +72,17 @@ class Driver extends Model
         return true;
     }
 
+    public static function setSuspendedState(int $driverId, int $suspended): bool
+    {
+        $isSuspended = $suspended === 1 ? 1 : 0;
+        $payload = ['is_suspended' => $isSuspended];
+        if ($isSuspended === 1) {
+            $payload['is_active'] = 0;
+        }
+        self::updateWhere(['driver_id' => $driverId], $payload, 1);
+        return true;
+    }
+
     /**
      * Look up a driver by integer driver_id (also tolerates "DRV001" / "#1" formats).
      *
@@ -98,7 +110,7 @@ class Driver extends Model
             return null;
         }
 
-        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
+        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active', 'is_suspended'];
 
         $numericId = self::parseNumericId($clean);
         if ($numericId > 0) {
@@ -152,7 +164,7 @@ class Driver extends Model
             return null;
         }
 
-        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
+        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active', 'is_suspended'];
 
         $direct = self::query()
             ->select($cols)

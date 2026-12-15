@@ -93,7 +93,7 @@ require __DIR__ . '/partials/top.php';
         </article>
     <?php endforeach; ?>
     <p class="empty" data-empty <?= $payments === [] ? '' : 'hidden' ?>>
-        <?= $payments === [] ? 'No fleet payments found yet.' : 'No payments match.' ?>
+        <?= $payments === [] ? 'No payments recorded yet.' : 'No payments match your filters.' ?>
     </p>
 </div>
 <?php require __DIR__ . '/partials/bottom.php'; ?>

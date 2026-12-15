@@ -41,7 +41,7 @@ $h = $makeHelpers($old, $errors);
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $e($title) ?> | MeterGo</title>
+    <title><?= $e($title) ?> | AASL Taxi Go</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -190,16 +190,16 @@ $h = $makeHelpers($old, $errors);
                                     <?php endif; ?>
                                 </td>
                                 <td class="muted">
-                                    <div><?= $e($rec['address1']) ?></div>
-                                    <?php if ($rec['address2'] !== ''): ?>
-                                        <div style="font-size:10.5px"><?= $e($rec['address2']) ?></div>
-                                    <?php endif; ?>
+                                    <div><?= $e($rec['address'] !== '' ? $rec['address'] : '—') ?></div>
                                 </td>
                                 <td class="muted"><?= $e($rec['driver_label']) ?></td>
                                 <td>
                                     <span class="chip <?= $chipCls ?>">
                                         <?= $e($statusLabel) ?>
                                     </span>
+                                    <?php if (!empty($rec['remark'])): ?>
+                                        <div class="muted" style="font-size:10.5px;margin-top:3px;max-width:200px"><?= $e($rec['remark']) ?></div>
+                                    <?php endif; ?>
                                 </td>
                                 <td class="r">
                                     <div class="row-actions">
@@ -212,8 +212,7 @@ $h = $makeHelpers($old, $errors);
                                                 data-nic="<?= $e($rec['nic']) ?>"
                                                 data-contact="<?= $e($rec['contact']) ?>"
                                                 data-contact2="<?= $e($rec['contact2']) ?>"
-                                                data-address1="<?= $e($rec['address1']) ?>"
-                                                data-address2="<?= $e($rec['address2']) ?>">
+                                                data-address="<?= $e($rec['address']) ?>">
                                             Edit
                                         </button>
                                         <?php if (!$isSuspended): ?>
@@ -228,15 +227,25 @@ $h = $makeHelpers($old, $errors);
                                                 </button>
                                             </form>
                                         <?php endif; ?>
-                                        <form method="post" action="<?= $e($url('/operator/owners/suspend')) ?>" class="inline-form"
-                                              data-confirm="<?= $e(($isSuspended ? 'Unsuspend owner ' : 'Suspend owner ') . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
-                                            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-                                            <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
-                                            <input type="hidden" name="target_suspended" value="<?= $isSuspended ? '0' : '1' ?>">
-                                            <button type="submit" class="act-btn <?= $isSuspended ? 'act-unsusp' : 'act-susp' ?>">
-                                                <?= $isSuspended ? 'Unsuspend' : 'Suspend' ?>
+                                        <?php if ($isSuspended): ?>
+                                            <form method="post" action="<?= $e($url('/operator/owners/suspend')) ?>" class="inline-form"
+                                                  data-confirm="<?= $e('Unsuspend owner ' . $rec['name'] . ' (#' . $rec['id'] . ')?') ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="record_id" value="<?= $e($rec['id']) ?>">
+                                                <input type="hidden" name="target_suspended" value="0">
+                                                <button type="submit" class="act-btn act-unsusp">Unsuspend</button>
+                                            </form>
+                                        <?php else: ?>
+                                            <button type="button"
+                                                    class="act-btn act-susp"
+                                                    data-open-suspend
+                                                    data-action="<?= $e($url('/operator/owners/suspend')) ?>"
+                                                    data-entity="Owner"
+                                                    data-id="<?= $e($rec['id']) ?>"
+                                                    data-label="<?= $e($rec['name'] . ' (#' . $rec['id'] . ')') ?>">
+                                                Suspend
                                             </button>
-                                        </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
@@ -287,12 +296,11 @@ $h = $makeHelpers($old, $errors);
                     </div>
                 </section>
 
-                <!-- 02 Address (Divided into 2 parts) -->
+                <!-- 02 Address -->
                 <section class="form-card">
                     <header><span class="step">02</span><h3>Address Information</h3></header>
                     <div class="grid2">
-                        <?= $input('Address Line 1', 'address1', ['placeholder' => 'e.g. No. 42, Galle Road', 'span' => true, 'attrs' => 'maxlength="255"']) ?>
-                        <?= $input('Address Line 2', 'address2', ['placeholder' => 'e.g. Dehiwala, Colombo', 'required' => false, 'optional' => true, 'span' => true, 'attrs' => 'maxlength="255"']) ?>
+                        <?= $input('Address', 'address', ['placeholder' => 'e.g. No. 42, Galle Road, Dehiwala, Colombo', 'span' => true, 'attrs' => 'maxlength="255"']) ?>
                     </div>
                 </section>
             </div>
@@ -342,12 +350,8 @@ $h = $makeHelpers($old, $errors);
                             <input type="text" name="contact2" id="editContact2" maxlength="20">
                         </label>
                         <label class="field span2">
-                            <span class="lbl">Address Line 1 <span class="req">*</span></span>
-                            <input type="text" name="address1" id="editAddress1" maxlength="255" placeholder="House No., Street / Road" required>
-                        </label>
-                        <label class="field span2">
-                            <span class="lbl">Address Line 2 <span class="opt">(Optional)</span></span>
-                            <input type="text" name="address2" id="editAddress2" maxlength="255" placeholder="Area, City / Town">
+                            <span class="lbl">Address <span class="req">*</span></span>
+                            <input type="text" name="address" id="editAddress" maxlength="255" placeholder="House No., Street / Road, City" required>
                         </label>
                     </div>
                 </section>
@@ -360,6 +364,8 @@ $h = $makeHelpers($old, $errors);
         </form>
     </div>
 </div>
+
+<?php require __DIR__ . '/partials/suspend_modal.php'; ?>
 
 <div class="toast" id="toast" role="status"></div>
 <script src="<?= $e($asset('assets/js/operator.js')) ?>" defer></script>

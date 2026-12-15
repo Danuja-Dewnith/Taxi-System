@@ -22,7 +22,7 @@ $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="<?= $e($csrf) ?>">
-    <title>Vehicle Licence Payment | MeterGo</title>
+    <title>Vehicle Licence Payment | AASL Taxi Go</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/payment.css')) ?>">
 </head>
 <body class="pay-page" id="pay-app"
@@ -38,7 +38,7 @@ $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
                 <span class="brand-logo">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
                 </span>
-                <span class="brand-name">MeterGo</span>
+                <span class="brand-name">AASL Taxi Go</span>
             </a>
             <div class="pay-top-right">
                 <span class="pill-tag">

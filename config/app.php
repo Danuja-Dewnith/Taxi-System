@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 $config = [
-    'name' => getenv('APP_NAME') ?: 'MeterGo',
+    'name' => getenv('APP_NAME') ?: 'AASL Taxi Go',
     'env' => getenv('APP_ENV') ?: 'development',
     'debug' => strtolower((string) (getenv('APP_DEBUG') ?: 'true')) === 'true',
     'timezone' => getenv('APP_TIMEZONE') ?: 'Asia/Colombo',
+    'host' => trim((string) (getenv('APP_HOST') ?: '127.0.0.1')),
+    'port' => (int) (getenv('APP_PORT') ?: 8000),
     'currency' => 'LKR',
     'url' => rtrim((string) (getenv('APP_URL') ?: ''), '/'),
     'payhere' => [

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Driver;
+use App\Models\Owner;
 use App\Models\Turn;
 use App\Models\Vehicle;
 use App\Services\DriverPortalData;
+use App\Services\MobileUi;
 use Core\Controller;
 use DateTimeImmutable;
 use PDOException;
@@ -18,43 +20,37 @@ class DriverController extends Controller
     public function dashboard(): void
     {
         $ctx = $this->portalContext();
-        $payments = DriverPortalData::payments($ctx['sessionUser'], $ctx['vehicle']);
-        $trips = DriverPortalData::trips();
 
         $this->renderForDevice('driver/dashboard', 'driver/mobile/Dashboard', $ctx + [
-            'pageTitle' => 'Driver Portal',
-            'payments' => $payments,
-            'stats' => DriverPortalData::paymentStats($payments),
-            'trips' => $trips,
-        ], 'main', null);
+            'pageTitle' => 'Driver Portal · AASL Taxi Go',
+            'activeNav' => 'dashboard',
+        ], null, null);
     }
 
     public function payments(): void
     {
-        $ctx = $this->portalContext();
-        $payments = DriverPortalData::payments($ctx['sessionUser'], $ctx['vehicle']);
-
-        $this->render('driver/mobile/PaymentHistory', $ctx + [
-            'payments' => $payments,
-            'stats' => DriverPortalData::paymentStats($payments),
-            'status' => isset($_GET['status']) && is_string($_GET['status']) ? $_GET['status'] : '',
-        ], null);
+        $this->redirect('/driver/dashboard');
     }
 
     public function trips(): void
     {
         $ctx = $this->portalContext();
-        $trips = DriverPortalData::trips();
 
-        $this->render('driver/mobile/TripHistory', $ctx + [
-            'trips' => $trips,
-            'stats' => DriverPortalData::tripStats($trips),
-        ], null);
+        $this->renderForDevice('driver/trips', 'driver/mobile/TripHistory', $ctx + [
+            'pageTitle' => 'Trip History · Driver Portal',
+            'activeNav' => 'trips',
+            'status' => isset($_GET['status']) && is_string($_GET['status']) ? $_GET['status'] : '',
+        ], null, null);
     }
 
     public function profile(): void
     {
-        $this->render('driver/mobile/Profile', $this->portalContext(), null);
+        $ctx = $this->portalContext();
+
+        $this->renderForDevice('driver/profile', 'driver/mobile/Profile', $ctx + [
+            'pageTitle' => 'My Profile · Driver Portal',
+            'activeNav' => 'profile',
+        ], null, null);
     }
 
     /**
@@ -67,6 +63,8 @@ class DriverController extends Controller
 
         $driver = null;
         $vehicle = null;
+        $owner = null;
+
         try {
             if ($driverId !== '') {
                 $driver = Driver::findById($driverId);
@@ -75,22 +73,48 @@ class DriverController extends Controller
                     if ($vehicle !== null && !empty($vehicle['turn_id'])) {
                         $turn = Turn::findById((int) $vehicle['turn_id']);
                         if ($turn !== null) {
+                            $vehicle['turn_no'] = (int) ($turn['turn_no'] ?? 0);
                             $vehicle['turn_name'] = (string) ($turn['turn_name'] ?? ('T-' . (int) ($turn['turn_no'] ?? 0)));
                         }
                     }
                 } catch (PDOException|RuntimeException $vehicleEx) {
                     $vehicle = null;
                 }
+
+                $ownerId = (int) ($driver['owner_id'] ?? $vehicle['owner_id'] ?? 0);
+                if ($ownerId > 0) {
+                    try {
+                        $owner = Owner::findById($ownerId);
+                    } catch (PDOException|RuntimeException $ownerEx) {
+                        $owner = null;
+                    }
+                }
             }
         } catch (PDOException|RuntimeException $exception) {
             // Fall back to session details
         }
 
+        $trips = DriverPortalData::trips($vehicle);
+        $tripStats = DriverPortalData::tripStats($trips);
+
+        $now = new DateTimeImmutable('now');
+        $driverName = trim((string) ($driver['name'] ?? $sessionUser['name'] ?? $sessionUser['username'] ?? 'Driver'));
+        $firstName = explode(' ', $driverName)[0] ?: $driverName;
+
         return [
             'sessionUser' => $sessionUser,
             'driver' => $driver,
             'vehicle' => $vehicle,
-            'now' => new DateTimeImmutable('now'),
+            'owner' => $owner,
+            'driverName' => $driverName,
+            'firstName' => $firstName,
+            'initials' => MobileUi::initials($driverName),
+            'greeting' => MobileUi::greeting((int) $now->format('G')),
+            'today' => $now->format('l, d F Y'),
+            'time' => $now->format('g:i A'),
+            'trips' => $trips,
+            'tripStats' => $tripStats,
+            'now' => $now,
         ];
     }
 }

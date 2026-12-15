@@ -5,42 +5,34 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
+use PDOException;
+use RuntimeException;
 
 /**
- * Maps to the `vehicle` table in the `taxi` database (zero raw SQL).
+ * Maps to the `vehicle` table in the `taxi_f` database (zero raw SQL).
+ * Vehicle type name & capacity are resolved dynamically via `vehicle_type_id` -> `vehicle_type`.
  */
 class Vehicle extends Model
 {
     protected static string $table = 'vehicle';
     protected static string $primaryKey = 'vehicle_id';
 
+    public const STATUSES = ['active', 'inactive', 'suspended'];
+
     /** @var array<int, string> */
     protected static array $fillable = [
         'registration_no',
         'actype',
-        'capacity',
-        'vehicle_type',
+        'vehicle_type_id',
         'owner_id',
         'driver_id',
         'turn_id',
-        'is_active',
-        'is_suspended',
-        'monthly_income',
+        'status',
         'active_date',
-        'active_time',
-        'src',
-        'vrc',
-        'vehicle_count',
-        'src_count',
-        'manufacture_date',
-        'issue_date',
         'expiry_date',
         'registration_date',
         'area',
         'remark',
-        'pagged',
-        'current_driver',
-        'taxi_group_id',
     ];
 
     /**
@@ -48,9 +40,11 @@ class Vehicle extends Model
      */
     public static function allVehicles(): array
     {
-        return self::query()
+        $rows = self::query()
             ->orderBy('vehicle_id', 'ASC')
             ->get();
+
+        return self::attachTypeDetails($rows);
     }
 
     /**
@@ -61,7 +55,7 @@ class Vehicle extends Model
         if ($vehicleId <= 0) {
             return null;
         }
-        return self::find($vehicleId);
+        return self::attachTypeDetail(self::find($vehicleId));
     }
 
     /**
@@ -113,27 +107,30 @@ class Vehicle extends Model
         return self::updateWhere(['vehicle_id' => $vehicleId], $attributes, 1);
     }
 
-    public static function setActiveState(int $vehicleId, int $active): int
+    public static function setStatus(int $vehicleId, string $status): int
     {
-        $isActive = $active === 1 ? 1 : 0;
-        $payload = [
-            'is_active' => $isActive,
-        ];
-        if ($isActive === 1) {
+        $clean = strtolower(trim($status));
+        if (!in_array($clean, self::STATUSES, true)) {
+            $clean = 'inactive';
+        }
+        $payload = ['status' => $clean];
+        if ($clean === 'active') {
             $payload['active_date'] = date('Y-m-d');
-            $payload['active_time'] = date('H:i:s');
         }
         return self::updateWhere(['vehicle_id' => $vehicleId], $payload, 1);
     }
 
-    public static function setSuspendedState(int $vehicleId, int $suspended): int
+    public static function setActiveState(int $vehicleId, int $active): int
     {
-        $isSuspended = $suspended === 1 ? 1 : 0;
-        $payload = [
-            'is_suspended' => $isSuspended,
-        ];
-        if ($isSuspended === 1) {
-            $payload['is_active'] = 0;
+        return self::setStatus($vehicleId, $active === 1 ? 'active' : 'inactive');
+    }
+
+    public static function setSuspendedState(int $vehicleId, int $suspended, ?string $remark = null): int
+    {
+        $payload = ['status' => $suspended === 1 ? 'suspended' : 'inactive'];
+        if ($remark !== null) {
+            $cleanRemark = trim($remark);
+            $payload['remark'] = $cleanRemark !== '' ? $cleanRemark : null;
         }
         return self::updateWhere(['vehicle_id' => $vehicleId], $payload, 1);
     }
@@ -147,10 +144,9 @@ class Vehicle extends Model
         if ($id <= 0) {
             return 0;
         }
-        $isActive = $active === 1 ? 1 : 0;
         return self::updateWhere(
             ['driver_id' => $id],
-            ['is_active' => $isActive]
+            ['status' => $active === 1 ? 'active' : 'inactive']
         );
     }
 
@@ -165,26 +161,28 @@ class Vehicle extends Model
             return null;
         }
 
-        return self::query()
+        $row = self::query()
             ->select([
                 'vehicle_id',
                 'registration_no',
                 'actype',
-                'capacity',
-                'vehicle_type',
+                'vehicle_type_id',
                 'owner_id',
                 'driver_id',
                 'turn_id',
-                'is_active',
-                'is_suspended',
+                'status',
+                'active_date',
                 'expiry_date',
+                'registration_date',
                 'area',
-                'taxi_group_id',
+                'remark',
             ])
             ->where('driver_id', $id)
-            ->orderBy('is_active', 'DESC')
+            ->orderBy('status', 'ASC')
             ->orderBy('vehicle_id', 'DESC')
             ->first();
+
+        return self::attachTypeDetail($row);
     }
 
     /**
@@ -196,11 +194,82 @@ class Vehicle extends Model
             return [];
         }
 
-        return self::query()
+        $rows = self::query()
             ->where('owner_id', $ownerId)
-            ->orderBy('is_active', 'DESC')
+            ->orderBy('status', 'ASC')
             ->orderBy('vehicle_id', 'ASC')
             ->get();
+
+        return self::attachTypeDetails($rows);
+    }
+
+    /**
+     * Resolve `vehicle_type` (type_name) and `capacity` from `vehicle_type_id` on a single vehicle row.
+     *
+     * @param array<string, mixed>|null $vehicle
+     * @return array<string, mixed>|null
+     */
+    public static function attachTypeDetail(?array $vehicle): ?array
+    {
+        if ($vehicle === null) {
+            return null;
+        }
+        $typeId = (int) ($vehicle['vehicle_type_id'] ?? 0);
+        if ($typeId > 0) {
+            try {
+                $typeRow = VehicleType::findById($typeId);
+                if ($typeRow !== null) {
+                    $vehicle['vehicle_type'] = (string) ($typeRow['type_name'] ?? '');
+                    $vehicle['capacity'] = (string) ($typeRow['capacity'] ?? '');
+                }
+            } catch (PDOException|RuntimeException $e) {
+                // Leave fallback values if lookup table is unavailable
+            }
+        }
+        if (!isset($vehicle['vehicle_type'])) {
+            $vehicle['vehicle_type'] = '';
+        }
+        if (!isset($vehicle['capacity'])) {
+            $vehicle['capacity'] = '';
+        }
+        return $vehicle;
+    }
+
+    /**
+     * Resolve `vehicle_type` (type_name) and `capacity` from `vehicle_type_id` on a list of vehicle rows.
+     *
+     * @param array<int, array<string, mixed>> $vehicles
+     * @return array<int, array<string, mixed>>
+     */
+    public static function attachTypeDetails(array $vehicles): array
+    {
+        if ($vehicles === []) {
+            return [];
+        }
+
+        $detailsMap = [];
+        try {
+            $detailsMap = VehicleType::detailsMap();
+        } catch (PDOException|RuntimeException $e) {
+            $detailsMap = [];
+        }
+
+        foreach ($vehicles as $idx => $v) {
+            $typeId = (int) ($v['vehicle_type_id'] ?? 0);
+            if ($typeId > 0 && isset($detailsMap[$typeId])) {
+                $vehicles[$idx]['vehicle_type'] = $detailsMap[$typeId]['type_name'];
+                $vehicles[$idx]['capacity'] = $detailsMap[$typeId]['capacity'];
+            } else {
+                if (!isset($vehicles[$idx]['vehicle_type'])) {
+                    $vehicles[$idx]['vehicle_type'] = '';
+                }
+                if (!isset($vehicles[$idx]['capacity'])) {
+                    $vehicles[$idx]['capacity'] = '';
+                }
+            }
+        }
+
+        return $vehicles;
     }
 
     public static function countAll(): int
@@ -211,8 +280,7 @@ class Vehicle extends Model
     public static function countActive(): int
     {
         return self::query()
-            ->where('is_active', 1)
-            ->where('is_suspended', 0)
+            ->where('status', 'active')
             ->count();
     }
 }

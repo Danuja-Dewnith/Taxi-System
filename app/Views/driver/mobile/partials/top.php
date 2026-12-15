@@ -1,12 +1,13 @@
 <?php
 /**
  * Shared mobile driver shell (document head, app bar and slide-out menu).
- * Set before including: $title, $subtitle, $barIcon, $barAction (HTML), $active, $mode ('home'|'page').
+ * Focused scope: Dashboard, Trip History, My Profile, Logout.
  *
  * @var callable $e
  * @var callable $url
  * @var callable $asset
  * @var string $csrfToken
+ * @var array{type: string, message: string}|null $flash
  * @var array<string, mixed> $sessionUser
  * @var array<string, mixed>|null $driver
  */
@@ -16,14 +17,14 @@ $mode = $mode ?? 'page';
 $active = $active ?? '';
 $barAction = $barAction ?? '';
 $subtitle = $subtitle ?? '';
+$flash = $flash ?? null;
 $driverName = (string) ($driver['name'] ?? $sessionUser['name'] ?? 'Driver');
+$driverId = (int) ($driver['driver_id'] ?? $sessionUser['driver_id'] ?? 0);
 $initials = UI::initials($driverName);
 $menu = [
-    'dashboard' => ['/driver/dashboard', 'home', 'Dashboard'],
-    'payments' => ['/driver/payments', 'file', 'Payment History'],
-    'trips' => ['/driver/trips', 'route', 'Trip History'],
-    'profile' => ['/driver/profile', 'user', 'My Profile'],
-    'pay' => ['/pay', 'card', 'Pay Licence Fee'],
+    'dashboard' => ['/driver/dashboard', 'home',  'Dashboard'],
+    'trips'     => ['/driver/trips',     'route', 'Trip History'],
+    'profile'   => ['/driver/profile',   'user',  'My Profile'],
 ];
 ?>
 <!DOCTYPE html>
@@ -32,7 +33,10 @@ $menu = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
-    <title><?= $e($title) ?> | MeterGo</title>
+    <title><?= $e($title) ?> | AASL Taxi Go Driver</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="<?= $e($asset('assets/css/mobile-driver.css')) ?>">
 </head>
 <body class="drv" data-page="<?= $e($active) ?>">
@@ -43,10 +47,9 @@ $menu = [
     <?php if ($mode === 'home'): ?>
         <a class="brand" href="<?= $e($url('/driver/dashboard')) ?>">
             <span class="bar-ico"><?= UI::icon('car') ?></span>
-            <span class="bar-txt"><b>MeterGo</b><small>Driver Portal</small></span>
+            <span class="bar-txt"><b>AASL Taxi Go</b><small>Driver Portal</small></span>
         </a>
         <div class="bar-right">
-            <button type="button" class="icon-btn bell" aria-label="Notifications"><?= UI::icon('bell') ?><i class="dot"></i></button>
             <a class="avatar" href="<?= $e($url('/driver/profile')) ?>" aria-label="My profile"><?= $e($initials) ?></a>
         </div>
     <?php else: ?>
@@ -62,7 +65,7 @@ $menu = [
 <aside class="drawer" data-drawer aria-hidden="true">
     <div class="drawer-head">
         <span class="avatar dark"><?= $e($initials) ?></span>
-        <div><b><?= $e($driverName) ?></b><small><?= $e((string) ($driver['driver_id'] ?? $sessionUser['driver_id'] ?? '')) ?></small></div>
+        <div><b><?= $e($driverName) ?></b><small><?= $driverId > 0 ? 'Driver #' . $driverId : 'Taxi Driver' ?></small></div>
         <button type="button" class="icon-btn" data-menu-close aria-label="Close menu"><?= UI::icon('close') ?></button>
     </div>
     <nav>
@@ -77,3 +80,10 @@ $menu = [
 </aside>
 
 <main class="body">
+<?php if (is_array($flash) && !empty($flash['message'])): ?>
+    <?php
+    $fType = (string) ($flash['type'] ?? 'info');
+    $fCls = $fType === 'error' ? 'is-error' : ($fType === 'success' ? 'is-success' : 'is-info');
+    ?>
+    <div class="flash-bar <?= $fCls ?>" role="status"><?= $e($flash['message']) ?></div>
+<?php endif; ?>

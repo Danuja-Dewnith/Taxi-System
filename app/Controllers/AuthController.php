@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Models\UserActivityLog;
 use App\Services\AuthService;
 use Core\Controller;
 use Core\Security;
@@ -69,7 +70,7 @@ class AuthController extends Controller
         }
 
         Security::establishAuthSession($result['user']);
-        $this->redirect('/driver/dashboard', 'success', 'Your username and password have been updated. Welcome to MeterGo!');
+        $this->redirect('/driver/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
     }
 
     public function ownerLogin(): void
@@ -123,7 +124,7 @@ class AuthController extends Controller
         }
 
         Security::establishAuthSession($result['user']);
-        $this->redirect('/owner/dashboard', 'success', 'Your username and password have been updated. Welcome to MeterGo!');
+        $this->redirect('/owner/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
     }
 
     public function submitOwnerLogin(): void
@@ -242,6 +243,16 @@ class AuthController extends Controller
             Security::auditLog('logout', [
                 'role' => $user['role'] ?? 'unknown',
                 'username' => $user['username'] ?? 'unknown',
+            ]);
+            UserActivityLog::record([
+                'actor_type' => strtoupper((string) ($user['role'] ?? 'USER')),
+                'actor_user_id' => isset($user['user_id']) ? (int) $user['user_id'] : null,
+                'actor_username' => (string) ($user['username'] ?? ''),
+                'actor_name' => (string) ($user['name'] ?? ''),
+                'action_type' => 'LOGOUT',
+                'module' => 'auth',
+                'description' => 'User signed out',
+                'action_status' => 'SUCCESS',
             ]);
         }
 

@@ -44,7 +44,7 @@ require __DIR__ . '/partials/top.php';
         $phone = (string) ($d['contact'] ?? '');
         $phone2 = (string) ($d['contact2'] ?? '');
         $telClean = preg_replace('/[^+\d]/', '', $phone) ?? '';
-        $addr = trim(((string) ($d['address1'] ?? '')) . ', ' . ((string) ($d['address2'] ?? '')), ', ');
+        $addr = trim((string) ($d['address'] ?? ''));
         $payHref = $nic !== '' ? '/pay?nic=' . rawurlencode($nic) : '/pay';
         $searchText = trim($dName . ' ' . $nic . ' ' . $phone . ' ' . ($d['vehicle_no'] ?? '') . ' ' . $addr);
         ?>

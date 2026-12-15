@@ -26,7 +26,7 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
     <meta name="csrf-token" content="<?= $e($csrf) ?>">
-    <title>Vehicle Licence Payment | MeterGo</title>
+    <title>Vehicle Licence Payment | AASL Taxi Go</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/payment.css')) ?>">
     <link rel="stylesheet" href="<?= $e($asset('assets/css/mobile-payment.css')) ?>">
 </head>
@@ -40,7 +40,7 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
     <div class="m-top-row">
         <a class="m-brand" href="<?= $e($url($returnPath ?? '/')) ?>">
             <span class="m-logo"><?= $ico($car) ?></span>
-            <span class="m-name">MeterGo</span>
+            <span class="m-name">AASL Taxi Go</span>
         </a>
         <span class="m-stepno" id="mStepNo">Step 1 of 3</span>
     </div>

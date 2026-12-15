@@ -4,16 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\BillDetail;
+use App\Models\Pasenger;
 use App\Models\VehiclePayments;
 use PDOException;
 use RuntimeException;
 
 /**
- * Data for the mobile driver portal pages.
- *
- * There are no trip or payment-history tables in the schema yet, so trips are
- * sample data and payment history is sample data plus any payments made in the
- * current session through /pay. Replace these methods when real tables exist.
+ * Data helpers for Driver Portal desktop & mobile views.
+ * Pulls real `taxi_f` data with clean empty states when no rows exist.
  */
 final class DriverPortalData
 {
@@ -24,9 +23,8 @@ final class DriverPortalData
      */
     public static function payments(array $user, ?array $vehicle): array
     {
-        $plate = (string) ($vehicle['registration_no'] ?? $user['vehicle_no'] ?? 'WP CAB-1234');
+        $plate = (string) ($vehicle['registration_no'] ?? $user['vehicle_no'] ?? '');
         $nic = strtoupper((string) ($user['nic'] ?? ''));
-        $driverId = (int) ($user['driver_id'] ?? 0);
         $vehicleId = (int) ($vehicle['vehicle_id'] ?? 0);
 
         $rows = [];
@@ -36,12 +34,10 @@ final class DriverPortalData
             try {
                 foreach (VehiclePayments::recentAll(100) as $dbPay) {
                     $pNic = strtoupper(preg_replace('/\s+/', '', (string) ($dbPay['payer_nic'] ?? '')) ?? '');
-                    $pDriverId = (int) ($dbPay['driver_id'] ?? 0);
                     $pVehicleId = (int) ($dbPay['vehicle_id'] ?? 0);
                     $pPlate = strtoupper(trim((string) ($dbPay['vehicle_no'] ?? '')));
 
                     $matches = ($nic !== '' && $pNic === $nic)
-                        || ($driverId > 0 && $pDriverId === $driverId)
                         || ($vehicleId > 0 && $pVehicleId === $vehicleId)
                         || ($plate !== '' && $pPlate === strtoupper($plate));
 
@@ -63,46 +59,7 @@ final class DriverPortalData
                     ];
                 }
             } catch (PDOException|RuntimeException $e) {
-                // Fall back to sample rows if payments table is unavailable
-            }
-        }
-
-        // [days ago, status, channel, amount, reference]
-        $seed = [
-            [3, 'pending', 'Online Bank', 4000.00, 'TXN-MG-8392'],
-            [39, 'failed', 'Debit Card', 4000.00, 'TXN-MG-8205'],
-            [177, 'success', 'Credit Card', 4000.00, 'TXN-MG-8410'],
-            [310, 'success', 'Cash', 4000.00, 'TXN-MG-8001'],
-        ];
-
-        foreach ($seed as [$days, $status, $channel, $amount, $ref]) {
-            $rows[] = [
-                'reference' => $ref,
-                'status' => $status,
-                'vehicle' => $plate,
-                'channel' => $channel,
-                'total_amount' => $amount,
-                'created_at' => date('Y-m-d H:i:s', strtotime('-' . $days . ' days')),
-                'receipt' => false,
-            ];
-        }
-
-        $receipts = $_SESSION['_sample_receipts'] ?? [];
-        if (is_array($receipts)) {
-            foreach ($receipts as $reference => $receipt) {
-                if (!is_array($receipt) || isset($seenRefs[(string) $reference]) || strtoupper((string) ($receipt['driver']['nic'] ?? '')) !== $nic) {
-                    continue;
-                }
-                $ts = strtotime((string) ($receipt['paid_at_label'] ?? ''));
-                $rows[] = [
-                    'reference' => (string) $reference,
-                    'status' => 'success',
-                    'vehicle' => $plate,
-                    'channel' => 'Online',
-                    'total_amount' => (float) ($receipt['amount'] ?? 0),
-                    'created_at' => date('Y-m-d H:i:s', $ts !== false ? $ts : time()),
-                    'receipt' => true,
-                ];
+                // Keep resilient if payments table is unavailable
             }
         }
 
@@ -129,50 +86,78 @@ final class DriverPortalData
     }
 
     /**
+     * Load real trip/turn history for the driver's assigned vehicle turn from `billdetail` + `passenger`.
+     *
+     * @param array<string, mixed>|null $vehicle
      * @return array<int, array<string, mixed>>
      */
-    public static function trips(): array
+    public static function trips(?array $vehicle = null): array
     {
-        // [id, days ago, origin, destination, km, status]
-        $seed = [
-            [9042, 2, 'Colombo Fort', 'Katunayake Airport', 34.2, 'completed'],
-            [9041, 2, 'Nugegoda', 'Bambalapitiya', 8.4, 'in_progress'],
-            [9038, 4, 'Dehiwala', 'Kaduwela', 19.6, 'completed'],
-            [9031, 9, 'Katunayake Airport', 'Negombo', 11.8, 'completed'],
-            [9027, 14, 'Maharagama', 'Colombo Fort', 14.1, 'cancelled'],
-            [9019, 21, 'Battaramulla', 'Katunayake Airport', 39.5, 'completed'],
-            [9004, 48, 'Mount Lavinia', 'Rajagiriya', 12.3, 'completed'],
-            [8990, 70, 'Colombo Fort', 'Kandy Road', 21.0, 'completed'],
-        ];
+        $turnId = (int) ($vehicle['turn_id'] ?? 0);
+        if ($turnId <= 0 || !BillDetail::isAvailable()) {
+            return [];
+        }
+
+        $rawBills = [];
+        $passengerMap = [];
+        try {
+            $rawBills = BillDetail::forTurnIds([$turnId], 150);
+            $refNos = array_values(array_map(static fn(array $b): int => (int) ($b['refNo'] ?? 0), $rawBills));
+            $passengerMap = Pasenger::mapByRefNos($refNos);
+        } catch (PDOException|RuntimeException $e) {
+            return [];
+        }
+
+        $turnName = (string) ($vehicle['turn_name'] ?? ('Turn #' . $turnId));
+        $vehicleNo = (string) ($vehicle['registration_no'] ?? '—');
 
         $trips = [];
-        foreach ($seed as [$id, $days, $from, $to, $km, $status]) {
+        foreach ($rawBills as $b) {
+            $refNo = (int) ($b['refNo'] ?? 0);
+            $pax = $passengerMap[$refNo] ?? null;
+            $cancelled = strtoupper(trim((string) ($b['CancelState'] ?? 'N'))) === 'Y';
+            $bdate = (string) ($b['bdate'] ?? '');
+            $btime = substr((string) ($b['btime'] ?? ''), 0, 8);
+
             $trips[] = [
-                'id' => $id,
-                'trip_no' => 'TRP-' . $id,
-                'trip_date' => date('Y-m-d', strtotime('-' . $days . ' days')),
-                'origin' => $from,
-                'destination' => $to,
-                'distance_km' => number_format($km, 1),
-                'km' => $km,
-                'status' => $status,
+                'ref_no' => $refNo,
+                'trip_no' => 'BL-' . $refNo,
+                'turn_id' => $turnId,
+                'turn_name' => $turnName,
+                'vehicle_no' => $vehicleNo,
+                'destination' => (string) ($b['DesNO'] ?? '—'),
+                'passenger_name' => $pax !== null && trim((string) ($pax['passenger_name'] ?? '')) !== ''
+                    ? (string) $pax['passenger_name']
+                    : '—',
+                'trip_date' => $bdate,
+                'trip_time' => $btime,
+                'actype' => strtoupper(trim((string) ($b['actype'] ?? ''))),
+                'capacity' => (string) ($b['capacity'] ?? ($vehicle['capacity'] ?? '')),
+                'passengers_count' => (int) ($b['NoOfPassenger'] ?? 0),
+                'bill_type' => strtoupper(trim((string) ($b['BillType'] ?? 'CASH'))),
+                'amount' => (float) ($b['price'] ?? 0.0),
+                'status' => $cancelled ? 'cancelled' : 'completed',
+                'remarks' => (string) ($b['Remarks'] ?? ''),
             ];
         }
+
         return $trips;
     }
 
     /**
      * @param array<int, array<string, mixed>> $trips
-     * @return array{total: int, completed: int, km: float}
+     * @return array{total: int, completed: int, cancelled: int, revenue: float}
      */
     public static function tripStats(array $trips): array
     {
-        $stats = ['total' => count($trips), 'completed' => 0, 'km' => 0.0];
+        $stats = ['total' => count($trips), 'completed' => 0, 'cancelled' => 0, 'revenue' => 0.0];
         foreach ($trips as $t) {
-            if ($t['status'] === 'completed') {
+            if (($t['status'] ?? '') === 'cancelled') {
+                $stats['cancelled']++;
+            } else {
                 $stats['completed']++;
+                $stats['revenue'] += (float) ($t['amount'] ?? 0.0);
             }
-            $stats['km'] += (float) $t['km'];
         }
         return $stats;
     }

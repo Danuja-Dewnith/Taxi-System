@@ -7,7 +7,9 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `user_account` table in the `taxi` database (zero raw SQL).
+ * Maps to the `user_account` table in the `taxi_f` database (zero raw SQL).
+ * Stores portal credentials for Drivers (`access_level = 'DRIVER'`) and Owners (`access_level = 'OWNER'`).
+ * Admin/Operator credentials are stored separately in `admin_user_account` (`AdminUserAccount`).
  */
 class UserAccount extends Model
 {
@@ -150,6 +152,34 @@ class UserAccount extends Model
         }
 
         return true;
+    }
+
+    /**
+     * Resolve a unique initial username for a newly registered Driver or Owner.
+     * Uses the raw NIC if available; if the same NIC already belongs to the other role
+     * (owner-driver), falls back to `{PREFIX}-{NIC}` (e.g. `DRV-197512304512` or `OWN-197512304512`).
+     */
+    public static function resolveInitialUsername(string $nic, string $rolePrefix): string
+    {
+        $cleanNic = substr(strtoupper(trim($nic)), 0, 100);
+        if ($cleanNic !== '' && !self::usernameExists($cleanNic)) {
+            return $cleanNic;
+        }
+
+        $prefix = strtoupper(trim($rolePrefix)) ?: 'USR';
+        $prefixed = substr($prefix . '-' . $cleanNic, 0, 100);
+        if (!self::usernameExists($prefixed)) {
+            return $prefixed;
+        }
+
+        for ($i = 2; $i <= 99; $i++) {
+            $candidate = substr($prefix . '-' . $cleanNic . '-' . $i, 0, 100);
+            if (!self::usernameExists($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return substr($prefix . '-' . $cleanNic . '-' . random_int(100, 999), 0, 100);
     }
 
     public static function updatePasswordHash(int $userId, string $newHash): int

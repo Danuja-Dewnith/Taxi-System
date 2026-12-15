@@ -35,7 +35,20 @@ $tables = array_map(
 
 echo '  Tables found: ' . ($tables === [] ? '(none — import database/schema.sql in MySQL Workbench)' : implode(', ', $tables)) . "\n";
 
-$expected = ['user_account', 'driver', 'vehicle', 'owner', 'billdetail'];
+$expected = [
+    'owner',
+    'driver',
+    'vehicle_type',
+    'turn',
+    'vehicle',
+    'user_account',
+    'admin_user_account',
+    'payments',
+    'billdetail',
+    'passenger',
+    'activation_log',
+    'user_activity_log',
+];
 $lowerTables = array_map('strtolower', $tables);
 $missing = array_values(array_diff($expected, $lowerTables));
 if ($missing !== []) {

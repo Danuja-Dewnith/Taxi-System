@@ -1,4 +1,4 @@
-/* Mobile /pay — matches the MeterGo mobile design (loaded after payment.css) */
+/* Mobile /pay — matches the AASL Taxi Go mobile design (loaded after payment.css) */
 html { -webkit-text-size-adjust: 100%; }
 body.pay-mobile {
     min-height: 100vh;

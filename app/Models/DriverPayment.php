@@ -70,9 +70,8 @@ class DriverPayment
                     }
 
                     $selected = $vehicles[0] ?? null;
-                    $status = (int) ($driverRow['is_suspended'] ?? 0) === 1
-                        ? 'suspended'
-                        : ((int) ($driverRow['is_active'] ?? 1) === 0 ? 'inactive' : 'active');
+                    $driverStatus = strtolower(trim((string) ($driverRow['status'] ?? 'active')));
+                    $status = in_array($driverStatus, ['active', 'inactive', 'suspended'], true) ? $driverStatus : 'active';
                     if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
                         $status = $selected['status'];
                     }
@@ -109,9 +108,8 @@ class DriverPayment
                     }
 
                     $selected = $this->selectVehicle($ownerVehicles, $requestedVehicleId);
-                    $status = (int) ($ownerRow['is_suspended'] ?? 0) === 1
-                        ? 'suspended'
-                        : ((int) ($ownerRow['is_active'] ?? 1) === 0 ? 'inactive' : 'active');
+                    $ownerStatus = strtolower(trim((string) ($ownerRow['status'] ?? 'active')));
+                    $status = in_array($ownerStatus, ['active', 'inactive', 'suspended'], true) ? $ownerStatus : 'active';
                     if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
                         $status = $selected['status'];
                     }
@@ -255,7 +253,7 @@ class DriverPayment
 
     /**
      * Activate vehicle, driver, owner, and their linked portal accounts after a successful payment,
-     * UNLESS the vehicle is currently suspended (`is_suspended = 1`).
+     * UNLESS the record is currently suspended (`status = 'suspended'`).
      */
     public function activateAfterSuccess(
         int $vehicleId,
@@ -267,7 +265,7 @@ class DriverPayment
         $vehicle = $vehicleId > 0 ? Vehicle::findById($vehicleId) : null;
 
         // Rule: Never activate if the vehicle is suspended
-        if ($vehicle !== null && (int) ($vehicle['is_suspended'] ?? 0) === 1) {
+        if ($vehicle !== null && strtolower((string) ($vehicle['status'] ?? '')) === 'suspended') {
             return;
         }
 
@@ -280,20 +278,18 @@ class DriverPayment
                 $ownerId = (int) $vehicle['owner_id'];
             }
 
-            // 1. Activate vehicle & set 1-month eligibility dates (keep is_suspended untouched)
+            // 1. Activate vehicle & set 1-month eligibility dates
             Vehicle::updateVehicle($vehicleId, [
-                'issue_date'  => $validFrom,
                 'expiry_date' => $validUntil,
                 'active_date' => $validFrom,
-                'active_time' => date('H:i:s'),
-                'is_active'   => 1,
+                'status'      => 'active',
             ]);
         }
 
         // 2. Activate driver & linked driver login account (only if driver is NOT suspended)
         if ($driverId > 0) {
             $drv = Driver::findById($driverId);
-            if ($drv === null || (int) ($drv['is_suspended'] ?? 0) !== 1) {
+            if ($drv === null || strtolower((string) ($drv['status'] ?? '')) !== 'suspended') {
                 Driver::setActiveState($driverId, 1);
                 UserAccount::setActiveByDriverId($driverId, 1);
             }
@@ -302,7 +298,7 @@ class DriverPayment
         // 3. Activate owner & linked owner login account (only if owner is NOT suspended)
         if ($ownerId > 0) {
             $own = Owner::findById($ownerId);
-            if ($own === null || (int) ($own['is_suspended'] ?? 0) !== 1) {
+            if ($own === null || strtolower((string) ($own['status'] ?? '')) !== 'suspended') {
                 Owner::setActiveState($ownerId, 1);
                 UserAccount::setActiveByOwnerId($ownerId, 1);
             }
@@ -354,12 +350,8 @@ class DriverPayment
      */
     private function formatVehicleEntry(array $vehicle): array
     {
-        $status = 'active';
-        if ((int) ($vehicle['is_suspended'] ?? 0) === 1) {
-            $status = 'suspended';
-        } elseif ((int) ($vehicle['is_active'] ?? 1) === 0) {
-            $status = 'inactive';
-        }
+        $rawStatus = strtolower(trim((string) ($vehicle['status'] ?? 'active')));
+        $status = in_array($rawStatus, ['active', 'inactive', 'suspended'], true) ? $rawStatus : 'active';
 
         return [
             'vehicle_id' => (int) ($vehicle['vehicle_id'] ?? 0),
@@ -404,14 +396,14 @@ class DriverPayment
                 'status' => 'active',
                 'vehicle_id' => 1,
                 'vehicle_no' => 'WP CAB-4821',
-                'vehicle_type' => 'Sedan',
+                'vehicle_type' => 'Car',
                 'expiry_date' => '',
                 'phone' => '+94 77 412 8890',
                 'vehicles' => [
                     [
                         'vehicle_id' => 1,
                         'registration_no' => 'WP CAB-4821',
-                        'vehicle_type' => 'Sedan',
+                        'vehicle_type' => 'Car',
                         'expiry_date' => '',
                         'status' => 'active',
                     ],
@@ -426,14 +418,14 @@ class DriverPayment
                 'status' => 'active',
                 'vehicle_id' => 2,
                 'vehicle_no' => 'WP CAE-9034',
-                'vehicle_type' => 'Mini',
+                'vehicle_type' => 'Wagon',
                 'expiry_date' => '',
                 'phone' => '+94 71 234 5678',
                 'vehicles' => [
                     [
                         'vehicle_id' => 2,
                         'registration_no' => 'WP CAE-9034',
-                        'vehicle_type' => 'Mini',
+                        'vehicle_type' => 'Wagon',
                         'expiry_date' => '',
                         'status' => 'active',
                     ],
@@ -448,14 +440,14 @@ class DriverPayment
                 'status' => 'active',
                 'vehicle_id' => 1,
                 'vehicle_no' => 'WP CAB-4821',
-                'vehicle_type' => 'Sedan',
+                'vehicle_type' => 'Car',
                 'expiry_date' => '',
                 'phone' => '+94 77 111 2201',
                 'vehicles' => [
                     [
                         'vehicle_id' => 1,
                         'registration_no' => 'WP CAB-4821',
-                        'vehicle_type' => 'Sedan',
+                        'vehicle_type' => 'Car',
                         'expiry_date' => '',
                         'status' => 'active',
                     ],

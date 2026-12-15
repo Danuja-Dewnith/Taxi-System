@@ -49,7 +49,7 @@ require __DIR__ . '/partials/top.php';
         $payHref = $ownerNic !== ''
             ? '/pay?nic=' . rawurlencode($ownerNic) . ($vId > 0 ? '&vehicle_id=' . $vId : '')
             : (!empty($v['driver_nic']) ? '/pay?nic=' . rawurlencode((string) $v['driver_nic']) : '/pay');
-        $searchText = trim($plate . ' ' . ($v['vehicle_type'] ?? '') . ' ' . ($v['driver_name'] ?? '') . ' ' . ($v['turn_name'] ?? '') . ' ' . ($v['taxi_group_name'] ?? ''));
+        $searchText = trim($plate . ' ' . ($v['vehicle_type'] ?? '') . ' ' . ($v['driver_name'] ?? '') . ' ' . ($v['turn_name'] ?? ''));
         ?>
         <article class="panel item" data-item data-state="<?= $e($stKey) ?>" data-text="<?= $e($searchText) ?>">
             <div class="line">
@@ -74,12 +74,6 @@ require __DIR__ . '/partials/top.php';
                     <span>Permit Expiry</span>
                     <b><?= $e($expNice) ?></b>
                 </div>
-                <?php if (!empty($v['taxi_group_name'])): ?>
-                    <div>
-                        <span>Taxi Group</span>
-                        <b><?= $e((string) $v['taxi_group_name']) ?></b>
-                    </div>
-                <?php endif; ?>
                 <div>
                     <span>Area</span>
                     <b><?= $e($areaLabel) ?></b>

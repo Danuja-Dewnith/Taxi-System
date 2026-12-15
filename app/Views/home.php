@@ -1,6 +1,6 @@
 <?php
 /**
- * MeterGo Front / Home page.
+ * AASL Taxi Go Front / Home page.
  *
  * @var callable $e
  * @var callable $url
@@ -18,7 +18,7 @@ $authUser = $authUser ?? null;
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>MeterGo | Vehicle Revenue Licence Portal</title>
+    <title>AASL Taxi Go | Vehicle Revenue Licence Portal</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/home.css')) ?>">
 </head>
 <body class="home-page">
@@ -31,7 +31,7 @@ $authUser = $authUser ?? null;
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
             </span>
             <span>
-                <span class="brand-name">MeterGo</span>
+                <span class="brand-name">AASL Taxi Go</span>
                 <span class="brand-sub">Vehicle Revenue Licence Portal</span>
             </span>
         </a>
@@ -208,7 +208,7 @@ $authUser = $authUser ?? null;
     <div class="container footer-inner">
         <span class="footer-note">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>
-            MeterGo · Secure vehicle revenue licence payment portal
+            AASL Taxi Go · Secure vehicle revenue licence payment portal
         </span>
         <div class="footer-links">
             <a href="<?= $e($url('/pay')) ?>">Quick Pay</a>

@@ -13,7 +13,7 @@ use App\Controllers\PaymentController;
 use Core\Router;
 
 /** @var Router $router */
-// MeterGo front / landing page
+// AASL Taxi Go front / landing page
 $router->get('/', [HomeController::class, 'index']);
 $router->get('/index.php', [AuthController::class, 'redirectToHome']);
 $router->get('/health/db', [HomeController::class, 'dbHealth']);
@@ -59,12 +59,17 @@ $router->get('/owner/dashboard', [OwnerController::class, 'dashboard']);
 $router->get('/owner/vehicles', [OwnerController::class, 'vehicles']);
 $router->get('/owner/drivers', [OwnerController::class, 'drivers']);
 $router->get('/owner/payments', [OwnerController::class, 'payments']);
+$router->get('/owner/trips', [OwnerController::class, 'trips']);
 $router->get('/owner/profile', [OwnerController::class, 'profile']);
 $router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
 
 // Protected operator sub-sections & registration pages
 $router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
+$router->get('/operator/manual-payment', [OperatorController::class, 'manualPayment']);
+$router->post('/operator/manual-payment/lookup', [OperatorController::class, 'lookupManualPaymentOwner']);
+$router->post('/operator/manual-payment/finalize', [OperatorController::class, 'finalizeManualPayment']);
+$router->get('/operator/manual-payment/bill', [OperatorController::class, 'manualPaymentBill']);
 $router->get('/operator/registration', [OperatorController::class, 'registration']);
 $router->get('/operator/drivers', [OperatorController::class, 'drivers']);
 $router->get('/operator/drivers/create', [OperatorController::class, 'createDriver']);

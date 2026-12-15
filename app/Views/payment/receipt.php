@@ -10,7 +10,7 @@ $cycleLabel = (string) ($receipt['period_label'] ?? trim(((string) ($receipt['va
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Receipt <?= $e($receipt['reference']) ?> | MeterGo</title>
+    <title>Receipt <?= $e($receipt['reference']) ?> | AASL Taxi Go</title>
     <style>
         body { margin: 0; padding: 32px; font: 15px/1.55 system-ui, sans-serif; color: #1c2530; background: #f4f6fa; }
         .sheet { max-width: 560px; margin: 0 auto; background: #fff; border: 1px solid #dfe6ee; border-radius: 14px; padding: 36px; }
@@ -28,7 +28,7 @@ $cycleLabel = (string) ($receipt['period_label'] ?? trim(((string) ($receipt['va
 </head>
 <body>
 <div class="sheet">
-    <h1>MeterGo · Payment receipt</h1>
+    <h1>AASL Taxi Go · Payment receipt</h1>
     <div class="muted">Vehicle revenue licence fee (1-month eligibility cycle)</div>
     <div style="height:14px"></div>
 

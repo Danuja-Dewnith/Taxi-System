@@ -151,7 +151,6 @@ class PaymentController extends Controller
         $order = [
             'reference'    => $reference,
             'account_role' => (string) ($d['account_role'] ?? 'driver'),
-            'driver_id'    => !empty($d['driver_id']) && ctype_digit((string) $d['driver_id']) ? (int) $d['driver_id'] : null,
             'owner_id'     => !empty($d['owner_id']) ? (int) $d['owner_id'] : null,
             'vehicle_id'   => !empty($d['vehicle_id']) ? (int) $d['vehicle_id'] : null,
             'payer_nic'    => (string) ($d['nic'] ?? $nic),
@@ -215,7 +214,7 @@ class PaymentController extends Controller
             try {
                 $this->paymentModel->activateAfterSuccess(
                     (int) ($order['vehicle_id'] ?? 0),
-                    (int) ($order['driver_id'] ?? 0),
+                    0,
                     (int) ($order['owner_id'] ?? 0),
                     (string) $order['valid_from'],
                     (string) $order['valid_until']

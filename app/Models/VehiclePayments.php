@@ -7,7 +7,7 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `payments` table in the `taxi` database (zero raw SQL).
+ * Maps to the `payments` table in the `taxi_f` database (zero raw SQL).
  */
 class VehiclePayments extends Model
 {
@@ -18,7 +18,6 @@ class VehiclePayments extends Model
     protected static array $fillable = [
         'reference',
         'account_role',
-        'driver_id',
         'owner_id',
         'vehicle_id',
         'payer_nic',
@@ -69,6 +68,20 @@ class VehiclePayments extends Model
     public static function recentAll(int $limit = 100): array
     {
         return self::query()
+            ->orderBy('payment_id', 'DESC')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * Load recent manual counter payments recorded by operators.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function recentManual(int $limit = 30): array
+    {
+        return self::query()
+            ->where('payment_method', 'MANUAL')
             ->orderBy('payment_id', 'DESC')
             ->limit($limit)
             ->get();

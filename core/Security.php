@@ -85,27 +85,18 @@ class Security
     }
 
     /**
+     * Standardized on bcrypt (`$2y$12$...`) across all PHP environments.
+     *
      * @return array{0: string|int, 1: array<string, int>}
      */
     private static function preferredHashConfig(): array
     {
-        if (defined('PASSWORD_ARGON2ID')) {
-            return [
-                PASSWORD_ARGON2ID,
-                [
-                    'memory_cost' => 65536,
-                    'time_cost' => 3,
-                    'threads' => 1,
-                ],
-            ];
-        }
-
         return [PASSWORD_BCRYPT, ['cost' => 12]];
     }
 
     /**
-     * Verify a password against Argon2id, bcrypt, seeded PBKDF2-SHA256, or legacy plaintext.
-     * Always flags PBKDF2 and legacy plaintext for immediate automatic upgrade.
+     * Verify a password against bcrypt, Argon2id, seeded PBKDF2-SHA256, or legacy plaintext.
+     * Flags non-bcrypt or lower-cost hashes for automatic upgrade to bcrypt (cost 12) on login.
      *
      * @return array{valid: bool, needsRehash: bool}
      */

@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\AdminUserAccount;
 use App\Models\Driver;
 use App\Models\Owner;
 use App\Models\Turn;
 use App\Models\UserAccount;
+use App\Models\UserActivityLog;
 use App\Models\Vehicle;
 use Core\RateLimiter;
 use Core\Security;
@@ -15,13 +17,15 @@ use PDOException;
 use RuntimeException;
 
 /**
- * Security-hardened authentication service for Admin/Operator & Driver portals.
+ * Security-hardened authentication service for Admin/Operator, Driver, and Owner portals.
+ * - Admin/Operator staff authenticate against `admin_user_account`.
+ * - Drivers and Owners authenticate against `user_account` (supports same-NIC owner-drivers).
  * Uses only QueryBuilder-backed Models (zero raw SQL).
  */
 class AuthService
 {
     private const MAX_USERNAME_LEN = 100;
-    private const MAX_PASSWORD_LEN = 256;
+    private const MAX_PASSWORD_LEN = 72; // bcrypt 72-byte limit
 
     private const USER_MAX_ATTEMPTS = 5;
     private const IP_MAX_ATTEMPTS = 15;
@@ -41,7 +45,7 @@ class AuthService
     }
 
     /**
-     * Authenticate an administrator or operator via the Admin Portal login.
+     * Authenticate an administrator or operator via `admin_user_account`.
      *
      * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
      */
@@ -60,12 +64,12 @@ class AuthService
             return $lock;
         }
 
-        if (!UserAccount::isAvailable()) {
+        if (!AdminUserAccount::isAvailable()) {
             return $this->fail(503, 'Database is unavailable. Verify your .env settings and MySQL service.');
         }
 
         try {
-            $account = UserAccount::findByUsernameAndRoles($cleanUser, self::STAFF_ACCESS_LEVELS);
+            $account = AdminUserAccount::findByUsernameAndRoles($cleanUser, self::STAFF_ACCESS_LEVELS);
         } catch (PDOException|RuntimeException $exception) {
             Security::auditLog('db_error', ['portal' => 'admin', 'error' => $exception->getMessage()]);
             return $this->fail(503, 'Authentication service is temporarily unavailable.');
@@ -85,6 +89,7 @@ class AuthService
 
         $userId = (int) ($account['user_id'] ?? 0);
         $accountUsername = (string) $account['username'];
+        $displayName = trim((string) ($account['name'] ?? '')) ?: ucfirst($accountUsername);
         $accessLevel = strtoupper(trim((string) ($account['access_level'] ?? '')));
 
         if ((int) ($account['is_active'] ?? 1) === 0) {
@@ -93,18 +98,30 @@ class AuthService
                 'user_id' => $userId,
                 'username' => $accountUsername,
             ]);
+            UserActivityLog::record([
+                'actor_type' => $accessLevel ?: 'ADMIN',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $displayName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'admin_user_account',
+                'target_record_id' => $userId,
+                'description' => 'Blocked login: staff account is inactive',
+                'action_status' => 'FAILED',
+            ]);
             return $this->fail(403, 'Your account is currently inactive. Please contact system administration.');
         }
 
         $role = in_array($accessLevel, self::OPERATOR_ACCESS_LEVELS, true) ? 'operator' : 'admin';
 
         if ($verification['needsRehash'] && $userId > 0) {
-            $this->upgradeAccountPassword($userId, $accountUsername, $accessLevel, $password);
+            $this->upgradeAccountPassword($userId, $accountUsername, $accessLevel, $password, true);
         }
 
         if ($userId > 0) {
             try {
-                UserAccount::touchLastLogin($userId);
+                AdminUserAccount::touchLastLogin($userId);
             } catch (PDOException|RuntimeException $exception) {
                 // Non-fatal
             }
@@ -118,6 +135,18 @@ class AuthService
             'role' => $role,
             'access_level' => $accessLevel,
         ]);
+        UserActivityLog::record([
+            'actor_type' => strtoupper($role),
+            'actor_user_id' => $userId,
+            'actor_username' => $accountUsername,
+            'actor_name' => $displayName,
+            'action_type' => 'LOGIN',
+            'module' => 'auth',
+            'target_table' => 'admin_user_account',
+            'target_record_id' => $userId,
+            'description' => "Signed in to {$role} portal ({$accessLevel})",
+            'action_status' => 'SUCCESS',
+        ]);
 
         return [
             'ok' => true,
@@ -126,7 +155,7 @@ class AuthService
                 'user_id' => $userId,
                 'role' => $role,
                 'username' => $accountUsername,
-                'name' => ucfirst($accountUsername),
+                'name' => $displayName,
                 'access_level' => $accessLevel,
             ],
             'error' => null,
@@ -134,8 +163,8 @@ class AuthService
     }
 
     /**
-     * Authenticate a driver against access_level = 'DRIVER' + driver/account active status.
-     * Supports signing in with custom username, NIC, mobile number, or driver ID.
+     * Authenticate a driver via `user_account` (`access_level = 'DRIVER'`) + `driver.status`.
+     * Supports signing in with custom username, NIC (even for same-NIC owner-drivers), mobile number, or driver ID.
      *
      * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
      */
@@ -181,8 +210,10 @@ class AuthService
                         }
                     }
                     if ($account === null) {
+                        $nicStr = (string) ($driver['nic_number'] ?? '');
                         $candidates = array_values(array_unique(array_filter([
-                            (string) ($driver['nic_number'] ?? ''),
+                            $nicStr,
+                            $nicStr !== '' ? 'DRV-' . $nicStr : '',
                             $dId > 0 ? (string) $dId : '',
                             $dId > 0 ? 'DRV' . str_pad((string) $dId, 3, '0', STR_PAD_LEFT) : '',
                         ])));
@@ -214,21 +245,47 @@ class AuthService
 
         $userId = (int) ($account['user_id'] ?? 0);
         $driverId = (string) ($driver['driver_id'] ?? '');
+        $driverName = (string) ($driver['name'] ?? $driverId);
         $accountUsername = (string) ($account['username'] ?? '');
+        $driverStatus = strtolower(trim((string) ($driver['status'] ?? 'active')));
 
-        if ((int) ($driver['is_suspended'] ?? 0) === 1) {
+        if ($driverStatus === 'suspended') {
             Security::auditLog('login_blocked_suspended', [
                 'portal' => 'driver',
                 'driver_id' => $driverId,
             ]);
+            UserActivityLog::record([
+                'actor_type' => 'DRIVER',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $driverName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'driver',
+                'target_record_id' => $driverId,
+                'description' => 'Blocked login: driver status is suspended',
+                'action_status' => 'FAILED',
+            ]);
             return $this->fail(403, 'Your driver account is currently suspended. Please contact fleet administration.');
         }
 
-        if ((int) ($account['is_active'] ?? 1) === 0 || (int) ($driver['is_active'] ?? 1) === 0) {
+        if ((int) ($account['is_active'] ?? 1) === 0 || $driverStatus !== 'active') {
             Security::auditLog('login_blocked_inactive', [
                 'portal' => 'driver',
                 'user_id' => $userId,
                 'driver_id' => $driverId,
+            ]);
+            UserActivityLog::record([
+                'actor_type' => 'DRIVER',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $driverName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'driver',
+                'target_record_id' => $driverId,
+                'description' => 'Blocked login: driver account is inactive',
+                'action_status' => 'FAILED',
             ]);
             return $this->fail(403, 'Your driver account is currently inactive. Please contact fleet administration.');
         }
@@ -247,16 +304,28 @@ class AuthService
             // Vehicle table optional during auth check
         }
 
-        if ($vehicle !== null && (int) ($vehicle['is_suspended'] ?? 0) === 1) {
+        if ($vehicle !== null && strtolower(trim((string) ($vehicle['status'] ?? 'active'))) === 'suspended') {
             Security::auditLog('login_blocked_suspended', [
                 'portal' => 'driver',
                 'driver_id' => $driverId,
+            ]);
+            UserActivityLog::record([
+                'actor_type' => 'DRIVER',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $driverName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'vehicle',
+                'target_record_id' => $vehicle['vehicle_id'] ?? '',
+                'description' => 'Blocked driver login: assigned vehicle is suspended',
+                'action_status' => 'FAILED',
             ]);
             return $this->fail(403, 'Your driver account is currently suspended. Please contact fleet administration.');
         }
 
         if ($verification['needsRehash'] && $userId > 0) {
-            $this->upgradeAccountPassword($userId, $accountUsername, 'DRIVER', $password);
+            $this->upgradeAccountPassword($userId, $accountUsername, 'DRIVER', $password, false);
         }
 
         $mustChange = (int) ($account['must_change_credentials'] ?? 0) === 1;
@@ -275,6 +344,18 @@ class AuthService
             'driver_id' => $driverId,
             'first_login' => $mustChange,
         ]);
+        UserActivityLog::record([
+            'actor_type' => 'DRIVER',
+            'actor_user_id' => $userId,
+            'actor_username' => $accountUsername,
+            'actor_name' => $driverName,
+            'action_type' => 'LOGIN',
+            'module' => 'auth',
+            'target_table' => 'user_account',
+            'target_record_id' => $userId,
+            'description' => $mustChange ? 'Driver signed in (first-login credential change required)' : 'Driver signed in',
+            'action_status' => 'SUCCESS',
+        ]);
 
         return [
             'ok' => true,
@@ -284,7 +365,7 @@ class AuthService
                 'role' => 'driver',
                 'username' => $accountUsername,
                 'driver_id' => $driverId,
-                'name' => (string) ($driver['name'] ?? $driverId),
+                'name' => $driverName,
                 'nic' => (string) ($driver['nic_number'] ?? ''),
                 'phone' => (string) ($driver['contact'] ?? ''),
                 'vehicle_no' => $vehicle !== null ? (string) ($vehicle['registration_no'] ?? '') : '',
@@ -322,8 +403,8 @@ class AuthService
             return $this->fail(422, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
         }
 
-        if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
-            return $this->fail(422, 'New password must be at least 8 characters long.');
+        if (strlen($newPassword) < 8 || strlen($newPassword) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, 'New password must be between 8 and 72 characters long.');
         }
         if (!hash_equals($newPassword, $confirmPassword)) {
             return $this->fail(422, 'New password and confirmation do not match.');
@@ -358,6 +439,20 @@ class AuthService
                 'old_username' => $account['username'] ?? '',
                 'new_username' => $cleanUsername,
             ]);
+            UserActivityLog::record([
+                'actor_type' => 'DRIVER',
+                'actor_user_id' => $userId,
+                'actor_username' => $cleanUsername,
+                'actor_name' => (string) ($sessionUser['name'] ?? ''),
+                'action_type' => 'FIRST_LOGIN_UPDATE',
+                'module' => 'auth',
+                'target_table' => 'user_account',
+                'target_record_id' => $userId,
+                'description' => 'Driver completed first-login username and password setup',
+                'old_values' => ['username' => $account['username'] ?? ''],
+                'new_values' => ['username' => $cleanUsername],
+                'action_status' => 'SUCCESS',
+            ]);
 
             $updatedUser = $sessionUser;
             $updatedUser['username'] = $cleanUsername;
@@ -382,8 +477,8 @@ class AuthService
     }
 
     /**
-     * Authenticate a vehicle owner against access_level = 'OWNER' + owner/account active status.
-     * Supports signing in with custom username, NIC, mobile number, or owner ID.
+     * Authenticate a vehicle owner via `user_account` (`access_level = 'OWNER'`) + `owner.status`.
+     * Supports signing in with custom username, NIC (even for same-NIC owner-drivers), mobile number, or owner ID.
      *
      * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
      */
@@ -429,8 +524,10 @@ class AuthService
                         }
                     }
                     if ($account === null) {
+                        $nicStr = (string) ($owner['nic_number'] ?? '');
                         $candidates = array_values(array_unique(array_filter([
-                            (string) ($owner['nic_number'] ?? ''),
+                            $nicStr,
+                            $nicStr !== '' ? 'OWN-' . $nicStr : '',
                             $oId > 0 ? (string) $oId : '',
                             $oId > 0 ? 'OWN' . str_pad((string) $oId, 3, '0', STR_PAD_LEFT) : '',
                         ])));
@@ -462,28 +559,54 @@ class AuthService
 
         $userId = (int) ($account['user_id'] ?? 0);
         $ownerId = (int) ($owner['owner_id'] ?? 0);
+        $ownerName = (string) ($owner['name'] ?? ('Owner #' . $ownerId));
         $accountUsername = (string) ($account['username'] ?? '');
+        $ownerStatus = strtolower(trim((string) ($owner['status'] ?? 'active')));
 
-        if ((int) ($owner['is_suspended'] ?? 0) === 1) {
+        if ($ownerStatus === 'suspended') {
             Security::auditLog('login_blocked_suspended', [
                 'portal' => 'owner',
                 'user_id' => $userId,
                 'owner_id' => $ownerId,
             ]);
+            UserActivityLog::record([
+                'actor_type' => 'OWNER',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $ownerName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'owner',
+                'target_record_id' => $ownerId,
+                'description' => 'Blocked login: owner status is suspended',
+                'action_status' => 'FAILED',
+            ]);
             return $this->fail(403, 'Your owner account is currently suspended. Please contact fleet administration.');
         }
 
-        if ((int) ($account['is_active'] ?? 1) === 0 || (int) ($owner['is_active'] ?? 1) === 0) {
+        if ((int) ($account['is_active'] ?? 1) === 0 || $ownerStatus !== 'active') {
             Security::auditLog('login_blocked_inactive', [
                 'portal' => 'owner',
                 'user_id' => $userId,
                 'owner_id' => $ownerId,
             ]);
+            UserActivityLog::record([
+                'actor_type' => 'OWNER',
+                'actor_user_id' => $userId,
+                'actor_username' => $accountUsername,
+                'actor_name' => $ownerName,
+                'action_type' => 'LOGIN',
+                'module' => 'auth',
+                'target_table' => 'owner',
+                'target_record_id' => $ownerId,
+                'description' => 'Blocked login: owner account is inactive',
+                'action_status' => 'FAILED',
+            ]);
             return $this->fail(403, 'Your owner account is currently inactive. Please contact fleet administration.');
         }
 
         if ($verification['needsRehash'] && $userId > 0) {
-            $this->upgradeAccountPassword($userId, $accountUsername, 'OWNER', $password);
+            $this->upgradeAccountPassword($userId, $accountUsername, 'OWNER', $password, false);
         }
 
         $mustChange = (int) ($account['must_change_credentials'] ?? 0) === 1;
@@ -502,6 +625,18 @@ class AuthService
             'owner_id' => $ownerId,
             'first_login' => $mustChange,
         ]);
+        UserActivityLog::record([
+            'actor_type' => 'OWNER',
+            'actor_user_id' => $userId,
+            'actor_username' => $accountUsername,
+            'actor_name' => $ownerName,
+            'action_type' => 'LOGIN',
+            'module' => 'auth',
+            'target_table' => 'user_account',
+            'target_record_id' => $userId,
+            'description' => $mustChange ? 'Owner signed in (first-login credential change required)' : 'Owner signed in',
+            'action_status' => 'SUCCESS',
+        ]);
 
         return [
             'ok' => true,
@@ -511,7 +646,7 @@ class AuthService
                 'role' => 'owner',
                 'username' => $accountUsername,
                 'owner_id' => $ownerId,
-                'name' => (string) ($owner['name'] ?? ('Owner #' . $ownerId)),
+                'name' => $ownerName,
                 'nic' => (string) ($owner['nic_number'] ?? ''),
                 'phone' => (string) ($owner['contact'] ?? ''),
                 'access_level' => 'OWNER',
@@ -546,8 +681,8 @@ class AuthService
             return $this->fail(422, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
         }
 
-        if (strlen($newPassword) < 8 || strlen($newPassword) > 128) {
-            return $this->fail(422, 'New password must be at least 8 characters long.');
+        if (strlen($newPassword) < 8 || strlen($newPassword) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, 'New password must be between 8 and 72 characters long.');
         }
         if (!hash_equals($newPassword, $confirmPassword)) {
             return $this->fail(422, 'New password and confirmation do not match.');
@@ -581,6 +716,20 @@ class AuthService
                 'owner_id' => $sessionUser['owner_id'] ?? '',
                 'old_username' => $account['username'] ?? '',
                 'new_username' => $cleanUsername,
+            ]);
+            UserActivityLog::record([
+                'actor_type' => 'OWNER',
+                'actor_user_id' => $userId,
+                'actor_username' => $cleanUsername,
+                'actor_name' => (string) ($sessionUser['name'] ?? ''),
+                'action_type' => 'FIRST_LOGIN_UPDATE',
+                'module' => 'auth',
+                'target_table' => 'user_account',
+                'target_record_id' => $userId,
+                'description' => 'Owner completed first-login username and password setup',
+                'old_values' => ['username' => $account['username'] ?? ''],
+                'new_values' => ['username' => $cleanUsername],
+                'action_status' => 'SUCCESS',
             ]);
 
             $updatedUser = $sessionUser;
@@ -647,6 +796,15 @@ class AuthService
             'identifier' => strtolower($identifier),
             'reason' => $reason,
         ]);
+        UserActivityLog::record([
+            'actor_type' => strtoupper($portal),
+            'actor_username' => strtolower($identifier),
+            'action_type' => 'LOGIN',
+            'module' => 'auth',
+            'target_table' => $portal === 'admin' ? 'admin_user_account' : 'user_account',
+            'description' => "Failed login attempt ({$reason})",
+            'action_status' => 'FAILED',
+        ]);
     }
 
     private function clearRateLimits(string $portal, string $identifier): void
@@ -655,11 +813,20 @@ class AuthService
         $this->rateLimiter->clear('login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier));
     }
 
-    private function upgradeAccountPassword(int $userId, string $username, string $accessLevel, string $plain): void
-    {
+    private function upgradeAccountPassword(
+        int $userId,
+        string $username,
+        string $accessLevel,
+        string $plain,
+        bool $isAdminAccount
+    ): void {
         try {
             $newHash = Security::hashPassword($plain);
-            UserAccount::updatePasswordHash($userId, $newHash);
+            if ($isAdminAccount) {
+                AdminUserAccount::updatePasswordHash($userId, $newHash);
+            } else {
+                UserAccount::updatePasswordHash($userId, $newHash);
+            }
             Security::auditLog('password_upgraded', [
                 'user_id' => $userId,
                 'username' => $username,

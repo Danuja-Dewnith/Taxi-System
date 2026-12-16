@@ -21,7 +21,7 @@ A PHP MVC + Tailwind CSS web application for managing airport taxi fleet operati
 
 ### Security Highlights
 - **Zero raw SQL** in controllers, services, and models (`Core\QueryBuilder` + `Core\Model` with strict identifier validation, `$fillable` mass-assignment whitelists, and native PDO prepared statements).
-- **Strong password hashing** using Argon2id (or bcrypt cost 12) with automatic upgrade of seeded PBKDF2 hashes on login.
+- **Strong password hashing** using salted SHA-512 (`$6$`, 100,000 rounds) with automatic upgrade of older hashes (PBKDF2, bcrypt, Argon2id) on login.
 - **CSRF protection** (`_token`) on every login, first-login setup, registration, update, toggle, and `POST /logout` form.
 - **Brute-force protection** via file-locked sliding-window rate limiter (`Core\RateLimiter`: 5 failed attempts per 15 min per account/IP).
 - **Hardened sessions & HTTP headers** (`HttpOnly`, `SameSite=Lax`, `use_strict_mode`, session ID regeneration, 30-min idle / 8-hr absolute timeout, User-Agent fingerprint, CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
@@ -156,7 +156,7 @@ php scripts/test-db.php
 # Hash any plaintext passwords in user_account
 php scripts/migrate-passwords.php
 
-# Generate a password_hash() value for manual SQL inserts
+# Generate a salted SHA-512 hash value for manual SQL inserts
 php scripts/hash-password.php "YourPasswordHere"
 ```
 

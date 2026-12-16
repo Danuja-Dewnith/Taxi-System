@@ -129,10 +129,26 @@ class Security
         header('Expires: 0');
     }
 
+    /** SHA-512 crypt work factor (iterations). Higher = slower for attackers and for logins. */
+    private const SHA512_ROUNDS = 100000;
+
+    /**
+     * Hash a password with salted, iterated SHA-512 (crypt `$6$rounds=N$salt$hash`).
+     * A random 16-character salt is generated per password and stored inside the hash.
+     */
     public static function hashPassword(string $plain): string
     {
-        [$algo, $options] = self::preferredHashConfig();
-        return password_hash($plain, $algo, $options);
+        $alphabet = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+        $salt = '';
+        for ($i = 0; $i < 16; $i++) {
+            $salt .= $alphabet[random_int(0, 63)];
+        }
+
+        $hash = crypt($plain, '$6$rounds=' . self::SHA512_ROUNDS . '$' . $salt . '$');
+        if (!is_string($hash) || strpos($hash, '$6$') !== 0 || strlen($hash) < 100) {
+            throw new \RuntimeException('SHA-512 password hashing is not available on this PHP build.');
+        }
+        return $hash;
     }
 
     /**
@@ -167,19 +183,11 @@ class Security
     }
 
     /**
-     * Standardized on bcrypt (`$2y$12$...`) across all PHP environments.
-     *
-     * @return array{0: string|int, 1: array<string, int>}
-     */
-    private static function preferredHashConfig(): array
-    {
-        return [PASSWORD_BCRYPT, ['cost' => 12]];
-    }
-
-    /**
-     * Verify a password against bcrypt, Argon2id, or seeded PBKDF2-SHA256 hashes.
+     * Verify a password against SHA-512 crypt (`$6$...`), or an older format kept only so that
+     * existing accounts can still log in once: Argon2id, bcrypt or seeded PBKDF2-SHA256.
      * Plaintext passwords are rejected; run `php scripts/migrate-passwords.php` for any unhashed legacy rows.
-     * Flags non-bcrypt or lower-cost hashes for automatic upgrade to bcrypt (cost 12) on login.
+     * Every valid login on an older format (or on SHA-512 with fewer rounds) is flagged for
+     * automatic upgrade to SHA-512.
      *
      * @return array{valid: bool, needsRehash: bool}
      */
@@ -190,12 +198,18 @@ class Security
             return ['valid' => false, 'needsRehash' => false];
         }
 
-        // Standard PHP password_hash() formats (bcrypt / argon2)
+        // Current format: SHA-512 crypt
+        if (strpos($storedHash, '$6$') === 0) {
+            $computed = crypt($plain, $storedHash);
+            $valid = is_string($computed) && strlen($computed) === strlen($storedHash) && hash_equals($storedHash, $computed);
+            $rounds = preg_match('/^\$6\$rounds=(\d+)\$/', $storedHash, $m) === 1 ? (int) $m[1] : 5000;
+            return ['valid' => $valid, 'needsRehash' => $valid && $rounds < self::SHA512_ROUNDS];
+        }
+
+        // Older PHP password_hash() formats (Argon2id / bcrypt): accepted, then upgraded to SHA-512
         if (preg_match('/^\$(2[aby]|argon2id?)\$/', $storedHash) === 1) {
             $valid = password_verify($plain, $storedHash);
-            [$preferredAlgo, $preferredOptions] = self::preferredHashConfig();
-            $needsRehash = $valid && password_needs_rehash($storedHash, $preferredAlgo, $preferredOptions);
-            return ['valid' => $valid, 'needsRehash' => $needsRehash];
+            return ['valid' => $valid, 'needsRehash' => $valid];
         }
 
         // Cross-verified PBKDF2-SHA256 seed format

@@ -1,0 +1,28 @@
+# Defensive root .htaccess for Apache/XAMPP deployments.
+# Best practice: point DocumentRoot directly to /public.
+# If the project root is ever placed inside htdocs/, block direct web access to all non-public files.
+
+Options -Indexes -MultiViews
+
+<FilesMatch "(^\.|\.(env|example|sql|md|log|json|lock|exe|bak|swp)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct access to internal application directories and dotfiles
+    RewriteRule ^(app|config|core|database|routes|scripts|src|storage)(/|$) - [F,L,NC]
+    RewriteRule (^|/)\. - [F,L]
+
+    # Route other requests into public/
+    RewriteRule ^$ public/index.php [L]
+    RewriteCond %{REQUEST_URI} !/public/ [NC]
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>

@@ -114,7 +114,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
     One-time security setup for new driver accounts
 </footer>
 
-<script>
+<script nonce="<?= $e($cspNonce ?? '') ?>">
 (function () {
     document.querySelectorAll('[data-pw-for]').forEach(function (btn) {
         btn.addEventListener('click', function () {

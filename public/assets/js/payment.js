@@ -281,9 +281,59 @@
         }
     }
 
+<<<<<<< Updated upstream
     $('#retryPay').addEventListener('click', pay);
     $('#failBack').addEventListener('click', () => go(3));
+=======
+    async function pollPaymentStatus(ref) {
+        go(3);
+        showPay('connecting');
+        const heading = $('#payConnecting h2');
+        if (heading) heading.textContent = 'Confirming your payment…';
+
+        for (let attempt = 0; attempt < 20; attempt++) {
+            try {
+                const r = await api(`/status?ref=${encodeURIComponent(ref)}`);
+                if (r.status === 'success') {
+                    state.receipt = r;
+                    $('#okSub').textContent = `Vehicle ${r.vehicle_no} is now eligible for cycles from ${r.valid_from} to ${r.valid_until}.`;
+                    $('#okRef').textContent = r.reference;
+                    $('#okDate').textContent = r.paid_at_label.replace(/\b(am|pm)\b/i, (x) => x.toUpperCase());
+                    const cycleEl = $('#okCycle');
+                    if (cycleEl) cycleEl.textContent = r.period_label;
+                    $('#okAmt').textContent = money(r.amount);
+                    showPay('success');
+                    return;
+                }
+                if (r.status === 'failed' || r.status === 'cancelled' || r.status === 'chargedback') {
+                    $('#failMsg').textContent = r.status === 'cancelled'
+                        ? 'Payment was cancelled before completion.'
+                        : 'Payment was declined by the gateway. Please try again.';
+                    showPay('failed');
+                    return;
+                }
+            } catch (err) {
+                $('#failMsg').textContent = err.message;
+                showPay('failed');
+                return;
+            }
+            await new Promise((res) => setTimeout(res, 2000));
+        }
+
+        $('#failMsg').textContent = 'Still waiting for payment confirmation. Please check your payment status again shortly or contact support with your reference.';
+        showPay('failed');
+    }
+
+    $('#retryPay').addEventListener('click', () => {
+        if (state.driver) pay();
+        else window.location.href = BASE;
+    });
+    $('#failBack').addEventListener('click', () => {
+        if (state.quote) go(2);
+        else window.location.href = BASE;
+    });
+>>>>>>> Stashed changes
     $('#dlReceipt').addEventListener('click', () =>
-        window.open(`${BASE}/receipt?ref=${encodeURIComponent(state.receipt.reference)}&print=1`, '_blank'));
+        window.open(`${BASE}/receipt?ref=${encodeURIComponent(state.receipt.reference)}&print=1`, '_blank', 'noopener'));
     $('#toHome').addEventListener('click', () => { window.location.href = HOME; });
 })();

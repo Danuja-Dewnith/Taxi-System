@@ -208,6 +208,38 @@
         openModal('editModal');
     });
 
+<<<<<<< Updated upstream
+=======
+    // ---------- Suspend Reason Pop-up Modal (Owners, Drivers, Vehicles) ----------
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-open-suspend]');
+        if (!btn) return;
+
+        var sForm = document.getElementById('suspendReasonForm');
+        var sTitle = document.getElementById('suspendModalTitle');
+        var sSub = document.getElementById('suspendModalSub');
+        var sRecId = document.getElementById('suspendRecordId');
+        var sVehId = document.getElementById('suspendVehicleId');
+        var sReturnTo = document.getElementById('suspendReturnTo');
+        var sRemark = document.getElementById('suspendRemarkInput');
+
+        var entity = btn.dataset.entity || 'Record';
+        var id = btn.dataset.id || '';
+        var label = btn.dataset.label || ('#' + id);
+
+        if (sForm) sForm.action = btn.dataset.action || '';
+        if (sTitle) sTitle.textContent = 'Suspend ' + entity;
+        if (sSub) sSub.textContent = entity + ': ' + label + ' — Enter the suspension reason below.';
+        if (sRecId) sRecId.value = id;
+        if (sVehId) sVehId.value = id;
+        if (sReturnTo) sReturnTo.value = btn.dataset.returnTo || '';
+        if (sRemark) sRemark.value = '';
+
+        openModal('suspendModal');
+        if (sRemark) setTimeout(function () { sRemark.focus(); }, 50);
+    });
+
+>>>>>>> Stashed changes
     // ---------- Activate / Deactivate Confirmation ----------
     document.addEventListener('submit', function (e) {
         var confirmForm = e.target.closest('form[data-confirm]');

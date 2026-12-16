@@ -26,6 +26,9 @@ class UserAccount extends Model
     ];
 
     /** @var array<int, string> */
+    protected static array $hidden = ['password'];
+
+    /** @var array<int, string> */
     private const COLUMNS = [
         'user_id',
         'username',

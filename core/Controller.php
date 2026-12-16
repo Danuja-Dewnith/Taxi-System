@@ -30,6 +30,7 @@ class Controller
             'appConfig' => $this->appConfig,
             'basePath' => $this->basePath,
             'csrfToken' => $this->csrfToken(),
+            'cspNonce' => Security::cspNonce(),
             'flash' => $this->pullFlash(),
             'authUser' => Security::currentAuthUser(),
             'e' => static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8'),
@@ -124,13 +125,31 @@ class Controller
      */
     protected function requireRole(string $role, bool $allowFirstLogin = false): array
     {
+        return $this->requireAnyRole([$role], $allowFirstLogin);
+    }
+
+    /**
+     * Enforce that the current visitor is authenticated with one of the allowed roles.
+     *
+     * @param array<int, string> $roles
+     * @return array<string, mixed>
+     */
+    protected function requireAnyRole(array $roles, bool $allowFirstLogin = false): array
+    {
         Security::sendNoCacheHeaders();
         $user = Security::currentAuthUser();
+<<<<<<< Updated upstream
         $loginPath = $role === 'driver' ? '/driver/login' : '/admin/login';
+=======
+        $primaryRole = (string) ($roles[0] ?? 'admin');
+        $loginPath = $primaryRole === 'driver'
+            ? '/driver/login'
+            : ($primaryRole === 'owner' ? '/owner/login' : '/admin/login');
+>>>>>>> Stashed changes
 
         if ($user === null) {
             Security::auditLog('unauthorized_access', [
-                'required_role' => $role,
+                'required_roles' => $roles,
                 'reason' => 'unauthenticated',
                 'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
             ]);
@@ -138,9 +157,9 @@ class Controller
         }
 
         $actualRole = (string) ($user['role'] ?? '');
-        if ($actualRole !== $role) {
+        if (!in_array($actualRole, $roles, true)) {
             Security::auditLog('unauthorized_access', [
-                'required_role' => $role,
+                'required_roles' => $roles,
                 'actual_role' => $actualRole !== '' ? $actualRole : 'none',
                 'username' => $user['username'] ?? 'unknown',
                 'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
@@ -155,10 +174,17 @@ class Controller
             $this->redirect($target, 'error', 'You do not have permission to access that portal.');
         }
 
-        if ($role === 'driver' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+        if ($actualRole === 'driver' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
             $this->redirect('/driver/first-login', 'info', 'Please set a new username and password before continuing.');
         }
 
+<<<<<<< Updated upstream
+=======
+        if ($actualRole === 'owner' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+            $this->redirect('/owner/first-login', 'info', 'Please set a new username and password before continuing.');
+        }
+
+>>>>>>> Stashed changes
         return $user;
     }
 

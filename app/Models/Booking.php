@@ -4,11 +4,33 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use Core\Database;
+use Core\Model;
 use PDOException;
+use RuntimeException;
 
-class Booking
+/**
+ * Maps to the `bookings` table via Core\QueryBuilder (zero raw SQL),
+ * with automatic session sample fallback if the table is not yet imported.
+ */
+class Booking extends Model
 {
+    protected static string $table = 'bookings';
+    protected static string $primaryKey = 'id';
+
+    /** @var array<int, string> */
+    protected static array $fillable = [
+        'booking_code',
+        'passenger_name',
+        'passenger_phone',
+        'pickup_location',
+        'dropoff_location',
+        'vehicle_type',
+        'pickup_time',
+        'fare_estimate',
+        'status',
+        'notes',
+    ];
+
     public const STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 
     public const VEHICLE_TYPES = [
@@ -37,20 +59,19 @@ class Booking
      */
     public function all(?string $status = null): array
     {
-        $pdo = Database::connection();
-
-        if ($pdo !== null) {
+        if (self::isAvailable()) {
             try {
+                $q = self::query();
                 if ($status !== null && in_array($status, self::STATUSES, true)) {
-                    $stmt = $pdo->prepare('SELECT * FROM bookings WHERE status = :status ORDER BY pickup_time DESC, id DESC');
-                    $stmt->execute(['status' => $status]);
-                } else {
-                    $stmt = $pdo->query('SELECT * FROM bookings ORDER BY pickup_time DESC, id DESC');
+                    $q->where('status', $status);
                 }
+                $rows = $q->orderBy('pickup_time', 'DESC')
+                    ->orderBy('id', 'DESC')
+                    ->get();
 
                 $this->usingSampleData = false;
-                return $stmt->fetchAll();
-            } catch (PDOException $exception) {
+                return $rows;
+            } catch (PDOException|RuntimeException $exception) {
                 // Fall back to sample data if the bookings table is not yet imported.
             }
         }
@@ -71,19 +92,18 @@ class Booking
     /**
      * @return array<string, mixed>|null
      */
-    public function find(int $id): ?array
+    public function findBooking(int $id): ?array
     {
-        $pdo = Database::connection();
+        if ($id <= 0) {
+            return null;
+        }
 
-        if ($pdo !== null) {
+        if (self::isAvailable()) {
             try {
-                $stmt = $pdo->prepare('SELECT * FROM bookings WHERE id = :id LIMIT 1');
-                $stmt->execute(['id' => $id]);
-                $row = $stmt->fetch();
-
+                $row = self::find($id);
                 $this->usingSampleData = false;
-                return $row !== false ? $row : null;
-            } catch (PDOException $exception) {
+                return $row;
+            } catch (PDOException|RuntimeException $exception) {
                 // Fall back to sample data below.
             }
         }
@@ -101,7 +121,7 @@ class Booking
     /**
      * @param array<string, mixed> $data
      */
-    public function create(array $data): int
+    public function createBooking(array $data): int
     {
         $vehicleType = (string) ($data['vehicle_type'] ?? 'sedan');
         $fareEstimate = isset($data['fare_estimate']) && is_numeric($data['fare_estimate'])
@@ -121,23 +141,12 @@ class Booking
             'notes' => $data['notes'] !== '' ? (string) $data['notes'] : null,
         ];
 
-        $pdo = Database::connection();
-
-        if ($pdo !== null) {
+        if (self::isAvailable()) {
             try {
-                $sql = 'INSERT INTO bookings
-                    (booking_code, passenger_name, passenger_phone, pickup_location, dropoff_location,
-                     vehicle_type, pickup_time, fare_estimate, status, notes)
-                    VALUES
-                    (:booking_code, :passenger_name, :passenger_phone, :pickup_location, :dropoff_location,
-                     :vehicle_type, :pickup_time, :fare_estimate, :status, :notes)';
-
-                $stmt = $pdo->prepare($sql);
-                $stmt->execute($record);
-
+                $id = self::create($record);
                 $this->usingSampleData = false;
-                return (int) $pdo->lastInsertId();
-            } catch (PDOException $exception) {
+                return $id;
+            } catch (PDOException|RuntimeException $exception) {
                 // Fall back to session sample storage below.
             }
         }

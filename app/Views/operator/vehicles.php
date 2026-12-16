@@ -35,7 +35,8 @@ $ownerOptions = $ownerOptions ?? [];
 $driverOptions = $driverOptions ?? [];
 $turnOptions = $turnOptions ?? [];
 $taxiGroupOptions = $taxiGroupOptions ?? [];
-$nextTurnNo = (int) ($nextTurnNo ?? 101);
+$nextTurnNo = (int) ($nextTurnNo ?? 1);
+$nextTurnCode = $nextTurnCode ?? sprintf('T%04d', $nextTurnNo);
 $stats = $stats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'ac' => 0];
 $openCreate = !empty($openCreate);
 $old = $old ?? [];
@@ -208,8 +209,18 @@ foreach ($vehicles as $v) {
                             ?>
                             <tr data-type="<?= $e(strtolower($v['type'])) ?>" data-status="<?= $statusKey ?>">
                                 <td>
+<<<<<<< Updated upstream
                                     <strong class="mono"><?= $e($v['turn_name']) ?></strong>
                                     <div class="muted mono" style="font-size:10px">No. <?= $e($v['turn_no']) ?></div>
+=======
+                                    <?php if ((int) ($v['turn_no'] ?? 0) > 0): ?>
+                                        <strong class="mono"><?= $e($v['turn_code'] ?? sprintf('T%04d', (int) $v['turn_no'])) ?></strong>
+                                        <div class="muted" style="font-size:10.5px"><?= $e($v['turn_name']) ?></div>
+                                    <?php else: ?>
+                                        <strong class="mono">—</strong>
+                                        <div class="muted" style="font-size:10px">Unassigned</div>
+                                    <?php endif; ?>
+>>>>>>> Stashed changes
                                 </td>
                                 <td>
                                     <strong class="mono"><?= $e($v['plate']) ?></strong>
@@ -373,6 +384,7 @@ foreach ($vehicles as $v) {
                         <?= $input('Registration Number', 'registration_no', ['placeholder' => 'e.g. WP CAB-1234', 'mono' => true, 'attrs' => 'maxlength="50"']) ?>
                         <?= $select('Vehicle Type', 'vehicle_type', $vehicleTypes, ['placeholder' => 'Select vehicle type']) ?>
                         <?= $select('AC Type', 'actype', ['AC', 'NON-AC'], ['placeholder' => 'Select AC type', 'default' => 'AC']) ?>
+<<<<<<< Updated upstream
                         <?= $select('Capacity', 'capacity', $capacities, ['placeholder' => 'Select capacity (F0–F3)']) ?>
                         <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (Optional)', 'required' => false]) ?>
                         <?= $select('Taxi Group', 'taxi_group_id', $taxiGroupOptions, ['placeholder' => 'Select taxi group (Optional)', 'required' => false, 'assoc' => true]) ?>
@@ -400,6 +412,24 @@ foreach ($vehicles as $v) {
                         <label class="field mono-in">
                             <span class="lbl">New Turn Number <span class="req">*</span></span>
                             <input type="number" name="new_turn_no" id="newTurnNo" min="1" value="<?= $e($nextTurnNo) ?>" placeholder="e.g. 101">
+=======
+                        <?= $select('Area', 'area', $areas, ['placeholder' => 'Select area (R / D)']) ?>
+                        <?= $input('Registration Date', 'registration_date', ['type' => 'date', 'value' => (string) ($old['registration_date'] ?? $today)]) ?>
+                        <label class="field">
+                            <span class="lbl">Active State <span class="req">*</span></span>
+                            <select name="is_active" id="createActive" required>
+                                <option value="1"<?= (string) ($old['is_active'] ?? '1') === '1' ? ' selected' : '' ?>>Yes</option>
+                                <option value="0"<?= (string) ($old['is_active'] ?? '1') === '0' ? ' selected' : '' ?>>No</option>
+                            </select>
+                        </label>
+                        <label class="field mono-in">
+                            <span class="lbl">Turn Number (Auto-Assigned)</span>
+                            <input type="text" id="createAutoTurnCode" class="turn-code-display" value="<?= $e($nextTurnCode) ?>" readonly>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Turn Name <span class="req">*</span></span>
+                            <input type="text" name="turn_name" id="createTurnName" maxlength="150" placeholder="Enter turn name..." value="<?= $e((string) ($old['turn_name'] ?? '')) ?>" required>
+>>>>>>> Stashed changes
                         </label>
                         <label class="field">
                             <span class="lbl">New Turn Name <span class="req">*</span></span>
@@ -530,8 +560,39 @@ foreach ($vehicles as $v) {
                             <input type="date" name="registration_date" id="editRegDate">
                         </label>
                         <label class="field">
+<<<<<<< Updated upstream
                             <span class="lbl">Permit Issue Date</span>
                             <input type="date" name="issue_date" id="editIssueDate">
+=======
+                            <span class="lbl">Turn No <span class="opt">(Optional)</span></span>
+                            <select name="turn_id" id="editTurnId">
+                                <option value="">None (Unassigned)</option>
+                                <?php foreach ($turns as $t): ?>
+                                    <option value="<?= $e($t['id']) ?>"
+                                            data-turn-name="<?= $e($t['turn_name']) ?>">
+                                        <?= $e($t['turn_code'] ?? sprintf('T%04d', (int) $t['turn_no'])) ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </label>
+                        <label class="field mono-in">
+                            <span class="lbl">Turn Name</span>
+                            <input type="text" id="editTurnName" readonly placeholder="Auto-filled from Turn No">
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Active State <span class="req">*</span></span>
+                            <select name="is_active" id="editActive" required>
+                                <option value="1">Yes</option>
+                                <option value="0">No</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span class="lbl">Suspend State <span class="req">*</span></span>
+                            <select name="is_suspended" id="editSuspended" required>
+                                <option value="0">No</option>
+                                <option value="1">Yes</option>
+                            </select>
+>>>>>>> Stashed changes
                         </label>
                         <label class="field">
                             <span class="lbl">Permit Expiry Date</span>

@@ -2,12 +2,20 @@
 
 declare(strict_types=1);
 
-// Allow PHP's built-in server to serve existing static files directly when used as a router script.
+// Allow PHP's built-in server to serve existing non-dotfile static assets inside public/.
 if (PHP_SAPI === 'cli-server') {
     $staticPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
     if (is_string($staticPath) && $staticPath !== '/') {
         $realStatic = realpath(__DIR__ . rawurldecode($staticPath));
-        if ($realStatic !== false && strpos($realStatic, __DIR__ . DIRECTORY_SEPARATOR) === 0 && is_file($realStatic)) {
+        $publicRoot = realpath(__DIR__);
+        if (
+            $realStatic !== false
+            && $publicRoot !== false
+            && strpos($realStatic, $publicRoot . DIRECTORY_SEPARATOR) === 0
+            && is_file($realStatic)
+            && strpos(basename($realStatic), '.') !== 0
+            && strtolower(pathinfo($realStatic, PATHINFO_EXTENSION)) !== 'php'
+        ) {
             return false;
         }
     }
@@ -34,14 +42,15 @@ spl_autoload_register(static function (string $class) use ($rootDir): void {
     }
 });
 
-// Load .env variables from project root before reading config files.
+// Load .env variables and app config before starting session/headers.
 Core\Env::load($rootDir . '/.env');
-
-// Start hardened session and send HTTP security headers.
-Core\Security::startHardenedSession();
-Core\Security::sendSecurityHeaders();
-
 $appConfig = require $rootDir . '/config/app.php';
+
+// Configure trusted reverse proxies, start hardened session, register live revocation validator, and send headers.
+Core\Security::setTrustedProxies(is_array($appConfig['trusted_proxies'] ?? null) ? $appConfig['trusted_proxies'] : []);
+Core\Security::startHardenedSession();
+Core\Security::setSessionValidator([App\Services\AuthService::class, 'isSessionAccountActive']);
+Core\Security::sendSecurityHeaders();
 
 date_default_timezone_set((string) ($appConfig['timezone'] ?? 'UTC'));
 

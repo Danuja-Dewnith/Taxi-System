@@ -156,6 +156,7 @@ $h = $makeHelpers($old, $errors);
                     <section class="form-card">
                         <header><span class="step">03</span><h3>Turn Assignment</h3><span class="req-note">* Required</span></header>
                         <div class="grid2">
+<<<<<<< Updated upstream
                             <label class="field span2">
                                 <span class="lbl">Turn <span class="req">*</span></span>
                                 <select name="turn_id" id="turnSelect" required>
@@ -166,6 +167,18 @@ $h = $makeHelpers($old, $errors);
                                         <?php endforeach; ?>
                                     <?php endif; ?>
                                     <option value="__new__"<?= $turnOptions === [] ? ' selected' : '' ?>>+ Create New Turn</option>
+=======
+                            <label class="field">
+                                <span class="lbl">Turn No <span class="opt">(Optional)</span></span>
+                                <select name="turn_id" id="createTurnSelect">
+                                    <option value="">None (Assign later)</option>
+                                    <?php foreach ($turns as $t): ?>
+                                        <option value="<?= $e($t['id']) ?>"
+                                                data-turn-name="<?= $e($t['turn_name']) ?>">
+                                            <?= $e($t['turn_code'] ?? $t['turn_no']) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+>>>>>>> Stashed changes
                                 </select>
                             </label>
                         </div>

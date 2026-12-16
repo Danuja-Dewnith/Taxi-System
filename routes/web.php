@@ -22,7 +22,6 @@ $router->get('/pay', [PaymentController::class, 'index']);
 $router->post('/pay/verify', [PaymentController::class, 'verify']);
 $router->get('/pay/months', [PaymentController::class, 'months']);
 $router->post('/pay/summary', [PaymentController::class, 'summary']);
-$router->post('/pay/confirm', [PaymentController::class, 'confirm']);
 $router->get('/pay/receipt', [PaymentController::class, 'receipt']);
 
 // Payment URL aliases
@@ -51,7 +50,17 @@ $router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
 // Protected operator sub-sections & registration pages
 $router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
+<<<<<<< Updated upstream
+=======
+$router->get('/operator/manual-payment', [OperatorController::class, 'manualPayment']);
+$router->post('/operator/manual-payment/lookup', [OperatorController::class, 'lookupManualPaymentOwner']);
+$router->post('/operator/manual-payment/finalize', [OperatorController::class, 'finalizeManualPayment']);
+$router->get('/operator/manual-payment/bill', [OperatorController::class, 'manualPaymentBill']);
+$router->get('/operator/vehicle-reg', [OperatorController::class, 'registration']);
+$router->post('/operator/vehicle-reg', [OperatorController::class, 'storeStepRegistration']);
+>>>>>>> Stashed changes
 $router->get('/operator/registration', [OperatorController::class, 'registration']);
+$router->post('/operator/registration', [OperatorController::class, 'storeStepRegistration']);
 $router->get('/operator/drivers', [OperatorController::class, 'drivers']);
 $router->get('/operator/drivers/create', [OperatorController::class, 'createDriver']);
 $router->post('/operator/drivers', [OperatorController::class, 'storeDriver']);

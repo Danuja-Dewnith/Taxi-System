@@ -169,8 +169,13 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
 </main>
 
 <script src="<?= $e($asset('assets/js/payment.js')) ?>"></script>
+<<<<<<< Updated upstream
 <script>
 // Mirror the (hidden) stepper state into the mobile header, without touching payment.js.
+=======
+<script nonce="<?= $e($cspNonce ?? '') ?>">
+// Mirror the (hidden) 3-step stepper state into the mobile header.
+>>>>>>> Stashed changes
 (function () {
     var info = [['Verify', 'Next: Period'], ['Period', 'Next: Summary'], ['Summary', 'Next: Pay'], ['Pay', 'Final step']];
     var items = document.querySelectorAll('#stepper .st');

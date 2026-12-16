@@ -16,7 +16,7 @@ class HomeController extends Controller
     }
 
     /**
-     * Dev-only MySQL connection diagnostic endpoint (disabled when APP_DEBUG=false).
+     * Dev-only MySQL connection diagnostic endpoint (disabled when APP_DEBUG=false; requires admin role).
      */
     public function dbHealth(): void
     {
@@ -26,18 +26,15 @@ class HomeController extends Controller
             return;
         }
 
-        $config = require dirname(__DIR__, 2) . '/config/database.php';
+        $this->requireRole('admin');
+
         $pdo = Database::connection();
 
         if ($pdo === null) {
             $this->json([
                 'connected' => false,
-                'host' => $config['host'],
-                'port' => $config['port'],
-                'database' => $config['database'],
-                'username' => $config['username'],
                 'pdo_mysql_loaded' => extension_loaded('pdo_mysql'),
-                'error' => Database::lastError(),
+                'ready' => false,
             ], 503);
             return;
         }
@@ -58,12 +55,7 @@ class HomeController extends Controller
 
         $this->json([
             'connected' => true,
-            'host' => $config['host'],
-            'port' => $config['port'],
-            'database' => $config['database'],
-            'username' => $config['username'],
             'tables_count' => count($tables),
-            'tables' => $tables,
             'missing_core_tables' => $missing,
             'ready' => $missing === [],
         ]);

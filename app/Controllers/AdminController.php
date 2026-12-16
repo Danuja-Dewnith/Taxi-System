@@ -31,6 +31,21 @@ class AdminController extends Controller
             $stats['active_vehicles'] = Vehicle::countActive();
             $stats['bills'] = BillDetail::countAll();
             $recentBills = BillDetail::recent(5);
+<<<<<<< Updated upstream
+=======
+
+            $turnMap = [];
+            foreach (Turn::allTurns() as $t) {
+                $tId = (int) ($t['turn_id'] ?? 0);
+                if ($tId > 0) {
+                    $turnMap[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? 0));
+                }
+            }
+            foreach ($recentBills as $idx => $bill) {
+                $tId = (int) ($bill['turn_id'] ?? 0);
+                $recentBills[$idx]['turn_label'] = $tId > 0 ? ($turnMap[$tId] ?? ('#' . $tId)) : '—';
+            }
+>>>>>>> Stashed changes
         } catch (PDOException|RuntimeException $exception) {
             // Dashboard still renders cleanly even if optional operational tables are empty.
         }

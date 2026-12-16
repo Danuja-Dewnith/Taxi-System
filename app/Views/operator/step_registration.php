@@ -1,0 +1,837 @@
+<?php
+/**
+ * Operator: Vehicle Registration Overview + Pop-up 3-Step Registration Wizard + Full Details (Eye) Modal.
+ *
+ * @var string $title, $name, $initials, $role, $activeNav
+ * @var int $unread, $nextTurnNo
+ * @var string $nextTurnCode, $today
+ * @var array<int, array<string, mixed>> $registrations
+ * @var array{total: int, active: int, inactive: int, suspended: int} $regStats
+ * @var array<int, array{id: int, name: string, nic: string, contact: string}> $owners
+ * @var array<int, array{id: int, owner_id: int, name: string, nic: string, contact: string}> $drivers
+ * @var array<int, array{id: int, type_name: string, capacity: string, label: string}> $vehicleTypeOptions
+ * @var bool $openCreate
+ * @var array<string, mixed> $old
+ * @var string|null $dbError
+ * @var string $csrfToken
+ * @var array{type: string, message: string}|null $flash
+ * @var callable $e, $url, $asset
+ */
+$e = $e ?? static fn($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$url = $url ?? static fn(string $path = '/'): string => $path;
+$asset = $asset ?? static fn(string $path): string => '/' . ltrim($path, '/');
+$csrfToken = $csrfToken ?? '';
+$flash = $flash ?? null;
+$title = $title ?? 'Vehicle Registration';
+$name = $name ?? 'Operator';
+$initials = $initials ?? 'OP';
+$role = $role ?? 'ASA Operator';
+$unread = (int) ($unread ?? 0);
+$activeNav = $activeNav ?? 'vehicle_reg';
+$registrations = $registrations ?? [];
+$regStats = $regStats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'suspended' => 0];
+$owners = $owners ?? [];
+$drivers = $drivers ?? [];
+$vehicleTypeOptions = $vehicleTypeOptions ?? [];
+$nextTurnNo = (int) ($nextTurnNo ?? 1);
+$nextTurnCode = $nextTurnCode ?? sprintf('T%04d', $nextTurnNo);
+$today = $today ?? date('Y-m-d');
+$openCreate = !empty($openCreate);
+$old = $old ?? [];
+$dbError = $dbError ?? null;
+
+$ownerMode = (string) ($old['owner_mode'] ?? 'new');
+if ($owners === []) {
+    $ownerMode = 'new';
+}
+$driverMode = (string) ($old['driver_mode'] ?? 'new');
+if ($ownerMode === 'new') {
+    $driverMode = 'new';
+}
+
+// Lookup map keyed by vehicle_id for the View (Eye) details modal
+$regMap = [];
+foreach ($registrations as $r) {
+    $regMap[(string) ((int) ($r['id'] ?? 0))] = $r;
+}
+$regJson = json_encode(
+    $regMap,
+    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE
+);
+if ($regJson === false) {
+    $regJson = '{}';
+}
+
+$icons = [
+    'bell'   => '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
+    'help'   => '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01"/>',
+    'plus'   => '<path d="M12 5v14M5 12h14"/>',
+    'car'    => '<path d="M5 13l2-5h10l2 5M4 13h16v5h-2v-1H6v1H4z"/><circle cx="7.5" cy="15.5" r="1"/><circle cx="16.5" cy="15.5" r="1"/>',
+    'owner'  => '<path d="M3 21h18M5 21V8l7-5 7 5v13M9 12h6M9 16h6"/>',
+    'driver' => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    'tick'   => '<path d="M5 12l5 5 9-10"/>',
+    'alert'  => '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+    'hash'   => '<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>',
+    'eye'    => '<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    'search' => '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>',
+];
+$icon = static function (string $name) use ($icons): string {
+    return '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        . ($icons[$name] ?? '')
+        . '</svg>';
+};
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= $e($title) ?> | AASL Taxi Go</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="<?= $e($asset('assets/css/operator.css')) ?>">
+    <link rel="stylesheet" href="<?= $e($asset('assets/css/operator-forms.css')) ?>">
+</head>
+<body<?= $openCreate ? ' class="modal-open"' : '' ?>>
+<div class="shell">
+
+    <?php require __DIR__ . '/partials/sidebar.php'; ?>
+
+    <div class="main">
+        <header class="topbar no-search">
+            <button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+            <div class="title-block">
+                <h1>Vehicle Registration</h1>
+                <small>Dashboard / Vehicle Registration</small>
+            </div>
+            <div class="top-actions">
+                <a href="<?= $e($url('/operator/notifications')) ?>" class="round-btn<?= $unread > 0 ? ' has-dot' : '' ?>" aria-label="Notifications"><?= $icon('bell') ?></a>
+                <a href="<?= $e($url('/operator/help')) ?>" class="round-btn" aria-label="Help"><?= $icon('help') ?></a>
+                <div class="user-chip">
+                    <span class="avatar"><?= $e($initials) ?></span>
+                    <div><strong><?= $e($name) ?></strong><small><?= $e($role) ?></small></div>
+                </div>
+            </div>
+        </header>
+
+        <main class="content">
+            <?php if (is_array($flash) && !empty($flash['message'])): ?>
+                <?php
+                $fType = (string) ($flash['type'] ?? 'info');
+                $fCls = $fType === 'error' ? 'is-error' : ($fType === 'success' ? 'is-success' : 'is-info');
+                ?>
+                <div class="flash-bar <?= $fCls ?>" role="status"><?= $e($flash['message']) ?></div>
+            <?php endif; ?>
+
+            <?php if ($dbError !== null): ?>
+                <div class="flash-bar is-error" role="alert"><?= $e($dbError) ?></div>
+            <?php endif; ?>
+
+            <!-- Header + Primary Registration Pop-up Trigger -->
+            <div class="page-head">
+                <div>
+                    <h2>Vehicle Registration Directory</h2>
+                    <p>Review registered owners, vehicles, active-to-expiration dates, and fleet status, or launch the 3-step registration wizard.</p>
+                </div>
+                <button type="button" class="btn-confirm-yellow" id="btnOpenWizardModal">
+                    <?= $icon('plus') ?>Register New Vehicle
+                </button>
+            </div>
+
+            <!-- KPI Stat Cards -->
+            <section class="stats">
+                <article class="card stat">
+                    <div>
+                        <small>Total Registered</small>
+                        <strong><?= $e($regStats['total']) ?></strong>
+                        <span class="sub blue">Registered vehicles</span>
+                    </div>
+                    <span class="tile tone-blue"><?= $icon('car') ?></span>
+                </article>
+                <article class="card stat">
+                    <div>
+                        <small>Active Vehicles</small>
+                        <strong><?= $e($regStats['active']) ?></strong>
+                        <span class="sub green">Ready for service</span>
+                    </div>
+                    <span class="tile tone-green"><?= $icon('tick') ?></span>
+                </article>
+                <article class="card stat">
+                    <div>
+                        <small>Inactive / Suspended</small>
+                        <strong><?= $e($regStats['inactive'] + $regStats['suspended']) ?></strong>
+                        <span class="sub muted"><?= $e($regStats['inactive']) ?> inactive · <?= $e($regStats['suspended']) ?> suspended</span>
+                    </div>
+                    <span class="tile tone-orange"><?= $icon('alert') ?></span>
+                </article>
+                <article class="card stat highlight">
+                    <div>
+                        <small>Next Auto Turn</small>
+                        <strong class="mono"><?= $e($nextTurnCode) ?></strong>
+                        <span class="sub muted">Auto: Current + 1</span>
+                    </div>
+                    <span class="tile tone-yellow"><?= $icon('hash') ?></span>
+                </article>
+            </section>
+
+            <!-- Registered Fleet Table -->
+            <section class="card table-card">
+                <div class="table-head">
+                    <div>
+                        <h3>Registered Owners, Drivers &amp; Vehicles</h3>
+                        <p>Click the eye icon on any row to view full Owner, Driver, and Vehicle details in structured tables.</p>
+                    </div>
+                    <div class="filters">
+                        <label class="filter-search">
+                            <?= $icon('search') ?>
+                            <input type="search" id="regSearch" placeholder="Search owner, driver, plate, NIC, turn...">
+                        </label>
+                        <select id="regStatusFilter" aria-label="Status filter">
+                            <option value="">All Statuses</option>
+                            <option value="active">Active</option>
+                            <option value="inactive">Inactive</option>
+                            <option value="suspended">Suspended</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="table-wrap">
+                    <table id="regTable">
+                        <thead>
+                            <tr>
+                                <th>Turn No</th>
+                                <th>Owner</th>
+                                <th>Driver</th>
+                                <th>Vehicle</th>
+                                <th>Active Date → Expiration Date</th>
+                                <th>Status</th>
+                                <th class="r">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($registrations as $r): ?>
+                            <?php
+                            $owner = is_array($r['owner'] ?? null) ? $r['owner'] : [];
+                            $driver = is_array($r['driver'] ?? null) ? $r['driver'] : [];
+                            $statusKey = (string) ($r['status_key'] ?? 'active');
+                            $isSuspended = !empty($r['is_suspended']);
+                            $isActive = !empty($r['is_active']);
+                            $isExpired = !empty($r['is_expired']);
+                            $chipCls = $isSuspended ? 'susp' : ($isActive ? 'done' : 'off');
+                            $searchBlob = strtolower(implode(' ', [
+                                (string) ($owner['name'] ?? ''),
+                                (string) ($owner['nic'] ?? ''),
+                                (string) ($owner['contact'] ?? ''),
+                                (string) ($driver['name'] ?? ''),
+                                (string) ($driver['nic'] ?? ''),
+                                (string) ($driver['contact'] ?? ''),
+                                (string) ($r['plate'] ?? ''),
+                                (string) ($r['turn_code'] ?? ''),
+                                (string) ($r['turn_name'] ?? ''),
+                                (string) ($r['type_label'] ?? ''),
+                            ]));
+                            ?>
+                            <tr data-status="<?= $e($statusKey) ?>" data-search="<?= $e($searchBlob) ?>">
+                                <td>
+                                    <?php if ((int) ($r['turn_no'] ?? 0) > 0): ?>
+                                        <span class="pill-tag mono"><?= $e($r['turn_code'] ?? '—') ?></span>
+                                        <div class="muted" style="font-size:11px;margin-top:2px"><?= $e($r['turn_name'] ?? '—') ?></div>
+                                    <?php else: ?>
+                                        <strong class="mono muted">—</strong>
+                                        <div class="muted" style="font-size:10.5px">Unassigned</div>
+                                    <?php endif; ?>
+                                </td>
+                                <td>
+                                    <strong><?= $e($owner['name'] ?? '—') ?></strong>
+                                    <div class="muted mono" style="font-size:11px">
+                                        <?= $e($owner['nic'] ?? '—') ?> · #<?= $e($owner['id'] ?? 0) ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <strong><?= $e($driver['name'] ?? '—') ?></strong>
+                                    <div class="muted mono" style="font-size:11px">
+                                        <?= $e($driver['nic'] ?? '—') ?> · #<?= $e($driver['id'] ?? 0) ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <strong class="mono"><?= $e($r['plate'] ?? '—') ?></strong>
+                                    <div class="muted" style="font-size:11px;margin-top:2px">
+                                        <?= $e($r['type_label'] ?? '—') ?> · <?= $e($r['actype'] ?? 'AC') ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="date-range-cell">
+                                        <span class="mono"><?= $e($r['active_date'] ?? 'Not Set') ?></span>
+                                        <span class="date-arrow" aria-hidden="true">→</span>
+                                        <span class="mono<?= $isExpired ? ' exp-date-bad' : '' ?>"><?= $e($r['expiry_date'] ?? 'Not Set') ?></span>
+                                        <?php if ($isExpired): ?>
+                                            <span class="exp-warn">Expired</span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="muted" style="font-size:10.5px;margin-top:2px">
+                                        Reg: <?= $e($r['registration_date'] ?? '—') ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="chip <?= $chipCls ?>"><?= $e($r['status_label'] ?? 'Active') ?></span>
+                                    <?php if ($isSuspended && ($r['remark'] ?? '') !== ''): ?>
+                                        <div class="muted" style="font-size:10.5px;margin-top:3px;max-width:190px;white-space:normal">
+                                            Reason: <?= $e($r['remark']) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="r">
+                                    <div class="row-actions">
+                                        <button type="button"
+                                                class="act-btn act-view"
+                                                data-view-reg="<?= (int) ($r['id'] ?? 0) ?>"
+                                                title="View full Owner, Driver &amp; Vehicle details"
+                                                aria-label="View full details for <?= $e($r['plate'] ?? '') ?>">
+                                            <?= $icon('eye') ?><span>View</span>
+                                        </button>
+
+                                        <?php if (!$isSuspended): ?>
+                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicles/toggle')) ?>"
+                                                  data-confirm="<?= $isActive ? 'Deactivate vehicle ' . $e($r['plate'] ?? '') . '?' : 'Activate vehicle ' . $e($r['plate'] ?? '') . '?' ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="vehicle_id" value="<?= (int) ($r['id'] ?? 0) ?>">
+                                                <input type="hidden" name="target_active" value="<?= $isActive ? '0' : '1' ?>">
+                                                <input type="hidden" name="return_to" value="/operator/vehicle-reg">
+                                                <button type="submit" class="act-btn <?= $isActive ? 'act-deact' : 'act-act' ?>">
+                                                    <?= $isActive ? 'Deactivate' : 'Activate' ?>
+                                                </button>
+                                            </form>
+
+                                            <button type="button"
+                                                    class="act-btn act-susp"
+                                                    data-open-suspend
+                                                    data-action="<?= $e($url('/operator/vehicles/suspend')) ?>"
+                                                    data-entity="Vehicle"
+                                                    data-id="<?= (int) ($r['id'] ?? 0) ?>"
+                                                    data-label="<?= $e($r['plate'] ?? '') ?>"
+                                                    data-return-to="/operator/vehicle-reg">
+                                                Suspend
+                                            </button>
+                                        <?php else: ?>
+                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicles/suspend')) ?>"
+                                                  data-confirm="Remove suspension on vehicle <?= $e($r['plate'] ?? '') ?>?">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="vehicle_id" value="<?= (int) ($r['id'] ?? 0) ?>">
+                                                <input type="hidden" name="target_suspended" value="0">
+                                                <input type="hidden" name="return_to" value="/operator/vehicle-reg">
+                                                <button type="submit" class="act-btn act-unsusp">Unsuspend</button>
+                                            </form>
+                                        <?php endif; ?>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    <p class="empty-msg" id="regEmpty"<?= $registrations !== [] ? ' hidden' : '' ?>>
+                        <?= $registrations === []
+                            ? 'No vehicles registered yet. Click "Register New Vehicle" to complete your first 3-step registration.'
+                            : 'No matching vehicle registrations found.' ?>
+                    </p>
+                </div>
+
+                <div class="table-foot">
+                    <span id="regCount">Showing <?= count($registrations) ?> of <?= count($registrations) ?></span>
+                    <div class="pager" id="regPager"></div>
+                </div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<!-- Embedded registration payload for the View (Eye) Details Modal -->
+<script type="application/json" id="registrationsData"><?= $regJson ?></script>
+
+<!-- ==================== POP-UP MODAL 1: 3-STEP REGISTRATION WIZARD ==================== -->
+<div class="modal-backdrop" id="wizardModal" role="dialog" aria-modal="true" aria-labelledby="wizardModalTitle"<?= $openCreate ? '' : ' hidden' ?>>
+    <div class="modal modal-lg">
+        <header class="modal-head">
+            <div>
+                <h2 id="wizardModalTitle">Register New Vehicle</h2>
+                <p>3-step registration: <strong>1. Owner → 2. Driver → 3. Vehicle &amp; Auto Turn (<?= $e($nextTurnCode) ?>)</strong></p>
+            </div>
+            <button type="button" class="modal-close" id="btnCloseWizardModal" aria-label="Close registration popup">&times;</button>
+        </header>
+
+        <form id="stepRegForm" method="post" action="<?= $e($url('/operator/vehicle-reg')) ?>">
+            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+
+            <div class="modal-body" id="wizardModalBody">
+                <?php if ($openCreate && is_array($flash) && ($flash['type'] ?? '') === 'error' && !empty($flash['message'])): ?>
+                    <div class="flash-bar is-error" role="alert" style="margin:0"><?= $e($flash['message']) ?></div>
+                <?php endif; ?>
+
+                <!-- Visual 3-Step Indicator -->
+                <div class="wizard-steps" id="wizardSteps" aria-label="Registration steps">
+                    <div class="wizard-step active" data-step-indicator="1">
+                        <span class="ws-num">01</span>
+                        <div><strong>Owner Details</strong><small>Register or select owner</small></div>
+                    </div>
+                    <div class="wizard-step" data-step-indicator="2">
+                        <span class="ws-num">02</span>
+                        <div><strong>Driver Details</strong><small>Link driver to owner</small></div>
+                    </div>
+                    <div class="wizard-step" data-step-indicator="3">
+                        <span class="ws-num">03</span>
+                        <div><strong>Vehicle &amp; Turn</strong><small>Auto Turn <?= $e($nextTurnCode) ?></small></div>
+                    </div>
+                </div>
+
+                <div class="mp-alert is-error" id="wizardError" hidden role="alert" style="margin-top:0"></div>
+
+                <!-- ==================== STEP 1: OWNER ==================== -->
+                <div data-step-pane="1" style="display:flex;flex-direction:column;gap:14px">
+                    <?php if ($owners !== []): ?>
+                        <section class="form-card">
+                            <header>
+                                <span class="step">01</span>
+                                <div class="grow"><h3>Owner Option</h3><p>Register a brand-new owner or pick an existing owner for this vehicle.</p></div>
+                            </header>
+                            <div class="type-grid">
+                                <label class="type-card<?= $ownerMode === 'new' ? ' on' : '' ?>">
+                                    <input type="radio" name="owner_mode" value="new"<?= $ownerMode === 'new' ? ' checked' : '' ?>>
+                                    <span class="tile"><?= $icon('owner') ?></span>
+                                    <span><strong>Register New Owner</strong><small>Creates Owner + Portal Login</small></span>
+                                    <span class="tick"><?= $icon('tick') ?></span>
+                                </label>
+                                <label class="type-card<?= $ownerMode === 'existing' ? ' on' : '' ?>">
+                                    <input type="radio" name="owner_mode" value="existing"<?= $ownerMode === 'existing' ? ' checked' : '' ?>>
+                                    <span class="tile"><?= $icon('owner') ?></span>
+                                    <span><strong>Use Existing Owner</strong><small>Add driver/vehicle to existing owner</small></span>
+                                    <span class="tick"><?= $icon('tick') ?></span>
+                                </label>
+                            </div>
+                        </section>
+                    <?php else: ?>
+                        <input type="hidden" name="owner_mode" value="new">
+                    <?php endif; ?>
+
+                    <!-- Existing Owner Selector -->
+                    <section class="form-card" id="existingOwnerBox"<?= $ownerMode === 'existing' ? '' : ' hidden' ?>>
+                        <header>
+                            <span class="step">01</span>
+                            <div class="grow"><h3>Select Existing Owner</h3><p>Choose the registered vehicle owner.</p></div>
+                        </header>
+                        <div class="owner-row">
+                            <label class="field">
+                                <span class="lbl">Registered Owner <span class="req">*</span></span>
+                                <select name="existing_owner_id" id="srExistingOwner">
+                                    <option value="">Select owner name...</option>
+                                    <?php foreach ($owners as $o): ?>
+                                        <option value="<?= $e($o['id']) ?>"
+                                                data-name="<?= $e($o['name']) ?>"
+                                                data-nic="<?= $e($o['nic']) ?>"<?= (string) ($old['existing_owner_id'] ?? '') === (string) $o['id'] ? ' selected' : '' ?>>
+                                            <?= $e($o['name']) ?> (<?= $e($o['nic']) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <div class="owner-card" id="srOwnerCard">
+                                <?= $icon('owner') ?>
+                                <span>Owner ID: —</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- New Owner Form -->
+                    <section class="form-card" id="newOwnerBox"<?= $ownerMode === 'existing' ? ' hidden' : '' ?>>
+                        <header>
+                            <span class="step">01</span>
+                            <div class="grow"><h3>New Owner Information</h3><p>Portal login is created automatically using the Owner's NIC as initial username &amp; password.</p></div>
+                            <span class="req-note"><span class="req">*</span> Required</span>
+                        </header>
+                        <div class="grid2">
+                            <label class="field span2">
+                                <span class="lbl">Owner Full Name <span class="req">*</span></span>
+                                <input type="text" name="owner_name" id="srOwnerName" maxlength="150" placeholder="e.g. Sunil Jayawardena" value="<?= $e((string) ($old['owner_name'] ?? '')) ?>">
+                            </label>
+                            <label class="field mono-in">
+                                <span class="lbl">Owner NIC Number <span class="req">*</span></span>
+                                <input type="text" name="owner_nic" id="srOwnerNic" maxlength="20" placeholder="197512304512 or 782345671V" value="<?= $e((string) ($old['owner_nic'] ?? '')) ?>">
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Owner Status</span>
+                                <select name="owner_status" id="srOwnerStatus">
+                                    <option value="active"<?= (string) ($old['owner_status'] ?? 'active') === 'active' ? ' selected' : '' ?>>Active</option>
+                                    <option value="inactive"<?= (string) ($old['owner_status'] ?? 'active') === 'inactive' ? ' selected' : '' ?>>Inactive</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Primary Contact <span class="req">*</span></span>
+                                <div class="phone"><b>+94</b><input type="tel" name="owner_contact" id="srOwnerContact" maxlength="20" placeholder="77 111 2201" value="<?= $e((string) ($old['owner_contact'] ?? '')) ?>"></div>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Secondary Contact <span class="opt">(Optional)</span></span>
+                                <div class="phone"><b>+94</b><input type="tel" name="owner_contact2" id="srOwnerContact2" maxlength="20" placeholder="11 225 4001" value="<?= $e((string) ($old['owner_contact2'] ?? '')) ?>"></div>
+                            </label>
+                            <label class="field span2">
+                                <span class="lbl">Owner Address <span class="req">*</span></span>
+                                <input type="text" name="owner_address" id="srOwnerAddress" maxlength="255" placeholder="e.g. No. 12, Airport Road, Katunayake" value="<?= $e((string) ($old['owner_address'] ?? '')) ?>">
+                            </label>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- ==================== STEP 2: DRIVER ==================== -->
+                <div data-step-pane="2" hidden style="display:none;flex-direction:column;gap:14px">
+                    <div class="wizard-summary">
+                        <div><small>Step 1 · Owner</small><strong id="sumOwnerStep2">—</strong></div>
+                    </div>
+
+                    <section class="form-card" id="driverModeCard"<?= $ownerMode === 'existing' ? '' : ' hidden' ?>>
+                        <header>
+                            <span class="step">02</span>
+                            <div class="grow"><h3>Driver Option</h3><p>Register a new driver under this owner or select an existing driver.</p></div>
+                        </header>
+                        <div class="type-grid">
+                            <label class="type-card<?= $driverMode === 'new' ? ' on' : '' ?>">
+                                <input type="radio" name="driver_mode" value="new"<?= $driverMode === 'new' ? ' checked' : '' ?>>
+                                <span class="tile"><?= $icon('driver') ?></span>
+                                <span><strong>Register New Driver</strong><small>Creates Driver + Portal Login</small></span>
+                                <span class="tick"><?= $icon('tick') ?></span>
+                            </label>
+                            <label class="type-card<?= $driverMode === 'existing' ? ' on' : '' ?>">
+                                <input type="radio" name="driver_mode" value="existing"<?= $driverMode === 'existing' ? ' checked' : '' ?>>
+                                <span class="tile"><?= $icon('driver') ?></span>
+                                <span><strong>Use Existing Driver</strong><small>Pick driver linked to selected owner</small></span>
+                                <span class="tick"><?= $icon('tick') ?></span>
+                            </label>
+                        </div>
+                    </section>
+
+                    <!-- Existing Driver Selector -->
+                    <section class="form-card" id="existingDriverBox"<?= $driverMode === 'existing' ? '' : ' hidden' ?>>
+                        <header>
+                            <span class="step">02</span>
+                            <div class="grow"><h3>Select Existing Driver</h3><p>Filtered to drivers belonging to the selected owner.</p></div>
+                        </header>
+                        <div class="owner-row">
+                            <label class="field">
+                                <span class="lbl">Assigned Driver <span class="req">*</span></span>
+                                <select name="existing_driver_id" id="srExistingDriver">
+                                    <option value="">Select driver...</option>
+                                    <?php foreach ($drivers as $d): ?>
+                                        <option value="<?= $e($d['id']) ?>"
+                                                data-owner-id="<?= $e($d['owner_id']) ?>"
+                                                data-name="<?= $e($d['name']) ?>"
+                                                data-nic="<?= $e($d['nic']) ?>"<?= (string) ($old['existing_driver_id'] ?? '') === (string) $d['id'] ? ' selected' : '' ?>>
+                                            <?= $e($d['name']) ?> (<?= $e($d['nic']) ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <div class="owner-card" id="srDriverCard">
+                                <?= $icon('driver') ?>
+                                <span>Driver ID: —</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- New Driver Form -->
+                    <section class="form-card" id="newDriverBox"<?= $driverMode === 'existing' ? ' hidden' : '' ?>>
+                        <header>
+                            <span class="step">02</span>
+                            <div class="grow"><h3>New Driver Information</h3><p>Linked to Step 1 Owner. Same NIC as Owner is allowed for owner-drivers.</p></div>
+                            <button type="button" class="btn-line" id="btnCopyOwnerToDriver" style="height:32px;font-size:11.5px">Same as Owner</button>
+                        </header>
+                        <div class="grid2">
+                            <label class="field span2">
+                                <span class="lbl">Driver Full Name <span class="req">*</span></span>
+                                <input type="text" name="driver_name" id="srDriverName" maxlength="150" placeholder="e.g. Kamal Perera" value="<?= $e((string) ($old['driver_name'] ?? '')) ?>">
+                            </label>
+                            <label class="field mono-in">
+                                <span class="lbl">Driver NIC Number <span class="req">*</span></span>
+                                <input type="text" name="driver_nic" id="srDriverNic" maxlength="20" placeholder="199421801452 or 881234567V" value="<?= $e((string) ($old['driver_nic'] ?? '')) ?>">
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Driver Status</span>
+                                <select name="driver_status" id="srDriverStatus">
+                                    <option value="active"<?= (string) ($old['driver_status'] ?? 'active') === 'active' ? ' selected' : '' ?>>Active</option>
+                                    <option value="inactive"<?= (string) ($old['driver_status'] ?? 'active') === 'inactive' ? ' selected' : '' ?>>Inactive</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Primary Contact <span class="req">*</span></span>
+                                <div class="phone"><b>+94</b><input type="tel" name="driver_contact" id="srDriverContact" maxlength="20" placeholder="77 412 8890" value="<?= $e((string) ($old['driver_contact'] ?? '')) ?>"></div>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Secondary Contact <span class="opt">(Optional)</span></span>
+                                <div class="phone"><b>+94</b><input type="tel" name="driver_contact2" id="srDriverContact2" maxlength="20" placeholder="71 412 8890" value="<?= $e((string) ($old['driver_contact2'] ?? '')) ?>"></div>
+                            </label>
+                            <label class="field span2">
+                                <span class="lbl">Driver Address <span class="req">*</span></span>
+                                <input type="text" name="driver_address" id="srDriverAddress" maxlength="255" placeholder="e.g. No. 21, Station Road, Katunayake" value="<?= $e((string) ($old['driver_address'] ?? '')) ?>">
+                            </label>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- ==================== STEP 3: VEHICLE & AUTO TURN ==================== -->
+                <div data-step-pane="3" hidden style="display:none;flex-direction:column;gap:14px">
+                    <div class="wizard-summary">
+                        <div><small>Step 1 · Owner</small><strong id="sumOwnerStep3">—</strong></div>
+                        <div><small>Step 2 · Driver</small><strong id="sumDriverStep3">—</strong></div>
+                    </div>
+
+                    <section class="form-card">
+                        <header>
+                            <span class="step">03</span>
+                            <div class="grow"><h3>Vehicle Details &amp; Auto Turn Assignment</h3><p>The next sequential Turn Number is automatically assigned and saved with this vehicle.</p></div>
+                            <span class="req-note"><span class="req">*</span> Required</span>
+                        </header>
+
+                        <!-- Auto-Assigned Turn Number + Editable Turn Name -->
+                        <div class="auto-turn-box">
+                            <div class="auto-turn-head">
+                                <strong>Turn Assignment (Auto-Generated Turn No)</strong>
+                                <span class="pill-tag">Auto: Current + 1</span>
+                            </div>
+                            <div class="grid2">
+                                <label class="field mono-in">
+                                    <span class="lbl">Turn Number (Auto-Assigned)</span>
+                                    <input type="text" id="srAutoTurnCode" class="turn-code-display" value="<?= $e($nextTurnCode) ?>" readonly>
+                                </label>
+                                <label class="field">
+                                    <span class="lbl">Turn Name <span class="req">*</span></span>
+                                    <input type="text" name="turn_name" id="srTurnName" maxlength="150" placeholder="Enter turn name (e.g. Colombo Express)" value="<?= $e((string) ($old['turn_name'] ?? '')) ?>" required>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="grid2">
+                            <label class="field mono-in">
+                                <span class="lbl">Registration Number <span class="req">*</span></span>
+                                <input type="text" name="registration_no" id="srPlate" maxlength="50" placeholder="e.g. WP CAB-1234" value="<?= $e((string) ($old['registration_no'] ?? '')) ?>" required>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Vehicle Capacity <span class="req">*</span></span>
+                                <select name="vehicle_type_id" id="srVehicleTypeId" required>
+                                    <option value="">Select vehicle capacity...</option>
+                                    <?php foreach ($vehicleTypeOptions as $vto): ?>
+                                        <option value="<?= $e($vto['id']) ?>"<?= (string) ($old['vehicle_type_id'] ?? '') === (string) $vto['id'] ? ' selected' : '' ?>>
+                                            <?= $e($vto['label']) ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">AC Type <span class="req">*</span></span>
+                                <select name="actype" id="srAcType" required>
+                                    <option value="AC"<?= (string) ($old['actype'] ?? 'AC') === 'AC' ? ' selected' : '' ?>>AC</option>
+                                    <option value="NON-AC"<?= (string) ($old['actype'] ?? 'AC') === 'NON-AC' ? ' selected' : '' ?>>NON-AC</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Area <span class="req">*</span></span>
+                                <select name="area" id="srArea" required>
+                                    <option value="">Select area (R / D)</option>
+                                    <option value="R"<?= (string) ($old['area'] ?? '') === 'R' ? ' selected' : '' ?>>R</option>
+                                    <option value="D"<?= (string) ($old['area'] ?? '') === 'D' ? ' selected' : '' ?>>D</option>
+                                </select>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Registration Date <span class="req">*</span></span>
+                                <input type="date" name="registration_date" id="srRegDate" value="<?= $e((string) ($old['registration_date'] ?? $today)) ?>" required>
+                            </label>
+                            <label class="field">
+                                <span class="lbl">Active State <span class="req">*</span></span>
+                                <select name="is_active" id="srActive" required>
+                                    <option value="1"<?= (string) ($old['is_active'] ?? '1') === '1' ? ' selected' : '' ?>>Yes</option>
+                                    <option value="0"<?= (string) ($old['is_active'] ?? '1') === '0' ? ' selected' : '' ?>>No</option>
+                                </select>
+                            </label>
+                            <label class="field span2">
+                                <span class="lbl">Remark <span class="opt">(Optional)</span></span>
+                                <input type="text" name="remark" id="srRemark" placeholder="e.g. Toyota Axio · Pearl White" value="<?= $e((string) ($old['remark'] ?? '')) ?>">
+                            </label>
+                        </div>
+                    </section>
+                </div>
+            </div>
+
+            <footer class="modal-foot">
+                <button type="button" class="btn-line pill" id="btnCancelWizard">Cancel</button>
+                <button type="button" class="btn-line pill" id="btnBackToStep1" hidden>← Previous: Owner</button>
+                <button type="button" class="btn-line pill" id="btnBackToStep2" hidden>← Previous: Driver</button>
+                <button type="button" class="btn-primary push" id="btnNextToStep2">Next: Driver Details →</button>
+                <button type="button" class="btn-primary push" id="btnNextToStep3" hidden>Next: Vehicle &amp; Turn →</button>
+                <button type="submit" class="btn-confirm-yellow push" id="btnSubmitWizard" hidden>Complete Registration →</button>
+            </footer>
+        </form>
+    </div>
+</div>
+
+<!-- ==================== POP-UP MODAL 2: VIEW FULL DETAILS (EYE ICON) ==================== -->
+<div class="modal-backdrop" id="viewDetailModal" role="dialog" aria-modal="true" aria-labelledby="vdTitle" hidden>
+    <div class="modal modal-lg">
+        <header class="modal-head">
+            <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <h2 id="vdTitle" class="mono">—</h2>
+                    <span class="pill-tag mono" id="vdTurnChip">—</span>
+                    <span class="chip done" id="vdStatusChip">—</span>
+                </div>
+                <p id="vdSub">Complete Owner, Driver, and Vehicle Registration Details</p>
+            </div>
+            <button type="button" class="modal-close" data-close-detail-modal aria-label="Close details popup">&times;</button>
+        </header>
+
+        <div class="modal-body">
+            <!-- Table 1: Owner Details -->
+            <section class="detail-sec">
+                <div class="detail-sec-head">
+                    <span class="step">01</span>
+                    <h4>Owner Details</h4>
+                    <span class="chip done" id="vdOwnerStatus">—</span>
+                </div>
+                <div class="detail-tbl-wrap">
+                    <table class="detail-tbl">
+                        <tbody>
+                            <tr>
+                                <th>Owner ID</th>
+                                <td class="mono" id="vdOwnerId">—</td>
+                                <th>Full Name</th>
+                                <td id="vdOwnerName">—</td>
+                            </tr>
+                            <tr>
+                                <th>NIC Number</th>
+                                <td class="mono" id="vdOwnerNic">—</td>
+                                <th>Status</th>
+                                <td id="vdOwnerStatusTxt">—</td>
+                            </tr>
+                            <tr>
+                                <th>Primary Contact</th>
+                                <td class="mono" id="vdOwnerContact">—</td>
+                                <th>Secondary Contact</th>
+                                <td class="mono" id="vdOwnerContact2">—</td>
+                            </tr>
+                            <tr>
+                                <th>Address</th>
+                                <td colspan="3" id="vdOwnerAddress">—</td>
+                            </tr>
+                            <tr>
+                                <th>Remark</th>
+                                <td colspan="3" id="vdOwnerRemark">—</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Table 2: Driver Details -->
+            <section class="detail-sec">
+                <div class="detail-sec-head">
+                    <span class="step">02</span>
+                    <h4>Driver Details</h4>
+                    <span class="chip done" id="vdDriverStatus">—</span>
+                </div>
+                <div class="detail-tbl-wrap">
+                    <table class="detail-tbl">
+                        <tbody>
+                            <tr>
+                                <th>Driver ID</th>
+                                <td class="mono" id="vdDriverId">—</td>
+                                <th>Full Name</th>
+                                <td id="vdDriverName">—</td>
+                            </tr>
+                            <tr>
+                                <th>NIC Number</th>
+                                <td class="mono" id="vdDriverNic">—</td>
+                                <th>Status</th>
+                                <td id="vdDriverStatusTxt">—</td>
+                            </tr>
+                            <tr>
+                                <th>Primary Contact</th>
+                                <td class="mono" id="vdDriverContact">—</td>
+                                <th>Secondary Contact</th>
+                                <td class="mono" id="vdDriverContact2">—</td>
+                            </tr>
+                            <tr>
+                                <th>Address</th>
+                                <td colspan="3" id="vdDriverAddress">—</td>
+                            </tr>
+                            <tr>
+                                <th>Remark</th>
+                                <td colspan="3" id="vdDriverRemark">—</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Table 3: Vehicle & Turn Details -->
+            <section class="detail-sec">
+                <div class="detail-sec-head">
+                    <span class="step">03</span>
+                    <h4>Vehicle &amp; Turn Details</h4>
+                    <span class="chip done" id="vdVehStatus">—</span>
+                </div>
+                <div class="detail-tbl-wrap">
+                    <table class="detail-tbl">
+                        <tbody>
+                            <tr>
+                                <th>Vehicle ID</th>
+                                <td class="mono" id="vdVehId">—</td>
+                                <th>Registration No</th>
+                                <td class="mono" id="vdVehPlate">—</td>
+                            </tr>
+                            <tr>
+                                <th>Vehicle Capacity</th>
+                                <td class="mono" id="vdVehCapacity">—</td>
+                                <th>Vehicle Type</th>
+                                <td id="vdVehType">—</td>
+                            </tr>
+                            <tr>
+                                <th>A/C Type</th>
+                                <td id="vdVehAcType">—</td>
+                                <th>Area</th>
+                                <td id="vdVehArea">—</td>
+                            </tr>
+                            <tr>
+                                <th>Turn Number</th>
+                                <td class="mono" id="vdVehTurnCode">—</td>
+                                <th>Turn Name</th>
+                                <td id="vdVehTurnName">—</td>
+                            </tr>
+                            <tr>
+                                <th>Registration Date</th>
+                                <td class="mono" id="vdVehRegDate">—</td>
+                                <th>Status</th>
+                                <td id="vdVehStatusTxt">—</td>
+                            </tr>
+                            <tr>
+                                <th>Active Date</th>
+                                <td class="mono" id="vdVehActiveDate">—</td>
+                                <th>Expiration Date</th>
+                                <td class="mono" id="vdVehExpiryDate">—</td>
+                            </tr>
+                            <tr>
+                                <th>Remark</th>
+                                <td colspan="3" id="vdVehRemark">—</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+
+        <footer class="modal-foot">
+            <button type="button" class="btn-line pill" data-close-detail-modal>Close</button>
+            <a href="<?= $e($url('/operator/vehicles')) ?>" class="btn-primary push">Manage in Vehicles →</a>
+        </footer>
+    </div>
+</div>
+
+<!-- ==================== POP-UP MODAL 3: SUSPEND REASON ==================== -->
+<?php require __DIR__ . '/partials/suspend_modal.php'; ?>
+
+<script src="<?= $e($asset('assets/js/operator.js')) ?>" defer></script>
+<script src="<?= $e($asset('assets/js/operator-step-registration.js')) ?>" defer></script>
+</body>
+</html>

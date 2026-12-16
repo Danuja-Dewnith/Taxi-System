@@ -204,6 +204,7 @@ class DriverPayment
     }
 
     /**
+<<<<<<< Updated upstream
      * @param array<string, mixed> $quote
      * @return array<string, mixed>
      */
@@ -240,6 +241,59 @@ class DriverPayment
         $_SESSION['_sample_receipts'][$reference] = $receipt;
 
         return $receipt;
+=======
+     * Activate vehicle, driver, owner, and their linked portal accounts after a successful payment,
+     * UNLESS the record is currently suspended (`status = 'suspended'`).
+     */
+    public function activateAfterSuccess(
+        int $vehicleId,
+        int $driverId,
+        int $ownerId,
+        string $validFrom,
+        string $validUntil
+    ): void {
+        $vehicle = $vehicleId > 0 ? Vehicle::findById($vehicleId) : null;
+
+        // Rule: Never activate if the vehicle is suspended
+        if ($vehicle !== null && strtolower((string) ($vehicle['status'] ?? '')) === 'suspended') {
+            return;
+        }
+
+        // Resolve missing driver_id / owner_id from the vehicle record
+        if ($vehicle !== null) {
+            if ($driverId <= 0 && !empty($vehicle['driver_id'])) {
+                $driverId = (int) $vehicle['driver_id'];
+            }
+            if ($ownerId <= 0 && !empty($vehicle['owner_id'])) {
+                $ownerId = (int) $vehicle['owner_id'];
+            }
+
+            // 1. Activate vehicle & set 1-month eligibility dates
+            Vehicle::updateVehicle($vehicleId, [
+                'expiry_date' => $validUntil,
+                'active_date' => $validFrom,
+                'status'      => 'active',
+            ]);
+        }
+
+        // 2. Activate driver & linked driver login account (only if driver is NOT suspended)
+        if ($driverId > 0) {
+            $drv = Driver::findById($driverId);
+            if ($drv === null || strtolower((string) ($drv['status'] ?? '')) !== 'suspended') {
+                Driver::setActiveState($driverId, 1);
+                UserAccount::setActiveByDriverId($driverId, 1);
+            }
+        }
+
+        // 3. Activate owner & linked owner login account (only if owner is NOT suspended)
+        if ($ownerId > 0) {
+            $own = Owner::findById($ownerId);
+            if ($own === null || strtolower((string) ($own['status'] ?? '')) !== 'suspended') {
+                Owner::setActiveState($ownerId, 1);
+                UserAccount::setActiveByOwnerId($ownerId, 1);
+            }
+        }
+>>>>>>> Stashed changes
     }
 
     /**

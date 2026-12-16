@@ -18,6 +18,41 @@ abstract class Model
     /** @var array<int, string> */
     protected static array $fillable = [];
 
+    /** @var array<int, string> Columns excluded when sanitizing rows for views/JSON */
+    protected static array $hidden = [];
+
+    /**
+     * Strip hidden attributes (e.g., password hashes) before exposing a row to views or JSON.
+     *
+     * @param array<string, mixed>|null $row
+     * @return array<string, mixed>|null
+     */
+    public static function stripHidden(?array $row): ?array
+    {
+        if ($row === null || static::$hidden === []) {
+            return $row;
+        }
+
+        return array_diff_key($row, array_flip(static::$hidden));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    public static function stripHiddenMany(array $rows): array
+    {
+        if (static::$hidden === []) {
+            return $rows;
+        }
+
+        $hiddenKeys = array_flip(static::$hidden);
+        return array_map(
+            static fn(array $row): array => array_diff_key($row, $hiddenKeys),
+            $rows
+        );
+    }
+
     public static function query(): QueryBuilder
     {
         $pdo = Database::connection();
@@ -99,15 +134,22 @@ abstract class Model
     }
 
     /**
+     * Enforce fail-closed column whitelisting before INSERT/UPDATE writes.
+     *
      * @param array<string, mixed> $attributes
      * @return array<string, mixed>
      */
     protected static function filterFillable(array $attributes): array
     {
         if (static::$fillable === []) {
-            return $attributes;
+            throw new RuntimeException(static::class . ' must define static::$fillable before writing data.');
         }
 
-        return array_intersect_key($attributes, array_flip(static::$fillable));
+        $filtered = array_intersect_key($attributes, array_flip(static::$fillable));
+        if ($filtered === []) {
+            throw new RuntimeException(static::class . ' received no permitted fillable attributes.');
+        }
+
+        return $filtered;
     }
 }

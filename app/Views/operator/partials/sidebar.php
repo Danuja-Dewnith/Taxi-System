@@ -38,8 +38,15 @@ $sidebarIcon = static function (string $name) use ($sidebarIcons): string {
 
 // [label, icon, href, key]
 $sidebarNav = [
+<<<<<<< Updated upstream
     ['Dashboard',          'dash',  '/operator/dashboard',     'dashboard'],
     ['Issue Bill to PAX',  'bill',  '/operator/pax-bill',      'pax'],
+=======
+    ['Dashboard',            'dash',  '/operator/dashboard',      'dashboard'],
+    ['Issue Bill to PAX',    'bill',  '/operator/pax-bill',       'pax'],
+    ['Payment',              'card',  '/operator/manual-payment', 'manual_payment'],
+    ['Vehicle Registration', 'reg',   '/operator/vehicle-reg',    'vehicle_reg'],
+>>>>>>> Stashed changes
     ['Drivers',            'reg',   '/operator/drivers',       'driver'],
     ['Owners',             'owner', '/operator/owners',        'owner'],
     ['Vehicles',           'car',   '/operator/vehicles',      'vehicle'],

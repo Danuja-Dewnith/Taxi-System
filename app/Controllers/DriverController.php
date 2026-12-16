@@ -75,7 +75,12 @@ class DriverController extends Controller
                     if ($vehicle !== null && !empty($vehicle['turn_id'])) {
                         $turn = Turn::findById((int) $vehicle['turn_id']);
                         if ($turn !== null) {
+<<<<<<< Updated upstream
                             $vehicle['turn_name'] = (string) ($turn['turn_name'] ?? ('T-' . (int) ($turn['turn_no'] ?? 0)));
+=======
+                            $vehicle['turn_no'] = Turn::formatTurnNo($turn['turn_no'] ?? '');
+                            $vehicle['turn_name'] = (string) ($turn['turn_name'] ?? Turn::formatTurnNo($turn['turn_no'] ?? ''));
+>>>>>>> Stashed changes
                         }
                     }
                 } catch (PDOException|RuntimeException $vehicleEx) {

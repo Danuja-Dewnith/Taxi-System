@@ -1,0 +1,603 @@
+-- ============================================================
+-- TAXI MANAGEMENT DATABASE (`taxi_f`) — Full Setup & Seed Script
+-- MySQL 8.0+
+-- ============================================================
+-- IMPORTANT:
+-- This is a CREATE/RESET script. It DROPS the tables listed below.
+-- Back up your existing database before running this script.
+--
+-- Auth Architecture:
+--   - `admin_user_account` : Admin & Operator staff credentials
+--   - `user_account`       : Driver & Owner portal credentials
+--
+-- Seeded Login Accounts (PBKDF2-SHA256 hashes; auto-upgrade to bcrypt $2y$12$ on login):
+--   /admin/login  (Operator portal): operator   / oper123   (access_level: OPERATOR)
+--   /admin/login  (Operator portal): asa001     / oper123   (access_level: ASA_USER)
+--   /admin/login  (Admin portal)   : admin      / admin123  (access_level: ADMIN)
+--   /admin/login  (Admin portal)   : asa_sup01  / admin123  (access_level: ASA_SUP)
+--   /admin/login  (Admin portal)   : manager01  / admin123  (access_level: DUTY_MANAGER)
+--   /driver/login (Active driver)  : kamal      / driver123 (or NIC 199421801452)
+--   /driver/login (Active driver)  : nimal      / driver123 (or NIC 881234567V)
+--   /driver/login (First-login)    : 199012345678 / 199012345678 (prompts /driver/first-login)
+--   /driver/login (Suspended)      : dinesh     / driver123 (blocked: suspended vehicle)
+--   /owner/login  (Active owner)   : sunil      / owner123  (or NIC 197512304512)
+--   /owner/login  (Active owner)   : rohan      / owner123  (or NIC 782345671V)
+--   /owner/login  (First-login)    : 198109803344 / 198109803344 (prompts /owner/first-login)
+--   /pay          (No login needed): Driver NICs (199421801452, 881234567V) or Owner NICs (197512304512, 782345671V)
+-- ============================================================
+
+CREATE DATABASE IF NOT EXISTS `taxi_f`
+    CHARACTER SET utf8mb4
+    COLLATE utf8mb4_unicode_ci;
+
+USE `taxi_f`;
+
+-- ============================================================
+-- 1. DROP EXISTING TABLES
+-- Child tables are dropped before their parent tables.
+-- ============================================================
+
+SET FOREIGN_KEY_CHECKS = 0;
+
+DROP TABLE IF EXISTS `user_activity_log`;
+DROP TABLE IF EXISTS `taxicomplaint_table`;
+DROP TABLE IF EXISTS `monthlyincome`;
+DROP TABLE IF EXISTS `month_income`;
+DROP TABLE IF EXISTS `cancelbill`;
+DROP TABLE IF EXISTS `passenger`;
+DROP TABLE IF EXISTS `billdetail`;
+DROP TABLE IF EXISTS `Destination`;
+DROP TABLE IF EXISTS `activation_log`;
+DROP TABLE IF EXISTS `payments`;
+DROP TABLE IF EXISTS `vehicle_run_cycle`;
+DROP TABLE IF EXISTS `admin_user_account`;
+DROP TABLE IF EXISTS `driver_user_account`;
+DROP TABLE IF EXISTS `user_account`;
+DROP TABLE IF EXISTS `vehicle`;
+DROP TABLE IF EXISTS `turn`;
+DROP TABLE IF EXISTS `vehicle_type`;
+DROP TABLE IF EXISTS `driver`;
+DROP TABLE IF EXISTS `owner`;
+
+SET FOREIGN_KEY_CHECKS = 1;
+
+-- ============================================================
+-- 2. OWNER
+-- ============================================================
+
+CREATE TABLE `owner` (
+    `owner_id`   INT                                 NOT NULL AUTO_INCREMENT,
+    `name`       VARCHAR(150)                        NOT NULL,
+    `nic_number` VARCHAR(20)                         NOT NULL,
+    `address`    VARCHAR(255)                        NOT NULL,
+    `contact`    VARCHAR(20)                         NOT NULL,
+    `contact2`   VARCHAR(20)                         DEFAULT NULL,
+    `status`     ENUM('active','inactive','suspended') NOT NULL DEFAULT 'active',
+    `remark`     TEXT                                DEFAULT NULL,
+    `created_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`owner_id`),
+    UNIQUE KEY `uq_owner_nic` (`nic_number`),
+    KEY `idx_owner_status` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 3. DRIVER
+-- Each driver is associated with one owner.
+-- ============================================================
+
+CREATE TABLE `driver` (
+    `driver_id`  INT                                 NOT NULL AUTO_INCREMENT,
+    `owner_id`   INT                                 NOT NULL,
+    `name`       VARCHAR(150)                        NOT NULL,
+    `nic_number` VARCHAR(20)                         NOT NULL,
+    `address`    VARCHAR(255)                        NOT NULL,
+    `contact`    VARCHAR(20)                         NOT NULL,
+    `contact2`   VARCHAR(20)                         DEFAULT NULL,
+    `status`     ENUM('active','inactive','suspended') NOT NULL DEFAULT 'active',
+    `remark`     TEXT                                DEFAULT NULL,
+    `created_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`driver_id`),
+    UNIQUE KEY `uq_driver_nic` (`nic_number`),
+    UNIQUE KEY `uq_driver_id_owner` (`driver_id`, `owner_id`),
+    KEY `idx_driver_owner` (`owner_id`),
+    KEY `idx_driver_status` (`status`),
+    CONSTRAINT `fk_driver_owner`
+        FOREIGN KEY (`owner_id`) REFERENCES `owner` (`owner_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 4. VEHICLE TYPE
+-- Option A normalized master table (one row per valid type + capacity):
+--   Car (F0), Wagon (F0, F1), Van (F1, F2, F3).
+-- ============================================================
+
+CREATE TABLE `vehicle_type` (
+    `vehicle_type_id` INT                       NOT NULL AUTO_INCREMENT,
+    `type_name`       VARCHAR(50)               NOT NULL,
+    `capacity`        ENUM('F0','F1','F2','F3') NOT NULL,
+    `is_active`       TINYINT(1)                NOT NULL DEFAULT 1,
+    `created_at`      DATETIME                  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`      DATETIME                  NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`vehicle_type_id`),
+    UNIQUE KEY `uq_vehicle_type_capacity` (`type_name`, `capacity`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 5. TURN
+-- One turn can be associated with multiple vehicles.
+-- ============================================================
+
+CREATE TABLE `turn` (
+    `turn_id`    INT          NOT NULL AUTO_INCREMENT,
+    `turn_no`    VARCHAR(20)  NOT NULL,
+    `turn_name`  VARCHAR(150) NOT NULL,
+    `is_active`  TINYINT(1)   NOT NULL DEFAULT 1,
+    `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`turn_id`),
+    UNIQUE KEY `uq_turn_no` (`turn_no`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 6. VEHICLE
+-- turn_id is optional; capacity is derived via vehicle_type_id -> vehicle_type.
+-- SRC/VRC/src_count live in vehicle_run_cycle.
+-- ============================================================
+
+CREATE TABLE `vehicle` (
+    `vehicle_id`        INT                                 NOT NULL AUTO_INCREMENT,
+    `registration_no`   VARCHAR(50)                         NOT NULL,
+    `actype`            VARCHAR(10)                         NOT NULL,
+    `vehicle_type_id`   INT                                 NOT NULL,
+    `owner_id`          INT                                 NOT NULL,
+    `driver_id`         INT                                 NOT NULL,
+    `turn_id`           INT                                 DEFAULT NULL,
+    `status`            ENUM('active','inactive','suspended') NOT NULL DEFAULT 'active',
+    `active_date`       DATE                                DEFAULT NULL,
+    `expiry_date`       DATE                                DEFAULT NULL,
+    `registration_date` DATE                                DEFAULT NULL,
+    `area`              ENUM('R','D')                       DEFAULT NULL,
+    `remark`            TEXT                                DEFAULT NULL,
+    `created_at`        DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`        DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`vehicle_id`),
+    UNIQUE KEY `uq_vehicle_registration` (`registration_no`),
+    KEY `idx_vehicle_type` (`vehicle_type_id`),
+    KEY `idx_vehicle_owner` (`owner_id`),
+    KEY `idx_vehicle_driver_owner` (`driver_id`, `owner_id`),
+    KEY `idx_vehicle_turn` (`turn_id`),
+    KEY `idx_vehicle_status` (`status`),
+    CONSTRAINT `fk_vehicle_type`
+        FOREIGN KEY (`vehicle_type_id`) REFERENCES `vehicle_type` (`vehicle_type_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_vehicle_owner`
+        FOREIGN KEY (`owner_id`) REFERENCES `owner` (`owner_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_vehicle_driver_owner`
+        FOREIGN KEY (`driver_id`, `owner_id`) REFERENCES `driver` (`driver_id`, `owner_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_vehicle_turn`
+        FOREIGN KEY (`turn_id`) REFERENCES `turn` (`turn_id`)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 7. VEHICLE RUN CYCLE
+-- ============================================================
+
+CREATE TABLE `vehicle_run_cycle` (
+    `run_cycle_id` BIGINT   NOT NULL AUTO_INCREMENT,
+    `vehicle_id`   INT      NOT NULL,
+    `src`          INT      DEFAULT NULL,
+    `vrc`          INT      DEFAULT NULL,
+    `src_count`    INT      DEFAULT NULL,
+    `recorded_at`  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`run_cycle_id`),
+    KEY `idx_run_cycle_vehicle` (`vehicle_id`),
+    KEY `idx_run_cycle_recorded_at` (`recorded_at`),
+    CONSTRAINT `fk_run_cycle_vehicle`
+        FOREIGN KEY (`vehicle_id`) REFERENCES `vehicle` (`vehicle_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 8. USER ACCOUNT (Drivers & Owners)
+-- Stores portal login credentials for Drivers and Owners.
+-- Same NIC is permitted in both `owner` and `driver` (owner-drivers
+-- receive a distinct username prefix such as DRV-<NIC> / OWN-<NIC>).
+-- ============================================================
+
+CREATE TABLE `user_account` (
+    `user_id`                 INT                    NOT NULL AUTO_INCREMENT,
+    `username`                VARCHAR(100)           NOT NULL,
+    `password`                VARCHAR(255)           NOT NULL,
+    `access_level`            ENUM('DRIVER','OWNER') NOT NULL,
+    `driver_id`               INT                    DEFAULT NULL,
+    `owner_id`                INT                    DEFAULT NULL,
+    `is_active`               TINYINT(1)             NOT NULL DEFAULT 1,
+    `must_change_credentials` TINYINT(1)             NOT NULL DEFAULT 1,
+    `last_login`              DATETIME               DEFAULT NULL,
+    `created_at`              DATETIME               NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`              DATETIME               NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`),
+    UNIQUE KEY `uq_user_account_username` (`username`),
+    UNIQUE KEY `uq_user_account_driver` (`driver_id`),
+    UNIQUE KEY `uq_user_account_owner` (`owner_id`),
+    CONSTRAINT `fk_user_account_driver`
+        FOREIGN KEY (`driver_id`) REFERENCES `driver` (`driver_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_user_account_owner`
+        FOREIGN KEY (`owner_id`) REFERENCES `owner` (`owner_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 9. ADMIN USER ACCOUNT (Admins & Operators)
+-- ============================================================
+
+CREATE TABLE `admin_user_account` (
+    `user_id`                 INT          NOT NULL AUTO_INCREMENT,
+    `name`                    VARCHAR(150) NOT NULL,
+    `username`                VARCHAR(100) NOT NULL,
+    `password`                VARCHAR(255) NOT NULL,
+    `access_level`            VARCHAR(50)  NOT NULL DEFAULT 'ADMIN',
+    `is_active`               TINYINT(1)   NOT NULL DEFAULT 1,
+    `must_change_credentials` TINYINT(1)   NOT NULL DEFAULT 0,
+    `last_login`              DATETIME     DEFAULT NULL,
+    `created_at`              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`),
+    UNIQUE KEY `uq_admin_account_username` (`username`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 9B. DESTINATION
+-- ============================================================
+
+CREATE TABLE `Destination` (
+    `desNO`    VARCHAR(50)   NULL,
+    `name`     VARCHAR(50)   NULL,
+    `price`    DECIMAL(19,4) NULL,
+    `acprice`  DECIMAL(19,4) NULL,
+    `desttype` VARCHAR(4)    NULL,
+    `names`    VARCHAR(50)   NULL,
+    `namet`    VARCHAR(50)   NULL,
+    `id`       INT           AUTO_INCREMENT NOT NULL,
+    PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 10. BILL DETAIL
+-- ============================================================
+
+CREATE TABLE `billdetail` (
+    `refNo`         INT           NOT NULL,
+    `price`         DECIMAL(19,4) NOT NULL,
+    `operator`      VARCHAR(50)   NOT NULL,
+    `extMiles`      DECIMAL(10,2) DEFAULT NULL,
+    `extDrops`      INT           DEFAULT NULL,
+    `actype`        CHAR(10)      NOT NULL,
+    `DesNO`         VARCHAR(50)   NOT NULL,
+    `btime`         TIME(6)       DEFAULT NULL,
+    `bdate`         DATE          DEFAULT NULL,
+    `BillType`      VARCHAR(10)   DEFAULT NULL,
+    `turn_id`       INT           DEFAULT NULL,
+    `CancelState`   VARCHAR(2)    DEFAULT NULL,
+    `NoOfPassenger` INT           DEFAULT NULL,
+    `NoOfBages`     INT           DEFAULT NULL,
+    `Remarks`       TEXT          DEFAULT NULL,
+    `capacity`      VARCHAR(50)   DEFAULT NULL,
+    PRIMARY KEY (`refNo`),
+    KEY `idx_billdetail_turn` (`turn_id`),
+    KEY `idx_billdetail_bdate` (`bdate`),
+    CONSTRAINT `fk_billdetail_turn`
+        FOREIGN KEY (`turn_id`) REFERENCES `turn` (`turn_id`)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 11. PASSENGER
+-- ============================================================
+
+CREATE TABLE `passenger` (
+    `passenger_id`   INT          NOT NULL AUTO_INCREMENT,
+    `passenger_name` VARCHAR(100) NOT NULL,
+    `nic_number`     VARCHAR(20)  DEFAULT NULL,
+    `refNo`          INT          NOT NULL,
+    PRIMARY KEY (`passenger_id`),
+    KEY `idx_passenger_refno` (`refNo`),
+    CONSTRAINT `fk_passenger_bill`
+        FOREIGN KEY (`refNo`) REFERENCES `billdetail` (`refNo`)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 12. CANCEL BILL
+-- ============================================================
+
+CREATE TABLE `cancelbill` (
+    `refNo`        INT          NOT NULL,
+    `userId`       VARCHAR(50)  NOT NULL,
+    `reason`       TEXT         NOT NULL,
+    `approved_by`  VARCHAR(150) DEFAULT NULL,
+    `cancelled_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`refNo`),
+    CONSTRAINT `fk_cancelbill_bill`
+        FOREIGN KEY (`refNo`) REFERENCES `billdetail` (`refNo`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 13. PAYMENTS
+-- ============================================================
+
+CREATE TABLE `payments` (
+    `payment_id`          INT           NOT NULL AUTO_INCREMENT,
+    `reference`           VARCHAR(40)   NOT NULL,
+    `account_role`        VARCHAR(20)   NOT NULL DEFAULT 'driver',
+    `owner_id`            INT           DEFAULT NULL,
+    `vehicle_id`          INT           DEFAULT NULL,
+    `payer_nic`           VARCHAR(20)   NOT NULL,
+    `payer_name`          VARCHAR(150)  NOT NULL,
+    `vehicle_no`          VARCHAR(50)   DEFAULT NULL,
+    `valid_from`          DATE          NOT NULL,
+    `valid_until`         DATE          NOT NULL,
+    `amount`              DECIMAL(10,2) NOT NULL,
+    `currency`            CHAR(3)       NOT NULL DEFAULT 'LKR',
+    `status`              ENUM('pending','success','failed','cancelled','chargedback') NOT NULL DEFAULT 'pending',
+    `payhere_payment_id`  VARCHAR(100)  DEFAULT NULL,
+    `payhere_status_code` VARCHAR(20)   DEFAULT NULL,
+    `payment_method`      VARCHAR(50)   DEFAULT NULL,
+    `paid_at`             DATETIME      DEFAULT NULL,
+    `created_at`          DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`          DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`payment_id`),
+    UNIQUE KEY `uq_payments_reference` (`reference`),
+    KEY `idx_payments_nic_status` (`payer_nic`, `status`),
+    KEY `idx_payments_vehicle` (`vehicle_id`),
+    KEY `idx_payments_owner` (`owner_id`),
+    CONSTRAINT `fk_payments_owner`
+        FOREIGN KEY (`owner_id`) REFERENCES `owner` (`owner_id`)
+        ON UPDATE CASCADE ON DELETE SET NULL,
+    CONSTRAINT `fk_payments_vehicle`
+        FOREIGN KEY (`vehicle_id`) REFERENCES `vehicle` (`vehicle_id`)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 14. ACTIVATION LOG
+-- ============================================================
+
+CREATE TABLE `activation_log` (
+    `activation_id`   BIGINT       NOT NULL AUTO_INCREMENT,
+    `turn_id`         INT          DEFAULT NULL,
+    `activation_date` DATE         DEFAULT NULL,
+    `activation_time` TIME         DEFAULT NULL,
+    `method`          VARCHAR(50)  DEFAULT NULL,
+    `cycle`           INT          DEFAULT NULL,
+    `operator`        VARCHAR(150) DEFAULT NULL,
+    `created_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`activation_id`),
+    KEY `idx_activation_turn` (`turn_id`),
+    CONSTRAINT `fk_activation_turn`
+        FOREIGN KEY (`turn_id`) REFERENCES `turn` (`turn_id`)
+        ON UPDATE CASCADE ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 15. MONTHLY VEHICLE INCOME
+-- ============================================================
+
+CREATE TABLE `month_income` (
+    `income_id`    BIGINT        NOT NULL AUTO_INCREMENT,
+    `vehicle_id`   INT           NOT NULL,
+    `amount`       DECIMAL(12,2) NOT NULL,
+    `income_month` DATE          NOT NULL,
+    `created_at`   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`income_id`),
+    UNIQUE KEY `uq_vehicle_income_month` (`vehicle_id`, `income_month`),
+    CONSTRAINT `fk_month_income_vehicle`
+        FOREIGN KEY (`vehicle_id`) REFERENCES `vehicle` (`vehicle_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 16. LEGACY MONTHLY INCOME TABLE
+-- ============================================================
+
+CREATE TABLE `monthlyincome` (
+    `monthlyincome_id` INT           NOT NULL AUTO_INCREMENT,
+    `value`            DECIMAL(12,2) DEFAULT NULL,
+    PRIMARY KEY (`monthlyincome_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 17. TAXI COMPLAINTS
+-- ============================================================
+
+CREATE TABLE `taxicomplaint_table` (
+    `complaint_id`     BIGINT      NOT NULL AUTO_INCREMENT,
+    `turn_id`          INT         NOT NULL,
+    `complaint_date`   DATE        DEFAULT NULL,
+    `complaint_time`   TIME        DEFAULT NULL,
+    `complaint_detail` TEXT        DEFAULT NULL,
+    `comments`         TEXT        DEFAULT NULL,
+    `asa_epf`          VARCHAR(30) DEFAULT NULL,
+    `created_at`       DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`complaint_id`),
+    KEY `idx_complaint_turn` (`turn_id`),
+    CONSTRAINT `fk_complaint_turn`
+        FOREIGN KEY (`turn_id`) REFERENCES `turn` (`turn_id`)
+        ON UPDATE CASCADE ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 18. USER ACTIVITY LOG
+-- ============================================================
+
+CREATE TABLE `user_activity_log` (
+    `log_id`           BIGINT       NOT NULL AUTO_INCREMENT,
+    `actor_type`       VARCHAR(30)  NOT NULL,
+    `actor_user_id`    BIGINT       DEFAULT NULL,
+    `actor_username`   VARCHAR(100) DEFAULT NULL,
+    `actor_name`       VARCHAR(150) DEFAULT NULL,
+    `action_type`      VARCHAR(50)  NOT NULL,
+    `module`           VARCHAR(80)  NOT NULL,
+    `target_table`     VARCHAR(64)  DEFAULT NULL,
+    `target_record_id` VARCHAR(100) DEFAULT NULL,
+    `description`      TEXT         DEFAULT NULL,
+    `old_values`       JSON         DEFAULT NULL,
+    `new_values`       JSON         DEFAULT NULL,
+    `ip_address`       VARCHAR(45)  DEFAULT NULL,
+    `user_agent`       VARCHAR(500) DEFAULT NULL,
+    `action_status`    VARCHAR(20)  NOT NULL DEFAULT 'SUCCESS',
+    `created_at`       DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`log_id`),
+    KEY `idx_activity_user` (`actor_type`, `actor_user_id`),
+    KEY `idx_activity_username` (`actor_username`),
+    KEY `idx_activity_date` (`created_at`),
+    KEY `idx_activity_module` (`module`),
+    KEY `idx_activity_action` (`action_type`),
+    KEY `idx_activity_target` (`target_table`, `target_record_id`),
+    KEY `idx_activity_status` (`action_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 19. SEED DATA
+-- ============================================================
+
+-- 19.1 Owners
+INSERT INTO `owner` (`owner_id`, `name`, `nic_number`, `address`, `contact`, `contact2`, `status`) VALUES
+    (1, 'Sunil Jayawardena',  '197512304512', 'No. 12, Airport Road, Katunayake', '+94 77 111 2201', '+94 11 225 4001', 'active'),
+    (2, 'Rohan Wijesinghe',   '782345671V',   'No. 45, Main Street, Negombo',     '+94 71 222 3302', '+94 31 222 1002', 'active'),
+    (3, 'Chandana Bandara',   '198109803344', 'No. 88, Colombo Road, Ja-Ela',     '+94 76 333 4403', '+94 11 223 5503', 'active'),
+    (4, 'Mahesh Gunasekara',  '801456789V',   'No. 104, Galle Road, Dehiwala',    '+94 77 444 5504', '+94 11 271 6604', 'active');
+
+-- 19.2 Drivers
+INSERT INTO `driver` (`driver_id`, `owner_id`, `name`, `nic_number`, `address`, `contact`, `contact2`, `status`) VALUES
+    (1, 1, 'Kamal Perera',     '199421801452', 'No. 21, Station Road, Katunayake',  '+94 77 412 8890', '+94 71 412 8890', 'active'),
+    (2, 2, 'Nimal Silva',      '881234567V',   'No. 54, Sea Street, Negombo',       '+94 71 234 5678', '+94 77 234 5678', 'active'),
+    (3, 3, 'Saman Kumara',     '199012345678', 'No. 17, Church Lane, Seeduwa',      '+94 76 890 1234', '+94 70 890 1234', 'active'),
+    (4, 4, 'Dinesh Rajapaksa', '198734509876', 'No. 9, Lake Road, Minuwangoda',     '+94 72 645 3311', NULL,              'active');
+
+-- 19.3 Vehicle Types Master (Option A: 6 valid type + capacity pairs)
+INSERT INTO `vehicle_type` (`vehicle_type_id`, `type_name`, `capacity`, `is_active`) VALUES
+    (1, 'Car',   'F0', 1),
+    (2, 'Wagon', 'F0', 1),
+    (3, 'Wagon', 'F1', 1),
+    (4, 'Van',   'F1', 1),
+    (5, 'Van',   'F2', 1),
+    (6, 'Van',   'F3', 1);
+
+-- 19.4 Turns
+INSERT INTO `turn` (`turn_id`, `turn_no`, `turn_name`, `is_active`) VALUES
+    (1, 'T0001', 'T0001', 1),
+    (2, 'T0002', 'T0002', 1),
+    (3, 'T0003', 'T0003', 1),
+    (4, 'T0004', 'T0004', 1);
+
+-- 19.5 Vehicles (capacity is derived via vehicle_type_id -> vehicle_type)
+INSERT INTO `vehicle` (
+    `vehicle_id`, `registration_no`, `actype`, `vehicle_type_id`,
+    `owner_id`, `driver_id`, `turn_id`, `status`,
+    `active_date`, `expiry_date`, `registration_date`, `area`, `remark`
+) VALUES
+    (1, 'WP CAB-4821', 'AC',     1, 1, 1, 1, 'active',    '2026-12-10', '2027-01-01', '2020-03-15', 'R', 'Toyota Axio · Good condition'),
+    (2, 'WP CAE-9034', 'AC',     3, 2, 2, 2, 'active',    '2026-12-10', '2027-01-01', '2021-05-20', 'R', 'Suzuki WagonR · Regular service'),
+    (3, 'WP KQ-7712',  'AC',     5, 3, 3, 3, 'active',    '2026-12-10', '2027-01-01', '2019-07-10', 'D', 'Toyota KDH · Luggage carrier'),
+    (4, 'WP PH-5540',  'NON-AC', 1, 4, 4, 4, 'suspended', '2026-12-09', '2026-12-31', '2018-09-12', 'D', 'Suspended pending inspection');
+
+-- 19.6 Vehicle Run Cycles
+INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES
+    (1, 12, 5, 10),
+    (2, 10, 4,  8),
+    (3, 15, 6, 12),
+    (4,  6, 2,  5);
+
+-- 19.7 Admin & Operator Staff Accounts (`admin_user_account`)
+INSERT INTO `admin_user_account` (
+    `user_id`, `name`, `username`, `password`, `access_level`, `is_active`, `must_change_credentials`, `last_login`
+) VALUES
+    (1, 'ASA Desk Operator', 'operator',  'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'OPERATOR',     1, 0, NULL),
+    (2, 'ASA Counter Staff', 'asa001',    'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'ASA_USER',     1, 0, NULL),
+    (3, 'ASA Supervisor',    'asa_sup01', 'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ASA_SUP',      1, 0, NULL),
+    (4, 'Duty Manager',      'manager01', 'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'DUTY_MANAGER', 1, 0, NULL),
+    (5, 'System Admin',      'admin',     'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ADMIN',        1, 0, NULL);
+
+-- 19.8 Driver & Owner Portal Accounts (`user_account`)
+INSERT INTO `user_account` (
+    `user_id`, `username`, `password`, `access_level`, `driver_id`, `owner_id`, `is_active`, `must_change_credentials`, `last_login`
+) VALUES
+    (1, 'kamal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 1,    NULL, 1, 0, '2026-12-10 08:00:00'),
+    (2, 'nimal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 2,    NULL, 1, 0, '2026-12-10 08:15:00'),
+    (3, '199012345678', 'pbkdf2_sha256$100000$metergo_nic_salt_03$fc963b38b6a26664fc7bfb25695068527ceb32e95b4053926549e45a38fa45dd', 'DRIVER', 3,    NULL, 1, 1, NULL),
+    (4, 'dinesh',       'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 4,    NULL, 1, 0, NULL),
+    (5, 'sunil',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 1,    1, 0, '2026-12-10 08:30:00'),
+    (6, 'rohan',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 2,    1, 0, '2026-12-10 08:45:00'),
+    (7, '198109803344', 'pbkdf2_sha256$100000$metergo_own_nic_03$8adebc3e4fc680d1794928817fc01b62940afbe0799b6c0a1270c8fefe406874', 'OWNER',  NULL, 3,    1, 1, NULL),
+    (8, 'mahesh',       'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 4,    1, 0, NULL);
+
+-- 19.9 Sample Operational & Billing Rows
+INSERT INTO `activation_log` (`turn_id`, `activation_date`, `activation_time`, `method`, `cycle`, `operator`) VALUES
+    (1, '2026-12-12', '08:00:00', 'RFID',   1, 'operator'),
+    (2, '2026-12-12', '08:15:00', 'RFID',   1, 'operator'),
+    (3, '2026-12-12', '08:30:00', 'MANUAL', 1, 'asa001'),
+    (4, '2026-12-12', '09:00:00', 'RFID',   2, 'asa001');
+
+INSERT INTO `billdetail` (
+    `refNo`, `price`, `operator`, `extMiles`, `extDrops`, `actype`, `DesNO`,
+    `btime`, `bdate`, `BillType`, `turn_id`, `CancelState`, `NoOfPassenger`,
+    `NoOfBages`, `Remarks`, `capacity`
+) VALUES
+    (10001,  4800.0000, 'operator', 0.00, 0, 'AC',     'DES01', '08:10:00.000000', '2026-12-12', 'CASH',    1, 'N', 2, 2, 'Flight UL-226',       'F0'),
+    (10002,  3200.0000, 'operator', 2.50, 1, 'AC',     'DES02', '08:25:00.000000', '2026-12-12', 'CARD',    2, 'N', 2, 1, 'Hotel drop-off',      'F1'),
+    (10003,  8900.0000, 'asa001',   0.00, 0, 'AC',     'DES03', '08:45:00.000000', '2026-12-12', 'CASH',    3, 'N', 5, 5, 'Family transfer',     'F2'),
+    (10004, 15500.0000, 'asa001',   5.00, 1, 'AC',     'DES04', '09:15:00.000000', '2026-12-11', 'VOUCHER', 1, 'N', 3, 3, 'Corporate VIP',       'F0'),
+    (10005, 16800.0000, 'operator', 0.00, 0, 'NON-AC', 'DES05', '09:30:00.000000', '2026-12-11', 'CASH',    4, 'Y', 2, 2, 'Passenger cancelled', 'F0');
+
+INSERT INTO `passenger` (`passenger_name`, `nic_number`, `refNo`) VALUES
+    ('John Smith',     'P8812341',     10001),
+    ('Mary Smith',     'P8812342',     10001),
+    ('Amaya Fernando', '956123456V',   10002),
+    ('Hans Mueller',   'C01X2345',     10003),
+    ('Kasun Silva',    '198812304567', 10004),
+    ('Priya Nair',     'Z4455661',     10005);
+
+INSERT INTO `cancelbill` (`refNo`, `userId`, `reason`, `approved_by`) VALUES
+    (10005, 'operator', 'Passenger changed travel plan', 'asa_sup01');
+
+INSERT INTO `month_income` (`vehicle_id`, `amount`, `income_month`) VALUES
+    (1, 185000.00, '2026-12-01'),
+    (2, 142000.00, '2026-12-01'),
+    (3, 245000.00, '2026-12-01');
+
+INSERT INTO `monthlyincome` (`value`) VALUES
+    (572000.00);
+
+-- ============================================================
+-- 20. VERIFY TABLES & ROW COUNTS
+-- ============================================================
+
+SHOW TABLES;
+
+SELECT 'owner' AS table_name, COUNT(*) AS rows_loaded FROM `owner`
+UNION ALL SELECT 'driver', COUNT(*) FROM `driver`
+UNION ALL SELECT 'vehicle_type', COUNT(*) FROM `vehicle_type`
+UNION ALL SELECT 'turn', COUNT(*) FROM `turn`
+UNION ALL SELECT 'vehicle', COUNT(*) FROM `vehicle`
+UNION ALL SELECT 'vehicle_run_cycle', COUNT(*) FROM `vehicle_run_cycle`
+UNION ALL SELECT 'user_account', COUNT(*) FROM `user_account`
+UNION ALL SELECT 'admin_user_account', COUNT(*) FROM `admin_user_account`
+UNION ALL SELECT 'payments', COUNT(*) FROM `payments`
+UNION ALL SELECT 'Destination', COUNT(*) FROM `Destination`
+UNION ALL SELECT 'billdetail', COUNT(*) FROM `billdetail`
+UNION ALL SELECT 'passenger', COUNT(*) FROM `passenger`
+UNION ALL SELECT 'cancelbill', COUNT(*) FROM `cancelbill`
+UNION ALL SELECT 'activation_log', COUNT(*) FROM `activation_log`
+UNION ALL SELECT 'month_income', COUNT(*) FROM `month_income`
+UNION ALL SELECT 'monthlyincome', COUNT(*) FROM `monthlyincome`
+UNION ALL SELECT 'taxicomplaint_table', COUNT(*) FROM `taxicomplaint_table`
+UNION ALL SELECT 'user_activity_log', COUNT(*) FROM `user_activity_log`;

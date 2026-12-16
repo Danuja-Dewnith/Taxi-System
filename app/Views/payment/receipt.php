@@ -42,10 +42,20 @@ $months = array_map(fn ($m) => date('M Y', strtotime($m . '-01')), $receipt['mon
     <div class="row"><span>Gateway service charge</span><span>LKR <?= number_format($receipt['gateway_fee'], 2) ?></span></div>
     <div class="row total"><span>Amount paid</span><span>LKR <?= number_format($receipt['amount'], 2) ?></span></div>
 
-    <button onclick="window.print()">Print / Save as PDF</button>
+    <button type="button" id="btnPrintReceipt">Print / Save as PDF</button>
     <a class="back-link" href="<?= $e($url('/pay')) ?>">Make another payment</a>
     <a class="back-link" href="<?= $e($url('/')) ?>">Back to Home</a>
 </div>
-<?php if (!empty($print)): ?><script>window.addEventListener('load', () => window.print());</script><?php endif; ?>
+<script nonce="<?= $e($cspNonce ?? '') ?>">
+(function () {
+    var btn = document.getElementById('btnPrintReceipt');
+    if (btn) {
+        btn.addEventListener('click', function () { window.print(); });
+    }
+    <?php if (!empty($print)): ?>
+    window.addEventListener('load', function () { window.print(); });
+    <?php endif; ?>
+})();
+</script>
 </body>
 </html>

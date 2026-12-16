@@ -5,9 +5,22 @@ declare(strict_types=1);
 $config = [
     'name' => getenv('APP_NAME') ?: 'MeterGo',
     'env' => getenv('APP_ENV') ?: 'development',
-    'debug' => strtolower((string) (getenv('APP_DEBUG') ?: 'true')) === 'true',
+    'debug' => strtolower((string) (getenv('APP_DEBUG') ?: 'false')) === 'true',
     'timezone' => getenv('APP_TIMEZONE') ?: 'Asia/Colombo',
     'currency' => 'LKR',
+<<<<<<< Updated upstream
+=======
+    'url' => rtrim((string) (getenv('APP_URL') ?: ''), '/'),
+    'trusted_proxies' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) (getenv('TRUSTED_PROXIES') ?: ''))
+    ))),
+    'payhere' => [
+        'sandbox' => strtolower((string) (getenv('PAYHERE_SANDBOX') ?: 'true')) === 'true',
+        'merchant_id' => trim((string) (getenv('PAYHERE_MERCHANT_ID') ?: '')),
+        'merchant_secret' => trim((string) (getenv('PAYHERE_MERCHANT_SECRET') ?: '')),
+    ],
+>>>>>>> Stashed changes
 ];
 
 $localConfigFile = __DIR__ . '/app.local.php';

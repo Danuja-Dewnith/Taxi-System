@@ -13,6 +13,52 @@ class Security
     public const SESSION_IDLE_TIMEOUT = 1800;      // 30 minutes
     public const SESSION_ABSOLUTE_TIMEOUT = 28800; // 8 hours
 
+    /** @var callable|null */
+    private static $sessionValidator = null;
+
+    private static ?string $cspNonce = null;
+
+    /** @var array<int, string> */
+    private static array $trustedProxies = [];
+
+    /**
+     * Configure reverse proxy IPs whose X-Forwarded-Proto headers may be trusted.
+     *
+     * @param array<int, string> $proxies
+     */
+    public static function setTrustedProxies(array $proxies): void
+    {
+        self::$trustedProxies = array_values(array_filter(array_map('trim', $proxies)));
+    }
+
+    /**
+     * Return a per-request cryptographic CSP nonce for inline <script nonce="..."> tags.
+     */
+    public static function cspNonce(): string
+    {
+        if (self::$cspNonce === null) {
+            self::$cspNonce = base64_encode(random_bytes(16));
+        }
+
+        return self::$cspNonce;
+    }
+
+    /**
+     * Register an application-level callback invoked on authenticated requests to verify
+     * that the underlying database account is still active and credentials have not rotated.
+     *
+     * @param callable(array<string, mixed>, array<string, mixed>): bool $validator
+     */
+    public static function setSessionValidator(callable $validator): void
+    {
+        self::$sessionValidator = $validator;
+    }
+
+    public static function passwordSignature(string $storedHash): string
+    {
+        return $storedHash !== '' ? hash('sha256', $storedHash) : '';
+    }
+
     public static function startHardenedSession(): void
     {
         if (session_status() !== PHP_SESSION_NONE) {
@@ -27,6 +73,8 @@ class Security
         ini_set('session.cookie_samesite', 'Lax');
         ini_set('session.sid_length', '48');
         ini_set('session.sid_bits_per_character', '6');
+
+        session_name($isHttps ? '__Host-metergo_sid' : 'metergo_sid');
 
         session_set_cookie_params([
             'lifetime' => 0,
@@ -46,6 +94,8 @@ class Security
             return;
         }
 
+        $nonce = self::cspNonce();
+
         header_remove('X-Powered-By');
         header('X-Frame-Options: DENY');
         header('X-Content-Type-Options: nosniff');
@@ -53,13 +103,14 @@ class Security
         header('Permissions-Policy: camera=(), microphone=(), geolocation=()');
         header(
             "Content-Security-Policy: default-src 'self'; "
-            . "script-src 'self' 'unsafe-inline'; "
+            . "script-src 'self' 'nonce-{$nonce}'; "
             . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             . "font-src 'self' https://fonts.gstatic.com; "
             . "img-src 'self' data:; "
             . "connect-src 'self'; "
             . "form-action 'self'; "
             . "frame-ancestors 'none'; "
+            . "object-src 'none'; "
             . "base-uri 'self'"
         );
 
@@ -85,6 +136,42 @@ class Security
     }
 
     /**
+<<<<<<< Updated upstream
+=======
+     * Generate a cryptographically random one-time temporary password for newly provisioned accounts.
+     */
+    public static function generateTemporaryPassword(int $length = 10): string
+    {
+        $length = max(8, $length);
+        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        $lower = 'abcdefghjkmnpqrstuvwxyz';
+        $digits = '23456789';
+        $all = $upper . $lower . $digits;
+
+        $chars = [
+            $upper[random_int(0, strlen($upper) - 1)],
+            $lower[random_int(0, strlen($lower) - 1)],
+            $digits[random_int(0, strlen($digits) - 1)],
+        ];
+
+        $allMax = strlen($all) - 1;
+        for ($i = count($chars); $i < $length; $i++) {
+            $chars[] = $all[random_int(0, $allMax)];
+        }
+
+        // Fisher-Yates shuffle using CSPRNG
+        for ($i = count($chars) - 1; $i > 0; $i--) {
+            $j = random_int(0, $i);
+            [$chars[$i], $chars[$j]] = [$chars[$j], $chars[$i]];
+        }
+
+        return implode('', $chars);
+    }
+
+    /**
+     * Standardized on bcrypt (`$2y$12$...`) across all PHP environments.
+     *
+>>>>>>> Stashed changes
      * @return array{0: string|int, 1: array<string, int>}
      */
     private static function preferredHashConfig(): array
@@ -104,8 +191,14 @@ class Security
     }
 
     /**
+<<<<<<< Updated upstream
      * Verify a password against Argon2id, bcrypt, seeded PBKDF2-SHA256, or legacy plaintext.
      * Always flags PBKDF2 and legacy plaintext for immediate automatic upgrade.
+=======
+     * Verify a password against bcrypt, Argon2id, or seeded PBKDF2-SHA256 hashes.
+     * Plaintext passwords are rejected; run `php scripts/migrate-passwords.php` for any unhashed legacy rows.
+     * Flags non-bcrypt or lower-cost hashes for automatic upgrade to bcrypt (cost 12) on login.
+>>>>>>> Stashed changes
      *
      * @return array{valid: bool, needsRehash: bool}
      */
@@ -137,11 +230,9 @@ class Security
             return ['valid' => $valid, 'needsRehash' => $valid];
         }
 
-        // Legacy plaintext row from migrated SQL Server user_account table:
-        // verify timing-safely and immediately force upgrade to strong hash.
+        // Reject unrecognized / plaintext stored values timing-safely
         self::equalizeTiming();
-        $valid = hash_equals($storedHash, $plain);
-        return ['valid' => $valid, 'needsRehash' => $valid];
+        return ['valid' => false, 'needsRehash' => false];
     }
 
     /**
@@ -153,19 +244,27 @@ class Security
     }
 
     /**
-     * Establish an authenticated session cleanly (mitigates session fixation & hijacking).
+     * Establish an authenticated session cleanly (mitigates session fixation, CSRF fixation & hijacking).
      *
      * @param array<string, mixed> $user
      */
     public static function establishAuthSession(array $user): void
     {
-        session_regenerate_id(true);
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        unset($_SESSION['_csrf_token']);
+
+        $pwSig = isset($user['_pw_sig']) && is_string($user['_pw_sig']) ? $user['_pw_sig'] : '';
+        unset($user['_pw_sig']);
+
         $now = time();
         $_SESSION['auth'] = $user;
         $_SESSION['auth_meta'] = [
             'login_at' => $now,
             'last_active' => $now,
             'ua_hash' => self::userAgentHash(),
+            'pw_sig' => $pwSig,
         ];
     }
 
@@ -204,13 +303,26 @@ class Security
             return null;
         }
 
+        if (self::$sessionValidator !== null) {
+            $stillValid = (bool) (self::$sessionValidator)($_SESSION['auth'], $meta);
+            if (!$stillValid) {
+                self::auditLog('session_invalidated', [
+                    'reason' => 'account_revoked',
+                    'role' => $_SESSION['auth']['role'] ?? 'unknown',
+                    'username' => $_SESSION['auth']['username'] ?? 'unknown',
+                ]);
+                self::destroyAuthSession();
+                return null;
+            }
+        }
+
         $_SESSION['auth_meta']['last_active'] = $now;
         return $_SESSION['auth'];
     }
 
     public static function destroyAuthSession(): void
     {
-        unset($_SESSION['auth'], $_SESSION['auth_meta']);
+        unset($_SESSION['auth'], $_SESSION['auth_meta'], $_SESSION['_csrf_token']);
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
         }
@@ -256,6 +368,17 @@ class Security
         if (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
             return true;
         }
-        return strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+        if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443) {
+            return true;
+        }
+
+        // Only trust X-Forwarded-Proto when the immediate peer is an explicitly trusted proxy
+        $remoteAddr = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        if ($remoteAddr !== '' && in_array($remoteAddr, self::$trustedProxies, true)) {
+            $proto = strtolower(trim(explode(',', (string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''))[0]));
+            return $proto === 'https';
+        }
+
+        return false;
     }
 }

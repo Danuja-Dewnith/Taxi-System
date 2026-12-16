@@ -19,6 +19,8 @@ class BookingController extends Controller
 
     public function index(): void
     {
+        $this->requireAnyRole(['operator', 'admin']);
+
         $statusFilter = isset($_GET['status']) && is_string($_GET['status']) ? trim($_GET['status']) : '';
         if ($statusFilter !== '' && !in_array($statusFilter, Booking::STATUSES, true)) {
             $statusFilter = '';
@@ -40,6 +42,8 @@ class BookingController extends Controller
 
     public function create(): void
     {
+        $this->requireAnyRole(['operator', 'admin']);
+
         $this->render('bookings/create', [
             'pageTitle' => 'New Taxi Booking',
             'vehicleTypes' => Booking::VEHICLE_TYPES,
@@ -59,6 +63,8 @@ class BookingController extends Controller
 
     public function store(): void
     {
+        $this->requireAnyRole(['operator', 'admin']);
+
         $token = isset($_POST['_token']) && is_string($_POST['_token']) ? $_POST['_token'] : null;
         if (!$this->verifyCsrf($token)) {
             $this->redirect('/bookings/create', 'error', 'Invalid form token. Please try again.');
@@ -114,7 +120,7 @@ class BookingController extends Controller
 
         $input['pickup_time'] = date('Y-m-d H:i:s', strtotime($formattedTime));
 
-        $bookingId = $this->bookingModel->create($input);
+        $bookingId = $this->bookingModel->createBooking($input);
 
         $this->redirect(
             '/bookings/' . $bookingId,
@@ -125,11 +131,13 @@ class BookingController extends Controller
 
     public function show(string $id): void
     {
+        $this->requireAnyRole(['operator', 'admin']);
+
         if (!ctype_digit($id)) {
             $this->redirect('/bookings', 'error', 'Booking not found.');
         }
 
-        $booking = $this->bookingModel->find((int) $id);
+        $booking = $this->bookingModel->findBooking((int) $id);
         if ($booking === null) {
             $this->redirect('/bookings', 'error', 'Booking #' . $id . ' was not found.');
         }

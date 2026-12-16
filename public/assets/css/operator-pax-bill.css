@@ -1,0 +1,354 @@
+/* Issue Bill to PAX: pop-up form, passenger rows, success panel and printable bill */
+
+/* ---- Passenger rows ---------------------------------------------------- */
+.pb-pax-head,
+.pb-pax-row {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1.6fr) minmax(0, 1fr) 36px;
+    gap: 10px;
+    align-items: center;
+}
+
+.pb-pax-head {
+    margin: 4px 0 6px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pb-pax-row {
+    margin-bottom: 8px;
+}
+
+.pb-pax-row .pb-no {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--blue-soft);
+    color: var(--blue);
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.pb-pax-row input {
+    width: 100%;
+    height: 38px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    font-size: 13px;
+}
+
+.pb-pax-row input:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(11, 120, 193, 0.15);
+}
+
+.pb-pax-row.invalid input.bad {
+    border-color: #e0584a;
+    background: #fff7f6;
+}
+
+.pb-remove {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: #b64034;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+}
+
+.pb-remove:hover:not(:disabled) {
+    background: #fdecea;
+    border-color: #f4c2bd;
+}
+
+.pb-remove:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+#btnAddPax {
+    margin-top: 4px;
+}
+
+/* ---- Fare summary in the pop-up footer -------------------------------- */
+.pb-total {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1 1 220px;
+}
+
+.pb-total small {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pb-total strong {
+    font-size: 20px;
+    line-height: 1.15;
+    color: var(--navy);
+}
+
+.pb-total span {
+    font-size: 11px;
+    color: var(--muted);
+}
+
+.modal-foot .pb-total + .btn-line {
+    margin-left: 0;
+}
+
+.modal-foot .pb-total ~ .push {
+    margin-left: 0;
+}
+
+/* ---- Table helpers ----------------------------------------------------- */
+.pb-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 6px;
+    margin-right: 6px;
+    border-radius: 11px;
+    background: var(--yellow-soft);
+    color: #7a5b00;
+    font-size: 11px;
+    font-weight: 800;
+}
+
+.pb-names {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+/* ---- Success panel ------------------------------------------------------ */
+.pb-success {
+    text-align: center;
+    padding: 26px 10px 18px;
+}
+
+.pb-success-ic {
+    width: 56px;
+    height: 56px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--green-soft);
+    color: #0d7a50;
+}
+
+.pb-success-ic .ic {
+    width: 30px;
+    height: 30px;
+}
+
+.pb-success h3 {
+    font-size: 18px;
+    margin-bottom: 4px;
+}
+
+.pb-success p {
+    color: var(--muted);
+    margin-bottom: 16px;
+}
+
+.pb-success-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
+/* ---- Printable bill (/operator/bills/{id}) ----------------------------- */
+.pb-sheet-wrap {
+    min-height: 100vh;
+    background: var(--bg);
+    padding: 28px 14px;
+}
+
+.pb-toolbar {
+    max-width: 760px;
+    margin: 0 auto 14px;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.pb-sheet {
+    max-width: 760px;
+    margin: 0 auto;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 28px 30px;
+}
+
+.pb-sheet-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    border-bottom: 2px solid var(--yellow);
+}
+
+.pb-sheet-head h1 {
+    font-size: 20px;
+    color: var(--navy);
+}
+
+.pb-sheet-head small {
+    color: var(--muted);
+}
+
+.pb-ref {
+    text-align: right;
+}
+
+.pb-ref strong {
+    display: block;
+    font-size: 22px;
+    color: var(--navy);
+}
+
+.pb-cancelled {
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #fdecea;
+    border: 1px solid #f4c2bd;
+    color: #8f2b21;
+    font-weight: 700;
+}
+
+.pb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+    margin-bottom: 18px;
+}
+
+.pb-grid small {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pb-grid strong {
+    font-size: 14px;
+}
+
+.pb-sheet table {
+    width: 100%;
+    min-width: 0;
+    border-collapse: collapse;
+    margin-bottom: 16px;
+}
+
+.pb-sheet th,
+.pb-sheet td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    font-size: 13px;
+}
+
+.pb-sheet th {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pb-sheet-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: var(--yellow-soft);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.pb-sheet-total strong {
+    font-size: 22px;
+    color: var(--navy);
+}
+
+.pb-sheet-foot {
+    margin-top: 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 11.5px;
+}
+
+/* ---- Small screens ------------------------------------------------------ */
+@media (max-width: 720px) {
+    .pb-pax-head {
+        display: none;
+    }
+
+    .pb-pax-row {
+        grid-template-columns: 28px minmax(0, 1fr) 36px;
+    }
+
+    .pb-pax-row input[name="nic"] {
+        grid-column: 2 / 3;
+    }
+
+    .pb-pax-row .pb-remove {
+        grid-row: 1;
+        grid-column: 3;
+    }
+
+    .pb-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .pb-sheet {
+        padding: 20px 16px;
+    }
+}
+
+@media print {
+    body {
+        background: #fff;
+    }
+
+    .pb-toolbar {
+        display: none !important;
+    }
+
+    .pb-sheet-wrap {
+        padding: 0;
+        background: #fff;
+    }
+
+    .pb-sheet {
+        border: 0;
+        max-width: none;
+        padding: 0;
+    }
+}

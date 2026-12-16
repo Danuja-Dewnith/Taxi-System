@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Models\ActivationLog;
 use App\Models\BillDetail;
+use App\Models\Destination;
 use App\Models\Driver;
 use App\Models\DriverPayment;
 use App\Models\Owner;
@@ -16,6 +17,7 @@ use App\Models\UserActivityLog;
 use App\Models\Vehicle;
 use App\Models\VehiclePayments;
 use App\Models\VehicleType;
+use App\Services\BillPricing;
 use Core\Controller;
 use Core\Database;
 use Core\Security;
@@ -246,9 +248,245 @@ class OperatorController extends Controller
         ], null);
     }
 
+    /**
+     * Issue Bill to PAX: recent bills list + "Create PAX Bill" pop-up.
+     */
     public function paxBill(): void
     {
-        $this->comingSoon('Issue Bill to PAX');
+        $operator = $this->requireRole('operator');
+
+        $bills = [];
+        $passengersByRef = [];
+        $destinations = [];
+        $turns = [];
+        $dbError = null;
+
+        try {
+            $destinations = Destination::allDestinations();
+            $turns = Turn::activeTurns();
+            $bills = BillDetail::recent(100);
+            $passengersByRef = Pasenger::groupByRefNos(array_map(
+                static fn(array $b): int => (int) ($b['refNo'] ?? 0),
+                $bills
+            ));
+        } catch (PDOException|RuntimeException $exception) {
+            $dbError = 'Bills could not be loaded: ' . $exception->getMessage();
+        }
+
+        $destNames = [];
+        foreach ($destinations as $d) {
+            $code = trim((string) ($d['desNO'] ?? ''));
+            if ($code !== '') {
+                $destNames[$code] = (string) ($d['name'] ?? $code);
+            }
+        }
+
+        $turnLabels = [];
+        foreach ($turns as $t) {
+            $turnLabels[(int) ($t['turn_id'] ?? 0)] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? ''));
+        }
+
+        $today = date('Y-m-d');
+        $stats = ['bills' => 0, 'revenue' => 0.0, 'passengers' => 0, 'cancelled' => 0];
+        foreach ($bills as $b) {
+            if ((string) ($b['bdate'] ?? '') !== $today) {
+                continue;
+            }
+            if (strtoupper((string) ($b['CancelState'] ?? 'N')) === 'Y') {
+                $stats['cancelled']++;
+                continue;
+            }
+            $stats['bills']++;
+            $stats['revenue'] += (float) ($b['price'] ?? 0);
+            $stats['passengers'] += (int) ($b['NoOfPassenger'] ?? 0);
+        }
+
+        $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
+        $openCreate = strpos($requestUri, '/pax-bill/create') !== false
+            || (isset($_GET['modal']) && $_GET['modal'] === 'create');
+
+        $this->render('operator/pax_bill', $this->operatorHeaderMeta($operator) + [
+            'title' => 'Issue Bill to PAX',
+            'activeNav' => 'pax',
+            'bills' => $bills,
+            'passengersByRef' => $passengersByRef,
+            'destinations' => $destinations,
+            'destNames' => $destNames,
+            'turns' => $turns,
+            'turnLabels' => $turnLabels,
+            'stats' => $stats,
+            'dbError' => $dbError,
+            'openCreate' => $openCreate,
+            'pricing' => [
+                'f3' => BillPricing::F3_SURCHARGE,
+                'drop' => BillPricing::EXTRA_DROP_RATE,
+                'mile' => BillPricing::EXTRA_MILE_RATE,
+                'maxPassengers' => BillPricing::MAX_PASSENGERS,
+            ],
+        ], null);
+    }
+
+    /**
+     * JSON: validate and save a passenger bill with one or more passengers.
+     */
+    public function storePaxBill(): void
+    {
+        $operator = $this->requireOperatorJsonAuth();
+        if ($operator === null) {
+            return;
+        }
+
+        $body = $this->readJsonBody();
+        if (!$this->verifyJsonCsrf($body)) {
+            $this->json(['error' => 'Session expired. Please refresh the page and try again.'], 419);
+            return;
+        }
+
+        $desNo = trim((string) ($body['destination'] ?? ''));
+        $actype = strtoupper(trim((string) ($body['actype'] ?? '')));
+        $capacity = strtoupper(trim((string) ($body['capacity'] ?? '')));
+        $billType = strtoupper(trim((string) ($body['bill_type'] ?? 'CASH')));
+        $turnId = isset($body['turn_id']) && is_numeric($body['turn_id']) ? (int) $body['turn_id'] : 0;
+        $extDropsRaw = $body['ext_drops'] ?? 0;
+        $extMilesRaw = $body['ext_miles'] ?? 0;
+        $bagsRaw = $body['bags'] ?? 0;
+        $remarks = trim((string) ($body['remarks'] ?? ''));
+        $rawPassengers = is_array($body['passengers'] ?? null) ? $body['passengers'] : [];
+
+        if ($desNo === '') {
+            $this->json(['error' => 'Please select a destination.'], 422);
+            return;
+        }
+        if (!in_array($actype, BillPricing::AC_TYPES, true)) {
+            $this->json(['error' => 'Please choose AC or Non-AC.'], 422);
+            return;
+        }
+        if (!in_array($capacity, BillPricing::CAPACITIES, true)) {
+            $this->json(['error' => 'Please select a capacity (F0 - F3).'], 422);
+            return;
+        }
+        if (!in_array($billType, BillPricing::BILL_TYPES, true)) {
+            $this->json(['error' => 'Please select a valid payment type.'], 422);
+            return;
+        }
+        if (!is_numeric($extDropsRaw) || (int) $extDropsRaw != $extDropsRaw || (int) $extDropsRaw < 0 || (int) $extDropsRaw > BillPricing::MAX_EXTRA_DROPS) {
+            $this->json(['error' => 'Extra drops must be a whole number from 0 to ' . BillPricing::MAX_EXTRA_DROPS . '.'], 422);
+            return;
+        }
+        if (!is_numeric($extMilesRaw) || (float) $extMilesRaw < 0 || (float) $extMilesRaw > BillPricing::MAX_EXTRA_MILES) {
+            $this->json(['error' => 'Extra miles must be a number from 0 to ' . (int) BillPricing::MAX_EXTRA_MILES . '.'], 422);
+            return;
+        }
+        if (!is_numeric($bagsRaw) || (int) $bagsRaw != $bagsRaw || (int) $bagsRaw < 0 || (int) $bagsRaw > BillPricing::MAX_BAGS) {
+            $this->json(['error' => 'Number of bags must be a whole number from 0 to ' . BillPricing::MAX_BAGS . '.'], 422);
+            return;
+        }
+        if (strlen($remarks) > 500) {
+            $this->json(['error' => 'Remarks must be 500 characters or fewer.'], 422);
+            return;
+        }
+
+        $extDrops = (int) $extDropsRaw;
+        $extMiles = round((float) $extMilesRaw, 2);
+        $bags = (int) $bagsRaw;
+
+        if ($rawPassengers === [] || count($rawPassengers) > BillPricing::MAX_PASSENGERS) {
+            $this->json(['error' => 'Add between 1 and ' . BillPricing::MAX_PASSENGERS . ' passengers.'], 422);
+            return;
+        }
+
+        $passengers = [];
+        $seen = [];
+        foreach (array_values($rawPassengers) as $i => $p) {
+            $row = $i + 1;
+            if (!is_array($p)) {
+                $this->json(['error' => 'Passenger ' . $row . ' is not valid.'], 422);
+                return;
+            }
+            $name = trim((string) preg_replace('/\s+/u', ' ', (string) ($p['name'] ?? '')));
+            $nic = strtoupper(trim((string) ($p['nic'] ?? '')));
+
+            if ($name === '' || mb_strlen($name) < 2 || mb_strlen($name) > 100 || preg_match("/^[\\p{L}][\\p{L} .'\\-]*$/u", $name) !== 1) {
+                $this->json(['error' => 'Passenger ' . $row . ': enter a valid name (2-100 letters).'], 422);
+                return;
+            }
+            if ($nic !== '' && preg_match('/^[A-Z0-9\-]{4,20}$/', $nic) !== 1) {
+                $this->json(['error' => 'Passenger ' . $row . ': NIC / passport must be 4-20 letters or digits.'], 422);
+                return;
+            }
+            $key = mb_strtolower($name) . '|' . $nic;
+            if (isset($seen[$key])) {
+                $this->json(['error' => 'Passenger ' . $row . ' is entered twice.'], 422);
+                return;
+            }
+            $seen[$key] = true;
+            $passengers[] = ['passenger_name' => $name, 'nic_number' => $nic !== '' ? $nic : null];
+        }
+
+        try {
+            $destination = Destination::findByDesNo($desNo);
+            if ($destination === null) {
+                $this->json(['error' => 'The selected destination no longer exists. Please refresh the page.'], 422);
+                return;
+            }
+
+            $turnValue = null;
+            if ($turnId > 0) {
+                $turn = Turn::findById($turnId);
+                if ($turn === null || (int) ($turn['is_active'] ?? 0) !== 1) {
+                    $this->json(['error' => 'The selected turn is not active.'], 422);
+                    return;
+                }
+                $turnValue = $turnId;
+            }
+
+            $pricing = BillPricing::calculate($destination, $actype, $capacity, $extDrops, $extMiles);
+            if ($pricing['total'] <= 0) {
+                $this->json(['error' => 'This destination has no price set. Please contact the supervisor.'], 422);
+                return;
+            }
+
+            $refNo = BillDetail::issue([
+                'price' => $pricing['total'],
+                'operator' => mb_substr((string) ($operator['username'] ?? 'operator'), 0, 50),
+                'extMiles' => $extMiles,
+                'extDrops' => $extDrops,
+                'actype' => $actype,
+                'DesNO' => (string) $destination['desNO'],
+                'btime' => date('H:i:s') . '.000000',
+                'bdate' => date('Y-m-d'),
+                'BillType' => $billType,
+                'turn_id' => $turnValue,
+                'CancelState' => 'N',
+                'NoOfPassenger' => count($passengers),
+                'NoOfBages' => $bags,
+                'Remarks' => $remarks !== '' ? $remarks : null,
+                'capacity' => $capacity,
+            ], $passengers);
+
+            $this->logActivity(
+                $operator,
+                'CREATE',
+                'Bills',
+                'billdetail',
+                $refNo,
+                sprintf('Issued PAX bill #%d to %s (%d passenger%s, LKR %s)', $refNo, (string) ($destination['name'] ?? $desNo), count($passengers), count($passengers) === 1 ? '' : 's', number_format($pricing['total'], 2)),
+                null,
+                ['destination' => $desNo, 'actype' => $actype, 'capacity' => $capacity, 'passengers' => count($passengers), 'price' => $pricing['total']]
+            );
+
+            $this->json([
+                'ok' => true,
+                'refNo' => $refNo,
+                'total' => $pricing['total'],
+                'passengers' => count($passengers),
+                'destination' => (string) ($destination['name'] ?? $desNo),
+                'billUrl' => $this->url('/operator/bills/' . $refNo),
+                'message' => 'Bill #' . $refNo . ' issued successfully.',
+            ], 201);
+        } catch (PDOException|RuntimeException $exception) {
+            $this->json(['error' => 'The bill could not be saved, so nothing was recorded. Please try again.'], 500);
+        }
     }
 
     public function registration(): void
@@ -2640,9 +2878,47 @@ class OperatorController extends Controller
         $this->comingSoon('Bill History');
     }
 
+    /**
+     * Printable bill with its passengers.
+     */
     public function billDetail(string $id): void
     {
-        $this->comingSoon('Bill Details (' . $id . ')');
+        $operator = $this->requireRole('operator');
+
+        $refNo = ctype_digit($id) ? (int) $id : 0;
+        $bill = null;
+        $passengers = [];
+        $destination = null;
+        $turnLabel = '';
+
+        try {
+            $bill = BillDetail::findByRefNo($refNo);
+            if ($bill !== null) {
+                $passengers = Pasenger::forBill($refNo);
+                $destination = Destination::findByDesNo((string) ($bill['DesNO'] ?? ''));
+                $turnId = (int) ($bill['turn_id'] ?? 0);
+                if ($turnId > 0) {
+                    $turn = Turn::findById($turnId);
+                    $turnLabel = $turn !== null ? (string) ($turn['turn_name'] ?? Turn::formatTurnNo($turn['turn_no'] ?? '')) : '';
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            $bill = null;
+        }
+
+        if ($bill === null) {
+            $this->redirect('/operator/pax-bill', 'error', 'Bill #' . ($refNo > 0 ? $refNo : $id) . ' was not found.');
+            return;
+        }
+
+        $this->render('operator/bill_detail', $this->operatorHeaderMeta($operator) + [
+            'title' => 'Bill #' . $refNo,
+            'bill' => $bill,
+            'passengers' => $passengers,
+            'destination' => $destination,
+            'turnLabel' => $turnLabel,
+            'autoPrint' => isset($_GET['print']),
+        ], null);
     }
 
     public function reports(): void

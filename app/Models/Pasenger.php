@@ -51,4 +51,48 @@ class Pasenger extends Model
         }
         return $map;
     }
+
+    /**
+     * All passengers of a single bill, in the order they were entered.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function forBill(int $refNo): array
+    {
+        if ($refNo <= 0) {
+            return [];
+        }
+
+        return self::query()
+            ->select(['passenger_id', 'passenger_name', 'nic_number', 'refNo'])
+            ->where('refNo', $refNo)
+            ->orderBy('passenger_id', 'ASC')
+            ->get();
+    }
+
+    /**
+     * All passengers for several bills, grouped by `refNo`.
+     *
+     * @param array<int, int> $refNos
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    public static function groupByRefNos(array $refNos): array
+    {
+        $refNos = array_values(array_unique(array_filter(array_map('intval', $refNos), static fn(int $r): bool => $r > 0)));
+        if ($refNos === []) {
+            return [];
+        }
+
+        $rows = self::query()
+            ->select(['passenger_id', 'passenger_name', 'nic_number', 'refNo'])
+            ->whereIn('refNo', $refNos)
+            ->orderBy('passenger_id', 'ASC')
+            ->get();
+
+        $grouped = [];
+        foreach ($rows as $row) {
+            $grouped[(int) ($row['refNo'] ?? 0)][] = $row;
+        }
+        return $grouped;
+    }
 }

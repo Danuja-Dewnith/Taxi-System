@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Core\Database;
 use Core\Model;
+use PDOException;
+use RuntimeException;
+use Throwable;
 
 /**
  * Maps to the `billdetail` table in the `taxi_f` database (zero raw SQL).
@@ -13,6 +17,26 @@ class BillDetail extends Model
 {
     protected static string $table = 'billdetail';
     protected static string $primaryKey = 'refNo';
+
+    /** @var array<int, string> */
+    protected static array $fillable = [
+        'refNo',
+        'price',
+        'operator',
+        'extMiles',
+        'extDrops',
+        'actype',
+        'DesNO',
+        'btime',
+        'bdate',
+        'BillType',
+        'turn_id',
+        'CancelState',
+        'NoOfPassenger',
+        'NoOfBages',
+        'Remarks',
+        'capacity',
+    ];
 
     public static function countAll(): int
     {
@@ -86,5 +110,82 @@ class BillDetail extends Model
             ->orderBy('refNo', 'DESC')
             ->limit($limit)
             ->get();
+    }
+
+    /**
+     * Next free bill reference number (refNo is not auto-increment in the schema).
+     */
+    public static function nextRefNo(): int
+    {
+        $row = self::query()
+            ->select(['refNo'])
+            ->orderBy('refNo', 'DESC')
+            ->first();
+
+        return max(10001, (int) ($row['refNo'] ?? 10000) + 1);
+    }
+
+    /**
+     * Save one bill and all of its passengers in a single transaction.
+     * Either everything is stored, or nothing is. Retries if two operators
+     * happen to get the same reference number at the same moment.
+     *
+     * @param array<string, mixed> $bill  Columns of `billdetail` (refNo is assigned here)
+     * @param array<int, array<string, mixed>> $passengers Each: passenger_name, nic_number
+     * @return int The new bill reference number
+     */
+    public static function issue(array $bill, array $passengers): int
+    {
+        $pdo = Database::connection();
+        if ($pdo === null) {
+            throw new RuntimeException('Database connection is unavailable.');
+        }
+
+        $attempt = 0;
+        while (true) {
+            $attempt++;
+            try {
+                $pdo->beginTransaction();
+
+                $refNo = self::nextRefNo();
+                self::create(['refNo' => $refNo] + $bill);
+
+                foreach ($passengers as $passenger) {
+                    Pasenger::create([
+                        'passenger_name' => $passenger['passenger_name'],
+                        'nic_number' => $passenger['nic_number'] ?? null,
+                        'refNo' => $refNo,
+                    ]);
+                }
+
+                $pdo->commit();
+                return $refNo;
+            } catch (Throwable $error) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+
+                // Two counters grabbing the same number (duplicate key) or MySQL asking us to
+                // retry after a lock clash (deadlock / lock wait): wait a moment and try again.
+                $driverCode = $error instanceof PDOException ? (int) ($error->errorInfo[1] ?? 0) : 0;
+                $retryable = $driverCode === 1062 || $driverCode === 1213 || $driverCode === 1205;
+                if ($retryable && $attempt < 12) {
+                    usleep(random_int(5000, 60000));
+                    continue;
+                }
+                throw $error;
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public static function findByRefNo(int $refNo): ?array
+    {
+        if ($refNo <= 0) {
+            return null;
+        }
+        return self::query()->where('refNo', $refNo)->first();
     }
 }

@@ -1,0 +1,327 @@
+(function () {
+  'use strict';
+
+  // =========================================================================
+  // 0. Printable bill page (/operator/bills/{id})
+  // =========================================================================
+  var printBtn = document.getElementById('btnPrintBill');
+  if (printBtn) {
+    printBtn.addEventListener('click', function () { window.print(); });
+    if (printBtn.dataset.autoprint === '1') {
+      window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 250); });
+    }
+  }
+
+  // =========================================================================
+  // 1. Bills table: live search
+  // =========================================================================
+  var table = document.getElementById('pbTable');
+  var filter = document.getElementById('pbFilter');
+  var emptyMsg = document.getElementById('pbEmpty');
+  if (table && filter) {
+    var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr'));
+    filter.addEventListener('input', function () {
+      var q = (filter.value || '').trim().toLowerCase();
+      var shown = 0;
+      rows.forEach(function (row) {
+        var hit = q === '' || (row.dataset.search || '').indexOf(q) !== -1;
+        row.hidden = !hit;
+        if (hit) shown++;
+      });
+      if (emptyMsg) emptyMsg.hidden = shown > 0;
+    });
+  }
+
+  // =========================================================================
+  // 2. Create PAX Bill pop-up
+  // =========================================================================
+  var modal = document.getElementById('paxModal');
+  var app = document.getElementById('paxBillApp');
+  if (!modal || !app) return;
+
+  var csrf = app.dataset.csrf || '';
+  var storeUrl = app.dataset.storeUrl || '';
+  var F3 = parseFloat(app.dataset.f3) || 0;
+  var DROP = parseFloat(app.dataset.drop) || 0;
+  var MILE = parseFloat(app.dataset.mile) || 0;
+  var MAX_PAX = parseInt(app.dataset.maxPassengers, 10) || 8;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var destination = $('pbDestination');
+  var acType = $('pbAc');
+  var capacity = $('pbCapacity');
+  var billType = $('pbBillType');
+  var turn = $('pbTurn');
+  var drops = $('pbDrops');
+  var miles = $('pbMiles');
+  var bags = $('pbBags');
+  var remarks = $('pbRemarks');
+  var paxList = $('pbPaxList');
+  var paxCount = $('pbPaxCount');
+  var btnAddPax = $('btnAddPax');
+  var errorBox = $('pbError');
+  var totalEl = $('pbTotal');
+  var breakdownEl = $('pbBreakdown');
+  var formBody = $('paxFormBody');
+  var successBody = $('paxSuccess');
+  var foot = $('paxFoot');
+  var btnIssue = $('btnIssueBill');
+
+  function money(n) {
+    return 'LKR ' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  // ---- open / close -------------------------------------------------------
+  function openModal() {
+    showForm();
+    modal.hidden = false;
+    modal.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    setTimeout(function () { destination.focus(); }, 30);
+  }
+
+  function closeModal() {
+    modal.hidden = true;
+    modal.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  function showForm() {
+    formBody.hidden = false;
+    foot.hidden = false;
+    successBody.hidden = true;
+  }
+
+  var btnOpen = $('btnOpenPaxModal');
+  if (btnOpen) btnOpen.addEventListener('click', function () { resetForm(); openModal(); });
+  $('btnClosePaxModal').addEventListener('click', closeModal);
+  $('btnCancelPax').addEventListener('click', closeModal);
+  $('btnIssueAnother').addEventListener('click', function () { resetForm(); showForm(); destination.focus(); });
+  modal.addEventListener('mousedown', function (ev) {
+    if (ev.target === modal && successBody.hidden) closeModal();
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && !modal.hidden) closeModal();
+  });
+
+  // ---- passenger rows -----------------------------------------------------
+  function makeInput(name, placeholder, label, maxlength) {
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.name = name;
+    input.placeholder = placeholder;
+    input.maxLength = maxlength;
+    input.autocomplete = 'off';
+    input.setAttribute('aria-label', label);
+    return input;
+  }
+
+  function addPassenger(focus) {
+    var rowsNow = paxList.children.length;
+    if (rowsNow >= MAX_PAX) return;
+
+    var row = document.createElement('div');
+    row.className = 'pb-pax-row';
+
+    var no = document.createElement('span');
+    no.className = 'pb-no';
+
+    var nameInput = makeInput('name', 'e.g. John Smith', 'Passenger full name', 100);
+    var nicInput = makeInput('nic', 'e.g. 956123456V or P8812341', 'NIC or passport number', 20);
+    nicInput.addEventListener('input', function () { nicInput.value = nicInput.value.toUpperCase(); });
+
+    [nameInput, nicInput].forEach(function (input) {
+      input.addEventListener('input', function () { input.classList.remove('bad'); });
+    });
+
+    var remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'pb-remove';
+    remove.setAttribute('aria-label', 'Remove passenger');
+    remove.innerHTML = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    remove.addEventListener('click', function () {
+      if (paxList.children.length <= 1) return;
+      paxList.removeChild(row);
+      renumber();
+    });
+
+    row.appendChild(no);
+    row.appendChild(nameInput);
+    row.appendChild(nicInput);
+    row.appendChild(remove);
+    paxList.appendChild(row);
+    renumber();
+    if (focus) nameInput.focus();
+  }
+
+  function renumber() {
+    var list = paxList.children;
+    for (var i = 0; i < list.length; i++) {
+      list[i].querySelector('.pb-no').textContent = String(i + 1);
+      list[i].querySelector('.pb-remove').disabled = list.length <= 1;
+    }
+    paxCount.textContent = list.length + (list.length === 1 ? ' Passenger' : ' Passengers');
+    btnAddPax.disabled = list.length >= MAX_PAX;
+  }
+
+  btnAddPax.addEventListener('click', function () { addPassenger(true); });
+
+  // Enter in a passenger name moves to NIC, Enter in NIC adds the next passenger
+  paxList.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter' || ev.target.tagName !== 'INPUT') return;
+    ev.preventDefault();
+    var row = ev.target.closest('.pb-pax-row');
+    if (ev.target.name === 'name') {
+      row.querySelector('input[name="nic"]').focus();
+    } else if (row === paxList.lastElementChild) {
+      addPassenger(true);
+    } else {
+      row.nextElementSibling.querySelector('input[name="name"]').focus();
+    }
+  });
+
+  // ---- fare preview (the server recalculates the real price) ---------------
+  function recalc() {
+    var opt = destination.options[destination.selectedIndex];
+    if (!opt || !opt.value) {
+      totalEl.textContent = 'LKR 0.00';
+      breakdownEl.textContent = 'Select a destination to see the fare.';
+      return 0;
+    }
+    var price = parseFloat(opt.dataset.price) || 0;
+    var acPrice = parseFloat(opt.dataset.acprice) || 0;
+    var base = acType.value === 'AC' ? (acPrice > 0 ? acPrice : price) : price;
+    var f3 = capacity.value === 'F3' ? F3 : 0;
+    var d = Math.max(0, parseInt(drops.value, 10) || 0) * DROP;
+    var m = Math.max(0, parseFloat(miles.value) || 0) * MILE;
+    var total = base + f3 + d + m;
+
+    var parts = ['Fare ' + base.toLocaleString('en-US')];
+    if (f3) parts.push('F3 +' + f3.toLocaleString('en-US'));
+    if (d) parts.push('drops +' + d.toLocaleString('en-US'));
+    if (m) parts.push('miles +' + m.toLocaleString('en-US'));
+    totalEl.textContent = money(total);
+    breakdownEl.textContent = parts.join('  ·  ');
+    return total;
+  }
+
+  [destination, acType, capacity, drops, miles].forEach(function (el) {
+    el.addEventListener('input', recalc);
+    el.addEventListener('change', recalc);
+  });
+
+  // ---- reset / validation ---------------------------------------------------
+  function hideError() {
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+  }
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.hidden = false;
+    errorBox.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+
+  function resetForm() {
+    destination.value = '';
+    acType.value = 'AC';
+    capacity.value = 'F0';
+    billType.value = 'CASH';
+    turn.value = '';
+    drops.value = '0';
+    miles.value = '0';
+    bags.value = '0';
+    remarks.value = '';
+    paxList.innerHTML = '';
+    addPassenger(false);
+    hideError();
+    recalc();
+    btnIssue.disabled = false;
+    btnIssue.querySelector('span').textContent = 'Issue Bill';
+  }
+
+  function collect() {
+    var passengers = [];
+    var firstBad = null;
+    Array.prototype.forEach.call(paxList.children, function (row) {
+      var nameInput = row.querySelector('input[name="name"]');
+      var nicInput = row.querySelector('input[name="nic"]');
+      var name = nameInput.value.replace(/\s+/g, ' ').trim();
+      var nic = nicInput.value.trim().toUpperCase();
+      if (name.length < 2 && !firstBad) { firstBad = nameInput; }
+      if (nic && !/^[A-Z0-9-]{4,20}$/.test(nic) && !firstBad) { firstBad = nicInput; }
+      passengers.push({ name: name, nic: nic });
+    });
+    return { passengers: passengers, firstBad: firstBad };
+  }
+
+  // ---- submit ---------------------------------------------------------------
+  btnIssue.addEventListener('click', function () {
+    hideError();
+
+    if (!destination.value) { showError('Please select a destination.'); destination.focus(); return; }
+    var data = collect();
+    if (data.firstBad) {
+      data.firstBad.classList.add('bad');
+      data.firstBad.focus();
+      showError('Check the highlighted passenger: a name (2+ letters) is required, and NIC / passport must be 4-20 letters or digits.');
+      return;
+    }
+
+    var payload = {
+      destination: destination.value,
+      actype: acType.value,
+      capacity: capacity.value,
+      bill_type: billType.value,
+      turn_id: turn.value ? parseInt(turn.value, 10) : null,
+      ext_drops: parseInt(drops.value, 10) || 0,
+      ext_miles: parseFloat(miles.value) || 0,
+      bags: parseInt(bags.value, 10) || 0,
+      remarks: remarks.value.trim(),
+      passengers: data.passengers,
+      _token: csrf
+    };
+
+    btnIssue.disabled = true;
+    btnIssue.querySelector('span').textContent = 'Issuing…';
+
+    fetch(storeUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-CSRF-Token': csrf
+      },
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+      })
+      .then(function (result) {
+        if (!result.ok || !result.body || !result.body.ok) {
+          showError((result.body && result.body.error) || 'The bill could not be saved. Please try again.');
+          btnIssue.disabled = false;
+          btnIssue.querySelector('span').textContent = 'Issue Bill';
+          return;
+        }
+        var b = result.body;
+        $('pbOkTitle').textContent = 'Bill #' + b.refNo + ' issued';
+        $('pbOkText').textContent = b.destination + ' · ' + b.passengers + (b.passengers === 1 ? ' passenger' : ' passengers') + ' · ' + money(b.total);
+        $('pbOkView').href = b.billUrl + '?print=1';
+        formBody.hidden = true;
+        foot.hidden = true;
+        successBody.hidden = false;
+      })
+      .catch(function () {
+        showError('Network error. The bill was not confirmed, so please check the bills list before trying again.');
+        btnIssue.disabled = false;
+        btnIssue.querySelector('span').textContent = 'Issue Bill';
+      });
+  });
+
+  // ---- start ------------------------------------------------------------------
+  resetForm();
+  if (!modal.hidden) {
+    document.body.style.overflow = 'hidden';
+  }
+})();

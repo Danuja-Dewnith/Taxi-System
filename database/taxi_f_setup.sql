@@ -517,6 +517,14 @@ INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES
     (3, 15, 6, 12),
     (4,  6, 2,  5);
 
+-- 19.6B Destinations (base fares used by PAX bills; AC trips use `acprice`)
+INSERT INTO `Destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`) VALUES
+    ('DES01', 'Colombo Fort',       4200.0000,  4800.0000, 'CITY', 'Colombo Fort (SI)',   'Colombo Fort (TA)'),
+    ('DES02', 'Negombo Beach',      2500.0000,  3200.0000, 'TOWN', 'Negombo (SI)',        'Negombo (TA)'),
+    ('DES03', 'Kalutara South',     7800.0000,  8900.0000, 'LONG', 'Kalutara (SI)',       'Kalutara (TA)'),
+    ('DES04', 'Kandy City Center', 13500.0000, 15500.0000, 'LONG', 'Kandy (SI)',          'Kandy (TA)'),
+    ('DES05', 'Galle Fort',        16800.0000, 19200.0000, 'LONG', 'Galle (SI)',          'Galle (TA)');
+
 -- 19.7 Admin & Operator Staff Accounts (`admin_user_account`)
 INSERT INTO `admin_user_account` (
     `user_id`, `name`, `username`, `password`, `access_level`, `is_active`, `must_change_credentials`, `last_login`

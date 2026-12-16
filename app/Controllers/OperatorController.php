@@ -18,12 +18,14 @@ use App\Models\Vehicle;
 use App\Models\VehiclePayments;
 use App\Models\VehicleType;
 use App\Services\BillPricing;
+use App\Services\CycleService;
 use Core\Controller;
 use Core\Database;
 use Core\Security;
 use DateTimeImmutable;
 use PDOException;
 use RuntimeException;
+use DomainException;
 
 class OperatorController extends Controller
 {
@@ -259,13 +261,15 @@ class OperatorController extends Controller
         $passengersByRef = [];
         $destinations = [];
         $turns = [];
+        $onTrip = [];
         $dbError = null;
+
 
         try {
             $destinations = Destination::allDestinations();
             $turns = Turn::activeTurns();
-            $bills = BillDetail::recent(100);
-            $passengersByRef = Pasenger::groupByRefNos(array_map(
+            $onTrip = (new CycleService())->onTrip();
+            $bills = BillDetail::recent(100);            $passengersByRef = Pasenger::groupByRefNos(array_map(
                 static fn(array $b): int => (int) ($b['refNo'] ?? 0),
                 $bills
             ));
@@ -314,6 +318,7 @@ class OperatorController extends Controller
             'destNames' => $destNames,
             'turns' => $turns,
             'turnLabels' => $turnLabels,
+            'onTrip' => $onTrip,
             'stats' => $stats,
             'dbError' => $dbError,
             'openCreate' => $openCreate,
@@ -430,23 +435,13 @@ class OperatorController extends Controller
                 return;
             }
 
-            $turnValue = null;
-            if ($turnId > 0) {
-                $turn = Turn::findById($turnId);
-                if ($turn === null || (int) ($turn['is_active'] ?? 0) !== 1) {
-                    $this->json(['error' => 'The selected turn is not active.'], 422);
-                    return;
-                }
-                $turnValue = $turnId;
-            }
-
             $pricing = BillPricing::calculate($destination, $actype, $capacity, $extDrops, $extMiles);
             if ($pricing['total'] <= 0) {
                 $this->json(['error' => 'This destination has no price set. Please contact the supervisor.'], 422);
                 return;
             }
 
-            $refNo = BillDetail::issue([
+            $billData = [
                 'price' => $pricing['total'],
                 'operator' => mb_substr((string) ($operator['username'] ?? 'operator'), 0, 50),
                 'extMiles' => $extMiles,
@@ -456,13 +451,24 @@ class OperatorController extends Controller
                 'btime' => date('H:i:s') . '.000000',
                 'bdate' => date('Y-m-d'),
                 'BillType' => $billType,
-                'turn_id' => $turnValue,
                 'CancelState' => 'N',
                 'NoOfPassenger' => count($passengers),
                 'NoOfBages' => $bags,
                 'Remarks' => $remarks !== '' ? $remarks : null,
                 'capacity' => $capacity,
-            ], $passengers);
+            ];
+
+            $result = (new CycleService())->dispatch(
+                $capacity,
+                $actype,
+                static fn(array $vehicle, callable $advanceCycle): int => BillDetail::issue(
+                    ['turn_id' => (int) $vehicle['turn_id']] + $billData,
+                    $passengers,
+                    $advanceCycle
+                )
+            );
+            $refNo = $result['refNo'];
+            $assigned = $result['vehicle']['turn_no'] . ' · ' . $result['vehicle']['registration_no'];
 
             $this->logActivity(
                 $operator,
@@ -478,15 +484,46 @@ class OperatorController extends Controller
             $this->json([
                 'ok' => true,
                 'refNo' => $refNo,
+                'vehicle' => $assigned,
+                'special' => $result['special'],
                 'total' => $pricing['total'],
                 'passengers' => count($passengers),
                 'destination' => (string) ($destination['name'] ?? $desNo),
                 'billUrl' => $this->url('/operator/bills/' . $refNo),
                 'message' => 'Bill #' . $refNo . ' issued successfully.',
             ], 201);
+        } catch (DomainException $exception) {
+            $this->json(['error' => $exception->getMessage()], 409);
         } catch (PDOException|RuntimeException $exception) {
             $this->json(['error' => 'The bill could not be saved, so nothing was recorded. Please try again.'], 500);
         }
+    }
+
+    /**
+     * A vehicle is back from its trip and can receive bills again.
+     */
+    public function checkInVehicle(): void
+    {
+        $operator = $this->requireRole('operator');
+
+        $token = isset($_POST['_token']) && is_string($_POST['_token']) ? $_POST['_token'] : null;
+        if (!$this->verifyCsrf($token)) {
+            $this->redirect('/operator/pax-bill', 'error', 'Invalid form token. Please try again.');
+        }
+
+        $turnId = (int) ($_POST['turn_id'] ?? 0);
+        try {
+            if (Turn::findById($turnId) === null) {
+                $this->redirect('/operator/pax-bill', 'error', 'Turn not found.');
+            }
+            (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'));
+        } catch (DomainException $exception) {
+            $this->redirect('/operator/pax-bill', 'error', $exception->getMessage());
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect('/operator/pax-bill', 'error', 'Check-in could not be saved.');
+        }
+
+        $this->redirect('/operator/pax-bill', 'success', 'Vehicle checked in.');
     }
 
     public function registration(): void
@@ -2717,7 +2754,7 @@ class OperatorController extends Controller
                         'turn_id' => $turnId,
                         'activation_date' => $validFrom,
                         'activation_time' => date('H:i:s'),
-                        'method' => 'MANUAL',
+                        'method' => 'PAYMENT',
                         'cycle' => 1,
                         'operator' => (string) ($operator['username'] ?? $operator['name'] ?? 'operator'),
                     ]);

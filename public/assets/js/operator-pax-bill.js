@@ -51,7 +51,6 @@
   var acType = $('pbAc');
   var capacity = $('pbCapacity');
   var billType = $('pbBillType');
-  var turn = $('pbTurn');
   var drops = $('pbDrops');
   var miles = $('pbMiles');
   var bags = $('pbBags');
@@ -227,7 +226,6 @@
     acType.value = 'AC';
     capacity.value = 'F0';
     billType.value = 'CASH';
-    turn.value = '';
     drops.value = '0';
     miles.value = '0';
     bags.value = '0';
@@ -273,7 +271,6 @@
       actype: acType.value,
       capacity: capacity.value,
       bill_type: billType.value,
-      turn_id: turn.value ? parseInt(turn.value, 10) : null,
       ext_drops: parseInt(drops.value, 10) || 0,
       ext_miles: parseFloat(miles.value) || 0,
       bags: parseInt(bags.value, 10) || 0,
@@ -306,7 +303,7 @@
         }
         var b = result.body;
         $('pbOkTitle').textContent = 'Bill #' + b.refNo + ' issued';
-        $('pbOkText').textContent = b.destination + ' · ' + b.passengers + (b.passengers === 1 ? ' passenger' : ' passengers') + ' · ' + money(b.total);
+        $('pbOkText').textContent = 'Vehicle ' + b.vehicle + (b.special ? ' (special request)' : '') + ' · ' + b.destination + ' · ' + b.passengers + (b.passengers === 1 ? ' passenger' : ' passengers') + ' · ' + money(b.total);
         $('pbOkView').href = b.billUrl + '?print=1';
         formBody.hidden = true;
         foot.hidden = true;

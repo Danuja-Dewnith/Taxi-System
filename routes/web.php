@@ -67,6 +67,8 @@ $router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
 $router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
 $router->post('/operator/pax-bill', [OperatorController::class, 'storePaxBill']);
+$router->post('/operator/pax-bill/check-in', [OperatorController::class, 'checkInVehicle']);
+$router->post('/operator/check-in', [OperatorController::class, 'checkInVehicle']);
 $router->get('/operator/manual-payment', [OperatorController::class, 'manualPayment']);
 $router->post('/operator/manual-payment/lookup', [OperatorController::class, 'lookupManualPaymentOwner']);
 $router->post('/operator/manual-payment/finalize', [OperatorController::class, 'finalizeManualPayment']);

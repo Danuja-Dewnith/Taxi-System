@@ -151,6 +151,38 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     </div>
                 </div>
 
+                            <?php if (!empty($onTrip)): ?>
+                <section class="card table-card">
+                    <div class="table-head">
+                        <div>
+                            <h3>Vehicles on Trip</h3>
+                            <p>Check a vehicle in when it returns so it can receive bills again.</p>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Turn</th><th>Vehicle</th><th>Left at</th><th class="r">Action</th></tr></thead>
+                            <tbody>
+                                <?php foreach ($onTrip as $v): ?>
+                                    <tr>
+                                        <td class="mono"><?= $e($v['turn_no']) ?></td>
+                                        <td><strong><?= $e($v['registration_no']) ?></strong></td>
+                                        <td class="muted"><?= $e(date('d M, g:i A', strtotime((string) $v['left_at']))) ?></td>
+                                        <td class="r">
+                                            <form method="post" action="<?= $e($url('/operator/check-in')) ?>">
+                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                                <input type="hidden" name="turn_id" value="<?= (int) $v['turn_id'] ?>">
+                                                <button type="submit" class="btn-sm">Check in</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            <?php endif; ?>
+
                 <?php if ($bills === []): ?>
                     <div class="empty-box">
                         <strong>No bills yet</strong>
@@ -287,17 +319,6 @@ $money = static fn($v): string => number_format((float) $v, 2);
                             <option value="CASH">Cash</option>
                             <option value="CARD">Card</option>
                             <option value="VOUCHER">Voucher</option>
-                        </select>
-                    </div>
-
-                    <div class="field">
-                        <label class="lbl" for="pbTurn">Turn <span class="opt">(optional)</span></label>
-                        <select id="pbTurn">
-                            <option value="">Not assigned</option>
-                            <?php foreach ($turns as $t): ?>
-                                <?php $tid = (int) ($t['turn_id'] ?? 0); if ($tid <= 0) { continue; } ?>
-                                <option value="<?= $tid ?>"><?= $e($turnLabels[$tid] ?? ('Turn ' . $tid)) ?></option>
-                            <?php endforeach; ?>
                         </select>
                     </div>
 

@@ -132,9 +132,10 @@ class BillDetail extends Model
      *
      * @param array<string, mixed> $bill  Columns of `billdetail` (refNo is assigned here)
      * @param array<int, array<string, mixed>> $passengers Each: passenger_name, nic_number
+     * @param callable|null $alsoSave Runs inside the bill transaction after passengers are inserted
      * @return int The new bill reference number
      */
-    public static function issue(array $bill, array $passengers): int
+    public static function issue(array $bill, array $passengers, ?callable $alsoSave = null): int
     {
         $pdo = Database::connection();
         if ($pdo === null) {
@@ -156,6 +157,10 @@ class BillDetail extends Model
                         'nic_number' => $passenger['nic_number'] ?? null,
                         'refNo' => $refNo,
                     ]);
+                }
+
+                if ($alsoSave !== null) {
+                    $alsoSave();
                 }
 
                 $pdo->commit();

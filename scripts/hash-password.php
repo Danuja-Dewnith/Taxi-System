@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * Generate a PHP password_hash() value for inserting accounts in MySQL Workbench.
+ * Generate a salted SHA-512 (crypt $6$) password hash for inserting accounts in MySQL Workbench.
  * Usage: php scripts/hash-password.php "YourPasswordHere"
  */
 $password = $argv[1] ?? '';
@@ -12,4 +12,5 @@ if ($password === '') {
     exit(1);
 }
 
-echo password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]) . PHP_EOL;
+require dirname(__DIR__) . '/core/Security.php';
+echo Core\Security::hashPassword($password) . PHP_EOL;

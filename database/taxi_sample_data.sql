@@ -272,7 +272,7 @@ INSERT INTO `Trigger_tb` (`Date`, `Time`, `User`, `SUSR`) VALUES
 
 -- ---------------------------------------------------------------------------
 -- 26. user_account (5 staff + 5 drivers linked by Driver.driverID)
--- Seed passwords are stored as PBKDF2-SHA256 hashes (auto-upgraded to Argon2id/bcrypt on login):
+-- Seed passwords are stored as PBKDF2-SHA256 hashes (auto-upgraded to salted SHA-512 on login):
 --   admin: admin123 | supervisor: super123 | operator1/2: oper123 | auditor: audit123 | DRV001-DRV005: driver123
 -- ---------------------------------------------------------------------------
 INSERT INTO `user_account` (`username`, `password`, `accesslevel`) VALUES

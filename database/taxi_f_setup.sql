@@ -10,7 +10,7 @@
 --   - `admin_user_account` : Admin & Operator staff credentials
 --   - `user_account`       : Driver & Owner portal credentials
 --
--- Seeded Login Accounts (PBKDF2-SHA256 hashes; auto-upgrade to bcrypt $2y$12$ on login):
+-- Seeded Login Accounts (salted SHA-512 `$6$rounds=100000` hashes, a unique random salt per account):
 --   /admin/login  (Operator portal): operator   / oper123   (access_level: OPERATOR)
 --   /admin/login  (Operator portal): asa001     / oper123   (access_level: ASA_USER)
 --   /admin/login  (Admin portal)   : admin      / admin123  (access_level: ADMIN)
@@ -521,24 +521,24 @@ INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES
 INSERT INTO `admin_user_account` (
     `user_id`, `name`, `username`, `password`, `access_level`, `is_active`, `must_change_credentials`, `last_login`
 ) VALUES
-    (1, 'ASA Desk Operator', 'operator',  'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'OPERATOR',     1, 0, NULL),
-    (2, 'ASA Counter Staff', 'asa001',    'pbkdf2_sha256$100000$metergo_opr_salt_01$ea0dacf98afc18faf4a889fe961030b73c6c862e189112440cb92e9828b01c67', 'ASA_USER',     1, 0, NULL),
-    (3, 'ASA Supervisor',    'asa_sup01', 'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ASA_SUP',      1, 0, NULL),
-    (4, 'Duty Manager',      'manager01', 'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'DUTY_MANAGER', 1, 0, NULL),
-    (5, 'System Admin',      'admin',     'pbkdf2_sha256$100000$metergo_adm_salt_01$5e1065121d80ea5ac2f979576ea6c20c421389a1690b971c39ec5e5a8f896111', 'ADMIN',        1, 0, NULL);
+    (1, 'ASA Desk Operator', 'operator',  '$6$rounds=100000$B7QOMArFPza5rVBB$VilsVgsdcpuySzdcgawONH3sFibWZdpNQbqAgxOPnPT51aDS2TiuMYEPcBfU8u9hQbo2kg0JSI8jkRSlff.3e0', 'OPERATOR',     1, 0, NULL),
+    (2, 'ASA Counter Staff', 'asa001',    '$6$rounds=100000$Eqj/t3AEvUOUWoYs$lSuqhATAcMh5nF0h/Diu0o8fu2/nDAqVlGTrUoVb3ytlcxUp/IccDrhczdEuFh/0Nphm2s3CKUwoDVqMpDW.b/', 'ASA_USER',     1, 0, NULL),
+    (3, 'ASA Supervisor',    'asa_sup01', '$6$rounds=100000$yp895kqVkEtRhCAa$sSRY74sthzIEu7nanD8k1Jl66KUD8IGEUGYY0K7ZtCODo3S2Olodm9JPOqdf0DzKlpLy1SQvX1zIJaqXD6E2b/', 'ASA_SUP',      1, 0, NULL),
+    (4, 'Duty Manager',      'manager01', '$6$rounds=100000$4zkPE/HdfBz6/BLG$FjirJsZAGkqyr33qAl9XGhrwgjpN438WPM5Q37o.rI2l5ME3oWqxPB8iXdFdzKx0vL1KlTFTPu.oD58DQi85l/', 'DUTY_MANAGER', 1, 0, NULL),
+    (5, 'System Admin',      'admin',     '$6$rounds=100000$3hkobXlYMcpcDaRF$XI2rUhSBn6Sm.6ZDKtkGTWxVJ0p18pkAIsx71Y1F.esXjjgiHa7Rhkr11Jnldhn72ql.Y0UTuQTGcIWWBBwrm.', 'ADMIN',        1, 0, NULL);
 
 -- 19.8 Driver & Owner Portal Accounts (`user_account`)
 INSERT INTO `user_account` (
     `user_id`, `username`, `password`, `access_level`, `driver_id`, `owner_id`, `is_active`, `must_change_credentials`, `last_login`
 ) VALUES
-    (1, 'kamal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 1,    NULL, 1, 0, '2026-12-10 08:00:00'),
-    (2, 'nimal',        'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 2,    NULL, 1, 0, '2026-12-10 08:15:00'),
-    (3, '199012345678', 'pbkdf2_sha256$100000$metergo_nic_salt_03$fc963b38b6a26664fc7bfb25695068527ceb32e95b4053926549e45a38fa45dd', 'DRIVER', 3,    NULL, 1, 1, NULL),
-    (4, 'dinesh',       'pbkdf2_sha256$100000$metergo_drv_salt_01$8793327dd386a3992a9e3d7fb0114e03f02b5f72c7b623727f5357665ac10ab2', 'DRIVER', 4,    NULL, 1, 0, NULL),
-    (5, 'sunil',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 1,    1, 0, '2026-12-10 08:30:00'),
-    (6, 'rohan',        'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 2,    1, 0, '2026-12-10 08:45:00'),
-    (7, '198109803344', 'pbkdf2_sha256$100000$metergo_own_nic_03$8adebc3e4fc680d1794928817fc01b62940afbe0799b6c0a1270c8fefe406874', 'OWNER',  NULL, 3,    1, 1, NULL),
-    (8, 'mahesh',       'pbkdf2_sha256$100000$metergo_own_salt_01$64fe130e278b4d9259fbd84568cd427dd73fd5dec2303de57739c63d07be510b', 'OWNER',  NULL, 4,    1, 0, NULL);
+    (1, 'kamal',        '$6$rounds=100000$ZtMFB2k8YT.rVyAD$gjSAq9uduEylYbmf3v9wuuDnoiOzN63Dq8nWvfXHn/3.BYjPcWn9QyT9h2YwgyfzmKRiw.ljySeU/.YTyI/x/1', 'DRIVER', 1,    NULL, 1, 0, '2026-12-10 08:00:00'),
+    (2, 'nimal',        '$6$rounds=100000$4qLNYzJxPsoapEpv$C608OkoRToIpEm8HasOnT21DC1Ef8hUugWxcKCmofcabDuJXVosEBfX2KjigU7rcCOJUUnTa9AX.JSH9h9MKA1', 'DRIVER', 2,    NULL, 1, 0, '2026-12-10 08:15:00'),
+    (3, '199012345678', '$6$rounds=100000$DsB/.R0L1Pl3NFQK$MA1wVPvIx6pSqL.hlxopj3dd.A2V9OFKkcaKDluHH1ZFnRN0oHhVx/BWsLCyfPygj2viPLNCd0WZ2xUMMcLq9.', 'DRIVER', 3,    NULL, 1, 1, NULL),
+    (4, 'dinesh',       '$6$rounds=100000$bfizLmdOT.fgP3r5$WTpYJuEHl0H1OVCWzUZly5xkiWXW0AqJsDGSat54J6oaRmxICvCb7RfBAon/Ly1PJa8KlZPLa12Vr9NxRbkPd0', 'DRIVER', 4,    NULL, 1, 0, NULL),
+    (5, 'sunil',        '$6$rounds=100000$kyYG3hncVCLpTc5t$MHtVfmZi4EHol3p4KC6pxrz8PXz/QVeWyKwytPn8mzEzzLMwGaeOByI.J8Rurrai7GVv/ufNG0KkoBWt6iKuH/', 'OWNER',  NULL, 1,    1, 0, '2026-12-10 08:30:00'),
+    (6, 'rohan',        '$6$rounds=100000$ufGowQ91YE9bGBFt$xYQmBikfJTpDROx6mpBU6Pdt0l8dIyDspsDG1DODF58extjvTE1LBgFpMmO4VnqEWb/BqW4wf1XTUFyXLFAOu0', 'OWNER',  NULL, 2,    1, 0, '2026-12-10 08:45:00'),
+    (7, '198109803344', '$6$rounds=100000$I/BNabyKypaFa468$BNk3DtY8AfvoTXLG4wBI5wshbsyah7G6koE1857bwgMdjAM0LJ1KIWuoplEzqjNnvDQejN9bHfkIiZ8/Pk2z4.', 'OWNER',  NULL, 3,    1, 1, NULL),
+    (8, 'mahesh',       '$6$rounds=100000$s7BFabIlpULIy9rm$TrQGFxLZMJUmMGYMCBjQExVzmbAkViOhTSHXX9tBpHN6bxRyi6d7pH7CIFCeW.f/4vNHyBmjkuDb34/LW8C22.', 'OWNER',  NULL, 4,    1, 0, NULL);
 
 -- 19.9 Sample Operational & Billing Rows
 INSERT INTO `activation_log` (`turn_id`, `activation_date`, `activation_time`, `method`, `cycle`, `operator`) VALUES

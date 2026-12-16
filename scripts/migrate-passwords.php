@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /**
  * One-time security migration: hashes any plaintext passwords in both
- * `admin_user_account` and `user_account` into bcrypt (`$2y$12$...`) hashes
+ * `admin_user_account` and `user_account` into salted SHA-512 (`$6$rounds=...`) hashes
  * via QueryBuilder (zero raw SQL).
  *
  * Run: php scripts/migrate-passwords.php
@@ -56,13 +56,13 @@ foreach ($targets as $target) {
             continue;
         }
 
-        if (preg_match('/^\$2[aby]\$/', $stored) === 1 && strlen($stored) >= 59) {
+        if (strpos($stored, '$6$') === 0 && strlen($stored) >= 100) {
             $skipped++;
             continue;
         }
 
-        if (strpos($stored, 'pbkdf2_sha256$') === 0 || preg_match('/^\$argon2id?\$/', $stored) === 1) {
-            echo "  [AUTO-ON-LOGIN] {$target['label']}: {$username} ({$accessLevel}) will upgrade to bcrypt on next login\n";
+        if (strpos($stored, 'pbkdf2_sha256$') === 0 || preg_match('/^\$(2[aby]|argon2id?)\$/', $stored) === 1) {
+            echo "  [AUTO-ON-LOGIN] {$target['label']}: {$username} ({$accessLevel}) will upgrade to SHA-512 on next login\n";
             $skipped++;
             continue;
         }

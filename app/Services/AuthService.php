@@ -25,7 +25,7 @@ use RuntimeException;
 class AuthService
 {
     private const MAX_USERNAME_LEN = 100;
-    private const MAX_PASSWORD_LEN = 72; // bcrypt 72-byte limit
+    private const MAX_PASSWORD_LEN = 72;
 
     private const USER_MAX_ATTEMPTS = 5;
     private const IP_MAX_ATTEMPTS = 15;

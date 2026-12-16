@@ -7,15 +7,22 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `Pasenger` table in the `taxi` database (zero raw SQL).
+ * Maps to the normalized `passenger` table in the `taxi_f` database (zero raw SQL).
  */
 class Pasenger extends Model
 {
-    protected static string $table = 'Pasenger';
-    protected static string $primaryKey = 'refNo';
+    protected static string $table = 'passenger';
+    protected static string $primaryKey = 'passenger_id';
+
+    /** @var array<int, string> */
+    protected static array $fillable = [
+        'passenger_name',
+        'nic_number',
+        'refNo',
+    ];
 
     /**
-     * Return passenger records indexed by refNo.
+     * Return primary passenger summary indexed by `refNo`.
      *
      * @param array<int, int> $refNos
      * @return array<int, array<string, mixed>>
@@ -27,13 +34,20 @@ class Pasenger extends Model
         }
 
         $rows = self::query()
-            ->select(['refNo', 'P1Name', 'P2Name', 'P3Name', 'Id1'])
+            ->select(['passenger_id', 'passenger_name', 'nic_number', 'refNo'])
             ->whereIn('refNo', $refNos)
+            ->orderBy('passenger_id', 'ASC')
             ->get();
 
         $map = [];
         foreach ($rows as $row) {
-            $map[(int) $row['refNo']] = $row;
+            $ref = (int) ($row['refNo'] ?? 0);
+            if ($ref <= 0) {
+                continue;
+            }
+            if (!isset($map[$ref])) {
+                $map[$ref] = $row;
+            }
         }
         return $map;
     }

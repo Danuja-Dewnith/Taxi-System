@@ -27,7 +27,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffd400">
-    <title>First-Time Account Setup | MeterGo</title>
+    <title>First-Time Account Setup | AASL Taxi Go</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/mobile-login.css')) ?>">
 </head>
 <body class="m-login">
@@ -44,7 +44,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
             <span class="m-logo">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
             </span>
-            <span class="m-brand-txt"><b>MeterGo</b><small>Driver Account Setup</small></span>
+            <span class="m-brand-txt"><b>AASL Taxi Go</b><small>Driver Account Setup</small></span>
         </a>
         <h1>Secure your account,<br><?= $e($driverName) ?>.</h1>
         <p>Change your default NIC password and choose your preferred username.</p>
@@ -91,7 +91,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
     <footer class="m-foot">One-time security setup for new driver accounts</footer>
 </main>
 
-<script nonce="<?= $e($cspNonce ?? '') ?>">
+<script>
 (function () {
     document.querySelectorAll('[data-pw-for]').forEach(function (btn) {
         btn.addEventListener('click', function () {

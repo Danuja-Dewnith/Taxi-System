@@ -1,4 +1,4 @@
-/* MeterGo mobile driver portal: dashboard, payment history, trip history, profile */
+/* AASL Taxi Go mobile driver portal: dashboard, payment history, trip history, profile */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 
@@ -22,7 +22,7 @@ body.drv {
     min-height: 100dvh;
     background: var(--bg);
     color: var(--ink);
-    font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.45;
     overflow-x: hidden;
@@ -205,3 +205,49 @@ body.drv {
     body.drv { background: #e9edf3; }
     .appbar { max-width: 520px; margin: 0 auto; }
 }
+
+/* ---------- Owner portal helpers ---------- */
+.filters.single { grid-template-columns: 1fr; }
+.meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.meta-grid > div { display: flex; flex-direction: column; min-width: 0; }
+.meta-grid span { font-size: 11px; color: var(--muted); }
+.meta-grid b { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+.pill-pay {
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 7px 13px; border-radius: 99px; background: var(--yellow); color: #1b1500 !important;
+    font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.pill-pay:active { filter: brightness(.95); }
+.pay-picker { display: flex; gap: 8px; margin-top: 10px; }
+.pay-picker select {
+    flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #d5dce6;
+    border-radius: 10px; background: #fff; font: inherit; font-size: 14px; color: var(--ink);
+}
+.pay-picker .btn { width: auto; height: 44px; padding: 0 18px; font-size: 14px; flex: none; }
+.drv-row { display: flex; align-items: center; gap: 10px; }
+.drv-row .avatar { width: 40px; height: 40px; font-size: 13px; }
+.tel-link { color: var(--blue) !important; font-weight: 600; }
+.quick-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.quick-nav.cols-4 { grid-template-columns: repeat(4, 1fr); }
+.quick-nav.cols-2 { grid-template-columns: repeat(2, 1fr); }
+.quick-nav a {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    padding: 12px 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+    font-size: 11.5px; font-weight: 700; color: var(--ink); text-align: center;
+}
+.quick-nav a .ic { width: 20px; height: 20px; color: var(--navy); }
+.quick-nav a:active { background: #f8fafc; }
+
+.income-card {
+    background: #fffdf4; border: 1.5px solid var(--yellow); border-radius: 14px;
+    padding: 14px; margin-bottom: 12px;
+}
+.income-card .inc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.income-card .inc-head small { font-size: 11px; font-weight: 700; color: #7a5b00; text-transform: uppercase; letter-spacing: .04em; }
+.income-card .inc-val { display: block; margin-top: 6px; font-size: 24px; font-weight: 800; color: var(--ink); line-height: 1.2; }
+.income-card .inc-meta { display: flex; justify-content: space-between; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #f0e3ad; font-size: 12px; color: var(--muted); }
+.income-card .inc-meta b { color: var(--ink); }
+.flash-bar { padding: 10px 14px; border-radius: 10px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px; border: 1px solid var(--line); }
+.flash-bar.is-info { background: var(--blue-bg); border-color: #bddcf4; color: var(--navy); }
+.flash-bar.is-success { background: var(--green-bg); border-color: #b6e8d1; color: var(--green); }
+.flash-bar.is-error { background: var(--red-bg); border-color: #f5c4c0; color: var(--red); }

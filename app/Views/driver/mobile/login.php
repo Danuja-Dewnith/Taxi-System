@@ -18,7 +18,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffd400">
-    <title>Driver Sign In | MeterGo</title>
+    <title>Driver Sign In | AASL Taxi Go</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/mobile-login.css')) ?>">
 </head>
 <body class="m-login">
@@ -35,7 +35,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <span class="m-logo">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 12h18M10 4h4"/></svg>
             </span>
-            <span class="m-brand-txt"><b>MeterGo</b><small>Vehicle Revenue Licence Portal</small></span>
+            <span class="m-brand-txt"><b>AASL Taxi Go</b><small>Vehicle Revenue Licence Portal</small></span>
         </a>
         <h1>Your journey,<br>made simpler.</h1>
         <p>Manage your vehicle revenue licence payments quickly and securely.</p>
@@ -76,7 +76,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg>
             Pay Licence Fee without Login
         </a>
-        <p class="m-switch">Are you an administrator? <a href="<?= $e($url('/admin/login')) ?>">Sign in here.</a></p>
+        <p class="m-switch">Are you a vehicle owner? <a href="<?= $e($url('/owner/login')) ?>">Owner sign in</a> · <a href="<?= $e($url('/admin/login')) ?>">Admin</a></p>
     </form>
 
     <footer class="m-foot">Secure vehicle licence payment portal</footer>

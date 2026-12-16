@@ -50,7 +50,7 @@ $activeNav   = 'dashboard';
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $e($title) ?> | MeterGo</title>
+    <title><?= $e($title) ?> | AASL Taxi Go</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -91,7 +91,7 @@ $activeNav   = 'dashboard';
             <section class="card welcome">
                 <div>
                     <h2><?= $e($greeting) ?>, <?= $e($firstName) ?>!</h2>
-                    <p>Welcome to your MeterGo operations workspace. Manage passenger billing, registrations and sale-end activities from one place.</p>
+                    <p>Welcome to your AASL Taxi Go operations workspace. Manage passenger billing, registrations and sale-end activities from one place.</p>
                 </div>
                 <div class="pills">
                     <span class="pill"><?= $icon('cal') ?><?= $e($today) ?></span>

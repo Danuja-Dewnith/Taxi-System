@@ -7,22 +7,36 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `owner` table in the `taxi` database (zero raw SQL).
+ * Maps to the `owner` table in the `taxi_f` database (zero raw SQL).
  */
 class Owner extends Model
 {
     protected static string $table = 'owner';
     protected static string $primaryKey = 'owner_id';
 
+    public const STATUSES = ['active', 'inactive', 'suspended'];
+
     /** @var array<int, string> */
     protected static array $fillable = [
         'name',
         'nic_number',
-        'address1',
-        'address2',
+        'address',
         'contact',
         'contact2',
-        'is_active',
+        'status',
+        'remark',
+    ];
+
+    /** @var array<int, string> */
+    private const COLUMNS = [
+        'owner_id',
+        'name',
+        'nic_number',
+        'address',
+        'contact',
+        'contact2',
+        'status',
+        'remark',
     ];
 
     /**
@@ -41,7 +55,7 @@ class Owner extends Model
      */
     public static function findById($ownerId): ?array
     {
-        $id = is_int($ownerId) ? $ownerId : (ctype_digit(trim((string) $ownerId)) ? (int) trim((string) $ownerId) : 0);
+        $id = self::parseNumericId($ownerId);
         if ($id <= 0) {
             return null;
         }
@@ -59,7 +73,7 @@ class Owner extends Model
         }
 
         $direct = self::query()
-            ->select(['owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'])
+            ->select(self::COLUMNS)
             ->where('nic_number', $clean)
             ->first();
 
@@ -68,7 +82,7 @@ class Owner extends Model
         }
 
         $rows = self::query()
-            ->select(['owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'])
+            ->select(self::COLUMNS)
             ->get();
 
         foreach ($rows as $row) {
@@ -104,9 +118,100 @@ class Owner extends Model
         return self::updateWhere(['owner_id' => $ownerId], $attributes, 1);
     }
 
+    /**
+     * Look up an owner by owner_id (#1 / OWN001 / 1), NIC (nic_number), or mobile number (contact/contact2).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function findByIdentifier(string $identifier): ?array
+    {
+        $clean = trim($identifier);
+        if ($clean === '') {
+            return null;
+        }
+
+        $numericId = self::parseNumericId($clean);
+        if ($numericId > 0) {
+            $byId = self::query()
+                ->select(self::COLUMNS)
+                ->where('owner_id', $numericId)
+                ->first();
+            if ($byId !== null) {
+                return $byId;
+            }
+        }
+
+        $normalizedNic = strtoupper(preg_replace('/\s+/', '', $clean) ?? '');
+        $direct = self::query()
+            ->select(self::COLUMNS)
+            ->where('nic_number', $normalizedNic)
+            ->orWhere('contact', $clean)
+            ->orWhere('contact2', $clean)
+            ->first();
+
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $digits = preg_replace('/\D+/', '', $clean) ?? '';
+        if (strlen($digits) >= 9) {
+            $targetLast9 = substr($digits, -9);
+            $rows = self::query()->select(self::COLUMNS)->get();
+
+            foreach ($rows as $row) {
+                foreach (['contact', 'contact2'] as $col) {
+                    $phoneDigits = preg_replace('/\D+/', '', (string) ($row[$col] ?? '')) ?? '';
+                    if (strlen($phoneDigits) >= 9 && substr($phoneDigits, -9) === $targetLast9) {
+                        return $row;
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    public static function setStatus(int $ownerId, string $status): bool
+    {
+        $clean = strtolower(trim($status));
+        if (!in_array($clean, self::STATUSES, true)) {
+            $clean = 'inactive';
+        }
+        self::updateWhere(['owner_id' => $ownerId], ['status' => $clean], 1);
+        return true;
+    }
+
     public static function setActiveState(int $ownerId, int $active): bool
     {
-        self::updateWhere(['owner_id' => $ownerId], ['is_active' => $active === 1 ? 1 : 0], 1);
+        return self::setStatus($ownerId, $active === 1 ? 'active' : 'inactive');
+    }
+
+    public static function setSuspendedState(int $ownerId, int $suspended, ?string $remark = null): bool
+    {
+        $payload = ['status' => $suspended === 1 ? 'suspended' : 'inactive'];
+        if ($remark !== null) {
+            $cleanRemark = trim($remark);
+            $payload['remark'] = $cleanRemark !== '' ? $cleanRemark : null;
+        }
+        self::updateWhere(['owner_id' => $ownerId], $payload, 1);
         return true;
+    }
+
+    /**
+     * @param int|string $raw
+     */
+    private static function parseNumericId($raw): int
+    {
+        if (is_int($raw)) {
+            return $raw > 0 ? $raw : 0;
+        }
+        $str = trim((string) $raw);
+        if (ctype_digit($str)) {
+            return (int) $str;
+        }
+        if (preg_match('/^(?:OWN[-_]?|#)?0*(\d+)$/i', $str, $m) === 1) {
+            return (int) $m[1];
+        }
+        return 0;
     }
 }

@@ -1,14 +1,18 @@
 <?php
 /**
- * Mobile driver payment view (served on /pay for phones). Same JSON endpoints and
- * payment.js as desktop, so element IDs must stay identical to payment/index.php.
+ * Mobile Driver & Owner payment view (served on /pay for phones).
+ * 3-step rolling 1-month cycle flow sharing payment.js with desktop.
  *
  * @var string $csrf
+ * @var string $prefillNic
+ * @var int $prefillVehicleId
+ * @var string $returnPath
  * @var callable $e
  * @var callable $url
  * @var callable $asset
  */
 $csrf = $csrf ?? ($csrfToken ?? '');
+$prefillVehicleId = (int) ($prefillVehicleId ?? 0);
 $ico = static fn(string $d, string $w = '2.2'): string =>
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' . $w . '" stroke-linecap="round" stroke-linejoin="round">' . $d . '</svg>';
 $arrowL = $ico('<path d="M19 12H5M11 6l-6 6 6 6"/>', '2.4');
@@ -22,29 +26,33 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
     <meta name="csrf-token" content="<?= $e($csrf) ?>">
-    <title>Driver Payment | MeterGo</title>
+    <title>Vehicle Licence Payment | AASL Taxi Go</title>
     <link rel="stylesheet" href="<?= $e($asset('assets/css/payment.css')) ?>">
     <link rel="stylesheet" href="<?= $e($asset('assets/css/mobile-payment.css')) ?>">
 </head>
-<body class="pay-page pay-mobile" id="pay-app" data-base="<?= $e($url('/pay')) ?>" data-home="<?= $e($url('/')) ?>">
+<body class="pay-page pay-mobile" id="pay-app"
+      data-base="<?= $e($url('/pay')) ?>"
+      data-home="<?= $e($url($returnPath ?? '/')) ?>"
+      data-prefill-nic="<?= $e($prefillNic ?? '') ?>"
+      data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>">
 
 <header class="m-top">
     <div class="m-top-row">
-        <a class="m-brand" href="<?= $e($url('/')) ?>">
+        <a class="m-brand" href="<?= $e($url($returnPath ?? '/')) ?>">
             <span class="m-logo"><?= $ico($car) ?></span>
-            <span class="m-name">MeterGo</span>
+            <span class="m-name">AASL Taxi Go</span>
         </a>
-        <span class="m-stepno" id="mStepNo">Step 1 of 4</span>
+        <span class="m-stepno" id="mStepNo">Step 1 of 3</span>
     </div>
-    <div class="m-progress"><i id="mBar" style="width:25%"></i></div>
+    <div class="m-progress"><i id="mBar" style="width:33%"></i></div>
     <div class="m-top-row m-sub">
         <b id="mLabel">Verify</b>
-        <span id="mNext">Next: Period</span>
+        <span id="mNext">Next: Summary</span>
     </div>
 
     <!-- Kept for payment.js (it toggles classes here); hidden on mobile -->
     <ol class="stepper" id="stepper" hidden>
-        <?php foreach (['Verify', 'Period', 'Summary', 'Pay'] as $i => $label): ?>
+        <?php foreach (['Verify', 'Summary', 'Pay'] as $i => $label): ?>
             <li class="st<?= $i === 0 ? ' is-active' : '' ?>"><span class="dot"><span class="num"><?= $i + 1 ?></span></span><span class="lbl"><?= $label ?></span></li>
         <?php endforeach; ?>
     </ol>
@@ -52,13 +60,13 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
 
 <main class="pay-main">
 
-    <!-- Step 1: Verify -->
+    <!-- Step 1: Verify Driver or Owner NIC -->
     <section class="step is-on" data-step="1">
         <div class="card">
             <h1>Verify your identity</h1>
-            <p class="sub">Enter your Sri Lankan NIC number to look up your driver profile and active vehicle.</p>
+            <p class="sub">Enter your Driver or Owner Sri Lankan NIC number to look up your profile and vehicle.</p>
 
-            <label class="lbl-sm" for="nic">NIC number</label>
+            <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>
             <div class="nic-row">
                 <div class="input-wrap">
                     <input id="nic" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
@@ -68,45 +76,18 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
                     <?= $ico('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', '2.4') ?><span>Check details</span>
                 </button>
             </div>
-            <p class="hint" id="nicHint">Supports old 9-digit + V/X and new 12-digit NIC formats</p>
+            <p class="hint" id="nicHint">Supports Driver &amp; Owner 9-digit + V/X and 12-digit NIC formats</p>
             <p class="err" id="nicErr" role="alert"></p>
 
             <div id="nicResult" hidden></div>
         </div>
     </section>
 
-    <!-- Step 2: Period -->
+    <!-- Step 2: Summary -->
     <section class="step" data-step="2">
         <div class="card">
-            <h1>Choose payment period</h1>
-            <p class="sub" id="monthSub"></p>
-            <div class="seg" id="yearToggle"></div>
-
-            <div class="months" id="monthGrid"></div>
-
-            <ul class="legend">
-                <li><i class="lg lg-sel"></i>Selected</li>
-                <li><i class="lg lg-paid"></i>Already paid</li>
-                <li><i class="lg lg-exp"></i>Expired</li>
-                <li><i class="lg lg-off"></i>Unavailable</li>
-            </ul>
-
-            <div class="bar">
-                <div class="bar-top" id="periodCount">No months selected</div>
-                <div class="bar-amt" id="periodTotal">LKR 0.00</div>
-                <div class="bar-btns">
-                    <button type="button" class="btn btn-o" id="periodBack"><?= $arrowL ?>Back</button>
-                    <button type="button" class="btn btn-y" id="periodNext" disabled>Continue<?= $arrowR ?></button>
-                </div>
-            </div>
-        </div>
-    </section>
-
-    <!-- Step 3: Summary -->
-    <section class="step" data-step="3">
-        <div class="card">
             <h1 class="h-sm">Review your payment</h1>
-            <p class="sub">Confirm your driver details, selected months, and total fee before proceeding.</p>
+            <p class="sub">Confirm your account, vehicle, 1-month eligibility cycle, and fee before proceeding.</p>
 
             <div class="panel" id="sumDriver"></div>
 
@@ -128,8 +109,8 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
         </div>
     </section>
 
-    <!-- Step 4: Pay -->
-    <section class="step" data-step="4">
+    <!-- Step 3: Pay -->
+    <section class="step" data-step="3">
         <div class="card center">
             <div id="payConnecting">
                 <div class="spin spin-lg"></div>
@@ -144,6 +125,7 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
                 <div class="panel receipt">
                     <div class="r-row"><span>Reference number</span><b class="mono" id="okRef"></b></div>
                     <div class="r-row"><span>Date &amp; time</span><span id="okDate"></span></div>
+                    <div class="r-row"><span>Eligibility cycle</span><b id="okCycle"></b></div>
                     <div class="r-row paid"><b>Amount paid</b><strong id="okAmt"></strong></div>
                 </div>
                 <div class="end-btns">
@@ -169,21 +151,16 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
 </main>
 
 <script src="<?= $e($asset('assets/js/payment.js')) ?>"></script>
-<<<<<<< Updated upstream
 <script>
-// Mirror the (hidden) stepper state into the mobile header, without touching payment.js.
-=======
-<script nonce="<?= $e($cspNonce ?? '') ?>">
 // Mirror the (hidden) 3-step stepper state into the mobile header.
->>>>>>> Stashed changes
 (function () {
-    var info = [['Verify', 'Next: Period'], ['Period', 'Next: Summary'], ['Summary', 'Next: Pay'], ['Pay', 'Final step']];
+    var info = [['Verify', 'Next: Summary'], ['Summary', 'Next: Pay'], ['Pay', 'Final step']];
     var items = document.querySelectorAll('#stepper .st');
     function sync() {
         var n = 0;
         items.forEach(function (li, i) { if (li.classList.contains('is-active')) n = i; });
-        document.getElementById('mStepNo').textContent = 'Step ' + (n + 1) + ' of 4';
-        document.getElementById('mBar').style.width = ((n + 1) * 25) + '%';
+        document.getElementById('mStepNo').textContent = 'Step ' + (n + 1) + ' of 3';
+        document.getElementById('mBar').style.width = Math.round(((n + 1) / 3) * 100) + '%';
         document.getElementById('mLabel').textContent = info[n][0];
         document.getElementById('mNext').textContent = info[n][1];
         document.body.setAttribute('data-step', n + 1);

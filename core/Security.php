@@ -108,7 +108,7 @@ class Security
             . "font-src 'self' https://fonts.gstatic.com; "
             . "img-src 'self' data:; "
             . "connect-src 'self'; "
-            . "form-action 'self'; "
+            . "form-action 'self' https://sandbox.payhere.lk https://www.payhere.lk; "
             . "frame-ancestors 'none'; "
             . "object-src 'none'; "
             . "base-uri 'self'"
@@ -136,8 +136,6 @@ class Security
     }
 
     /**
-<<<<<<< Updated upstream
-=======
      * Generate a cryptographically random one-time temporary password for newly provisioned accounts.
      */
     public static function generateTemporaryPassword(int $length = 10): string
@@ -171,34 +169,17 @@ class Security
     /**
      * Standardized on bcrypt (`$2y$12$...`) across all PHP environments.
      *
->>>>>>> Stashed changes
      * @return array{0: string|int, 1: array<string, int>}
      */
     private static function preferredHashConfig(): array
     {
-        if (defined('PASSWORD_ARGON2ID')) {
-            return [
-                PASSWORD_ARGON2ID,
-                [
-                    'memory_cost' => 65536,
-                    'time_cost' => 3,
-                    'threads' => 1,
-                ],
-            ];
-        }
-
         return [PASSWORD_BCRYPT, ['cost' => 12]];
     }
 
     /**
-<<<<<<< Updated upstream
-     * Verify a password against Argon2id, bcrypt, seeded PBKDF2-SHA256, or legacy plaintext.
-     * Always flags PBKDF2 and legacy plaintext for immediate automatic upgrade.
-=======
      * Verify a password against bcrypt, Argon2id, or seeded PBKDF2-SHA256 hashes.
      * Plaintext passwords are rejected; run `php scripts/migrate-passwords.php` for any unhashed legacy rows.
      * Flags non-bcrypt or lower-cost hashes for automatic upgrade to bcrypt (cost 12) on login.
->>>>>>> Stashed changes
      *
      * @return array{valid: bool, needsRehash: bool}
      */

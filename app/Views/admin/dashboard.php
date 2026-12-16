@@ -13,10 +13,10 @@
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
     <div>
         <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-900 text-amber-300 mb-2">
-            Admin Portal · <?= $e($admin['accesslevel'] ?? 'ADMIN') ?>
+            Admin Portal · <?= $e($admin['access_level'] ?? $admin['accesslevel'] ?? 'ADMIN') ?>
         </span>
         <h1 class="text-2xl font-bold text-slate-900">Welcome, <?= $e($admin['name'] ?? 'Administrator') ?></h1>
-        <p class="text-sm text-slate-600 mt-1">Enterprise fleet operations overview connected to the <code class="font-mono text-xs bg-slate-200 px-1.5 py-0.5 rounded">taxi</code> database.</p>
+        <p class="text-sm text-slate-600 mt-1">Enterprise fleet operations overview connected to the <code class="font-mono text-xs bg-slate-200 px-1.5 py-0.5 rounded">taxi_f</code> database.</p>
     </div>
 
     <div class="flex items-center gap-3">
@@ -81,7 +81,7 @@
                             <td class="px-5 py-3 font-mono font-semibold text-slate-900">#<?= $e($bill['refNo']) ?></td>
                             <td class="px-5 py-3 text-slate-600"><?= $e($bill['bdate'] ?? '-') ?></td>
                             <td class="px-5 py-3 font-mono text-slate-700"><?= $e($bill['DesNO'] ?? '-') ?></td>
-                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['turn'] ?? '-') ?></td>
+                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['turn_label'] ?? $bill['turn_id'] ?? '-') ?></td>
                             <td class="px-5 py-3 text-slate-600"><?= $e($bill['BillType'] ?? '-') ?></td>
                             <td class="px-5 py-3 text-slate-600"><?= $e($bill['operator'] ?? '-') ?></td>
                             <td class="px-5 py-3 text-right font-semibold text-slate-900"><?= number_format((float) ($bill['price'] ?? 0), 2) ?></td>

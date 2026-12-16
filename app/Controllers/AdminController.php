@@ -6,6 +6,7 @@ namespace App\Controllers;
 
 use App\Models\BillDetail;
 use App\Models\Driver;
+use App\Models\Turn;
 use App\Models\Vehicle;
 use Core\Controller;
 use PDOException;
@@ -31,8 +32,6 @@ class AdminController extends Controller
             $stats['active_vehicles'] = Vehicle::countActive();
             $stats['bills'] = BillDetail::countAll();
             $recentBills = BillDetail::recent(5);
-<<<<<<< Updated upstream
-=======
 
             $turnMap = [];
             foreach (Turn::allTurns() as $t) {
@@ -45,7 +44,6 @@ class AdminController extends Controller
                 $tId = (int) ($bill['turn_id'] ?? 0);
                 $recentBills[$idx]['turn_label'] = $tId > 0 ? ($turnMap[$tId] ?? ('#' . $tId)) : '—';
             }
->>>>>>> Stashed changes
         } catch (PDOException|RuntimeException $exception) {
             // Dashboard still renders cleanly even if optional operational tables are empty.
         }

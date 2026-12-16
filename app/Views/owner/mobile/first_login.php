@@ -91,7 +91,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
     <footer class="m-foot">One-time security setup for new owner accounts</footer>
 </main>
 
-<script nonce="<?= $e($cspNonce ?? '') ?>">
+<script>
 (function () {
     document.querySelectorAll('[data-pw-for]').forEach(function (btn) {
         btn.addEventListener('click', function () {

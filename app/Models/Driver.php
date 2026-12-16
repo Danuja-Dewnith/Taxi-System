@@ -7,23 +7,38 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `driver` table in the `taxi` database (zero raw SQL).
+ * Maps to the `driver` table in the `taxi_f` database (zero raw SQL).
  */
 class Driver extends Model
 {
     protected static string $table = 'driver';
     protected static string $primaryKey = 'driver_id';
 
+    public const STATUSES = ['active', 'inactive', 'suspended'];
+
     /** @var array<int, string> */
     protected static array $fillable = [
         'owner_id',
         'name',
         'nic_number',
-        'address1',
-        'address2',
+        'address',
         'contact',
         'contact2',
-        'is_active',
+        'status',
+        'remark',
+    ];
+
+    /** @var array<int, string> */
+    private const COLUMNS = [
+        'driver_id',
+        'owner_id',
+        'name',
+        'nic_number',
+        'address',
+        'contact',
+        'contact2',
+        'status',
+        'remark',
     ];
 
     /**
@@ -65,9 +80,29 @@ class Driver extends Model
         return self::updateWhere(['driver_id' => $driverId], $attributes, 1);
     }
 
+    public static function setStatus(int $driverId, string $status): bool
+    {
+        $clean = strtolower(trim($status));
+        if (!in_array($clean, self::STATUSES, true)) {
+            $clean = 'inactive';
+        }
+        self::updateWhere(['driver_id' => $driverId], ['status' => $clean], 1);
+        return true;
+    }
+
     public static function setActiveState(int $driverId, int $active): bool
     {
-        self::updateWhere(['driver_id' => $driverId], ['is_active' => $active === 1 ? 1 : 0], 1);
+        return self::setStatus($driverId, $active === 1 ? 'active' : 'inactive');
+    }
+
+    public static function setSuspendedState(int $driverId, int $suspended, ?string $remark = null): bool
+    {
+        $payload = ['status' => $suspended === 1 ? 'suspended' : 'inactive'];
+        if ($remark !== null) {
+            $cleanRemark = trim($remark);
+            $payload['remark'] = $cleanRemark !== '' ? $cleanRemark : null;
+        }
+        self::updateWhere(['driver_id' => $driverId], $payload, 1);
         return true;
     }
 
@@ -98,12 +133,10 @@ class Driver extends Model
             return null;
         }
 
-        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
-
         $numericId = self::parseNumericId($clean);
         if ($numericId > 0) {
             $byId = self::query()
-                ->select($cols)
+                ->select(self::COLUMNS)
                 ->where('driver_id', $numericId)
                 ->first();
             if ($byId !== null) {
@@ -113,7 +146,7 @@ class Driver extends Model
 
         $normalizedNic = strtoupper(preg_replace('/\s+/', '', $clean) ?? '');
         $direct = self::query()
-            ->select($cols)
+            ->select(self::COLUMNS)
             ->where('nic_number', $normalizedNic)
             ->orWhere('contact', $clean)
             ->orWhere('contact2', $clean)
@@ -127,7 +160,7 @@ class Driver extends Model
         $digits = preg_replace('/\D+/', '', $clean) ?? '';
         if (strlen($digits) >= 9) {
             $targetLast9 = substr($digits, -9);
-            $rows = self::query()->select($cols)->get();
+            $rows = self::query()->select(self::COLUMNS)->get();
 
             foreach ($rows as $row) {
                 foreach (['contact', 'contact2'] as $col) {
@@ -152,10 +185,8 @@ class Driver extends Model
             return null;
         }
 
-        $cols = ['driver_id', 'owner_id', 'name', 'nic_number', 'address1', 'address2', 'contact', 'contact2', 'is_active'];
-
         $direct = self::query()
-            ->select($cols)
+            ->select(self::COLUMNS)
             ->where('nic_number', $clean)
             ->first();
 
@@ -163,7 +194,7 @@ class Driver extends Model
             return $direct;
         }
 
-        $rows = self::query()->select($cols)->get();
+        $rows = self::query()->select(self::COLUMNS)->get();
         foreach ($rows as $row) {
             $rowNic = strtoupper(preg_replace('/\s+/', '', (string) ($row['nic_number'] ?? '')) ?? '');
             if ($rowNic === $clean) {

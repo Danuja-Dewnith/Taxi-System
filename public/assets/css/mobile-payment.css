@@ -1,4 +1,4 @@
-/* Mobile /pay — matches the MeterGo mobile design (loaded after payment.css) */
+/* Mobile /pay — matches the AASL Taxi Go mobile design (loaded after payment.css) */
 html { -webkit-text-size-adjust: 100%; }
 body.pay-mobile {
     min-height: 100vh;
@@ -60,7 +60,7 @@ body.pay-mobile {
 /* Fixed bottom action bars (as in the design) */
 .pay-mobile .confirm-btns,
 .pay-mobile .bar-btns,
-.pay-mobile .step[data-step="3"] .row-btns {
+.pay-mobile .step[data-step="2"] .row-btns {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 9;
     display: flex; gap: 10px; flex-wrap: nowrap;
     padding: 12px 14px calc(env(safe-area-inset-bottom) + 12px);
@@ -69,7 +69,7 @@ body.pay-mobile {
 }
 .pay-mobile .confirm-btns .btn,
 .pay-mobile .bar-btns .btn,
-.pay-mobile .step[data-step="3"] .row-btns .btn { flex: 1 1 0; width: auto; min-width: 0; padding: 0 12px; }
+.pay-mobile .step[data-step="2"] .row-btns .btn { flex: 1 1 0; width: auto; min-width: 0; padding: 0 12px; }
 .pay-mobile .bar-btns #periodNext,
 .pay-mobile .row-btns #payNow,
 .pay-mobile .confirm-btns .btn-y { flex: 1.6 1 0; }
@@ -114,8 +114,8 @@ body.pay-mobile {
 .pay-mobile .r-row { font-size: 13px; }
 .pay-mobile .r-row b, .pay-mobile .r-row .mono { overflow-wrap: anywhere; text-align: right; }
 .pay-mobile .r-row.paid { font-size: 14px; }
-/* no fixed bar on step 4, so drop the extra bottom space */
-body.pay-mobile[data-step="4"] .pay-main { padding-bottom: 28px; }
+/* no fixed bar on step 3, so drop the extra bottom space */
+body.pay-mobile[data-step="3"] .pay-main { padding-bottom: 28px; }
 
 @media (max-width: 340px) {
     .pay-mobile .months { grid-template-columns: repeat(2, 1fr); }

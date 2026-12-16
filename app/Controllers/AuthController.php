@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Models\UserActivityLog;
 use App\Services\AuthService;
 use Core\Controller;
 use Core\Security;
@@ -69,7 +70,90 @@ class AuthController extends Controller
         }
 
         Security::establishAuthSession($result['user']);
-        $this->redirect('/driver/dashboard', 'success', 'Your username and password have been updated. Welcome to MeterGo!');
+        $this->redirect('/driver/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
+    }
+
+    public function ownerLogin(): void
+    {
+        Security::sendNoCacheHeaders();
+        $user = $this->authUser();
+        if ($user !== null && ($user['role'] ?? '') === 'owner') {
+            $target = !empty($user['must_change_credentials']) ? '/owner/first-login' : '/owner/dashboard';
+            $this->redirect($target);
+        }
+
+        $this->renderForDevice('owner_login', 'owner/mobile/login', [], null);
+    }
+
+    public function ownerFirstLogin(): void
+    {
+        $user = $this->requireRole('owner', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/owner/dashboard');
+        }
+
+        $oldUsername = (string) ($_SESSION['_owner_first_login_username'] ?? $user['username'] ?? '');
+        unset($_SESSION['_owner_first_login_username']);
+
+        $this->renderForDevice('owner/first_login', 'owner/mobile/first_login', [
+            'sessionUser' => $user,
+            'oldUsername' => $oldUsername,
+        ], null, null);
+    }
+
+    public function submitOwnerFirstLogin(): void
+    {
+        $user = $this->requireRole('owner', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/owner/dashboard');
+        }
+
+        if (!$this->verifyPostCsrf()) {
+            Security::auditLog('csrf_failed', ['portal' => 'owner_first_login']);
+            $this->redirect('/owner/first-login', 'error', 'Session expired. Please try again.');
+        }
+
+        $newUsername = (string) ($_POST['new_username'] ?? '');
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+        $result = $this->authService->completeOwnerFirstLogin($user, $newUsername, $newPassword, $confirmPassword);
+        if (!$result['ok'] || $result['user'] === null) {
+            $_SESSION['_owner_first_login_username'] = trim($newUsername);
+            $this->redirect('/owner/first-login', 'error', $result['error'] ?? 'Could not update credentials.');
+        }
+
+        Security::establishAuthSession($result['user']);
+        $this->redirect('/owner/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
+    }
+
+    public function submitOwnerLogin(): void
+    {
+        if (!$this->verifyPostCsrf()) {
+            Security::auditLog('csrf_failed', ['portal' => 'owner']);
+            $this->json(['error' => 'Session expired. Please refresh the page and try again.'], 419);
+            return;
+        }
+
+        $username = (string) ($_POST['username'] ?? '');
+        $password = (string) ($_POST['password'] ?? '');
+
+        $result = $this->authService->attemptOwnerLogin($username, $password);
+        if (!$result['ok'] || $result['user'] === null) {
+            $this->json(['error' => $result['error'] ?? 'Sign-in failed.'], $result['status']);
+            return;
+        }
+
+        Security::establishAuthSession($result['user']);
+
+        $redirectPath = !empty($result['user']['must_change_credentials'])
+            ? '/owner/first-login'
+            : '/owner/dashboard';
+
+        $this->json([
+            'ok' => true,
+            'redirect' => $this->url($redirectPath),
+        ]);
     }
 
     public function adminLogin(): void
@@ -160,6 +244,16 @@ class AuthController extends Controller
                 'role' => $user['role'] ?? 'unknown',
                 'username' => $user['username'] ?? 'unknown',
             ]);
+            UserActivityLog::record([
+                'actor_type' => strtoupper((string) ($user['role'] ?? 'USER')),
+                'actor_user_id' => isset($user['user_id']) ? (int) $user['user_id'] : null,
+                'actor_username' => (string) ($user['username'] ?? ''),
+                'actor_name' => (string) ($user['name'] ?? ''),
+                'action_type' => 'LOGOUT',
+                'module' => 'auth',
+                'description' => 'User signed out',
+                'action_status' => 'SUCCESS',
+            ]);
         }
 
         Security::destroyAuthSession();
@@ -169,7 +263,9 @@ class AuthController extends Controller
     public function forgotPassword(): void
     {
         $role = isset($_GET['role']) && is_string($_GET['role']) ? strtolower(trim($_GET['role'])) : 'driver';
-        $target = $role === 'admin' ? '/admin/login' : '/driver/login';
+        $target = $role === 'admin'
+            ? '/admin/login'
+            : ($role === 'owner' ? '/owner/login' : '/driver/login');
         $this->redirect($target, 'info', 'Please contact fleet administration to reset your password.');
     }
 

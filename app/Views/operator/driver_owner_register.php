@@ -38,7 +38,7 @@ $accountType = (string) ($old['account_type'] ?? 'driver');
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title><?= $e($title) ?> | MeterGo</title>
+    <title><?= $e($title) ?> | AASL Taxi Go</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -82,7 +82,7 @@ $accountType = (string) ($old['account_type'] ?? 'driver');
                 <div class="page-head">
                     <div>
                         <h2>Register New Driver</h2>
-                        <p>Add a new driver or owner record to the MeterGo database.</p>
+                        <p>Add a new driver or owner record to the AASL Taxi Go database.</p>
                     </div>
                     <a href="<?= $e($url('/operator/drivers')) ?>" class="btn-line"><?= $icon('back') ?>Back to Drivers</a>
                 </div>
@@ -100,7 +100,7 @@ $accountType = (string) ($old['account_type'] ?? 'driver');
                             <label class="type-card<?= $accountType === 'driver' ? ' on' : '' ?>">
                                 <input type="radio" name="account_type" value="driver"<?= $accountType === 'driver' ? ' checked' : '' ?>>
                                 <span class="tile"><?= $icon('driver') ?></span>
-                                <span><strong>Driver</strong><small>Operates a vehicle on MeterGo</small></span>
+                                <span><strong>Driver</strong><small>Operates a vehicle on AASL Taxi Go</small></span>
                                 <span class="tick"><?= $icon('tick') ?></span>
                             </label>
                             <label class="type-card<?= $accountType === 'owner' ? ' on' : '' ?>">
@@ -124,12 +124,11 @@ $accountType = (string) ($old['account_type'] ?? 'driver');
                         </div>
                     </section>
 
-                    <!-- 02 Address (Divided into 2 parts) -->
+                    <!-- 02 Address -->
                     <section class="form-card">
                         <header><span class="step">02</span><h3>Address Information</h3></header>
                         <div class="grid2">
-                            <?= $input('Address Line 1', 'address1', ['placeholder' => 'e.g. No. 42, Galle Road', 'span' => true, 'attrs' => 'maxlength="255"']) ?>
-                            <?= $input('Address Line 2', 'address2', ['placeholder' => 'e.g. Dehiwala, Colombo', 'required' => false, 'optional' => true, 'span' => true, 'attrs' => 'maxlength="255"']) ?>
+                            <?= $input('Address', 'address', ['placeholder' => 'e.g. No. 42, Galle Road, Dehiwala, Colombo', 'span' => true, 'attrs' => 'maxlength="255"']) ?>
                         </div>
                     </section>
 

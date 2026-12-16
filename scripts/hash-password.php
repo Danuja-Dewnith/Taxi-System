@@ -12,4 +12,4 @@ if ($password === '') {
     exit(1);
 }
 
-echo password_hash($password, PASSWORD_DEFAULT) . PHP_EOL;
+echo password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]) . PHP_EOL;

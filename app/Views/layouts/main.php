@@ -45,7 +45,9 @@ $title = isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' — ' . $appNam
                     $userRole = (string) ($authUser['role'] ?? '');
                     $dashUrl = $userRole === 'admin'
                         ? '/admin/dashboard'
-                        : ($userRole === 'operator' ? '/operator/dashboard' : '/driver/dashboard');
+                        : ($userRole === 'operator'
+                            ? '/operator/dashboard'
+                            : ($userRole === 'owner' ? '/owner/dashboard' : '/driver/dashboard'));
                     ?>
                     <a href="<?= $e($url($dashUrl)) ?>" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 hover:bg-slate-700 transition">
                         <?= $e(($authUser['name'] ?? 'User') . ' · ' . ucfirst((string) ($authUser['role'] ?? ''))) ?>
@@ -59,6 +61,9 @@ $title = isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' — ' . $appNam
                 <?php else: ?>
                     <a href="<?= $e($url('/driver/login')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
                         Driver Login
+                    </a>
+                    <a href="<?= $e($url('/owner/login')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
+                        Owner Login
                     </a>
                     <a href="<?= $e($url('/admin/login')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
                         Admin Login

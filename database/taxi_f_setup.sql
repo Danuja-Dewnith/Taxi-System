@@ -46,7 +46,7 @@ DROP TABLE IF EXISTS `month_income`;
 DROP TABLE IF EXISTS `cancelbill`;
 DROP TABLE IF EXISTS `passenger`;
 DROP TABLE IF EXISTS `billdetail`;
-DROP TABLE IF EXISTS `Destination`;
+DROP TABLE IF EXISTS `destination`;
 DROP TABLE IF EXISTS `activation_log`;
 DROP TABLE IF EXISTS `payments`;
 DROP TABLE IF EXISTS `vehicle_run_cycle`;
@@ -257,7 +257,7 @@ CREATE TABLE `admin_user_account` (
 -- 9B. DESTINATION
 -- ============================================================
 
-CREATE TABLE `Destination` (
+CREATE TABLE `destination` (
     `desNO`    VARCHAR(50)   NULL,
     `name`     VARCHAR(50)   NULL,
     `price`    DECIMAL(19,4) NULL,
@@ -518,7 +518,7 @@ INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES
     (4,  6, 2,  5);
 
 -- 19.6B Destinations (base fares used by PAX bills; AC trips use `acprice`)
-INSERT INTO `Destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`) VALUES
+INSERT INTO `destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`) VALUES
     ('DES01', 'Colombo Fort',       4200.0000,  4800.0000, 'CITY', 'Colombo Fort (SI)',   'Colombo Fort (TA)'),
     ('DES02', 'Negombo Beach',      2500.0000,  3200.0000, 'TOWN', 'Negombo (SI)',        'Negombo (TA)'),
     ('DES03', 'Kalutara South',     7800.0000,  8900.0000, 'LONG', 'Kalutara (SI)',       'Kalutara (TA)'),
@@ -600,7 +600,7 @@ UNION ALL SELECT 'vehicle_run_cycle', COUNT(*) FROM `vehicle_run_cycle`
 UNION ALL SELECT 'user_account', COUNT(*) FROM `user_account`
 UNION ALL SELECT 'admin_user_account', COUNT(*) FROM `admin_user_account`
 UNION ALL SELECT 'payments', COUNT(*) FROM `payments`
-UNION ALL SELECT 'Destination', COUNT(*) FROM `Destination`
+UNION ALL SELECT 'destination', COUNT(*) FROM `destination`
 UNION ALL SELECT 'billdetail', COUNT(*) FROM `billdetail`
 UNION ALL SELECT 'passenger', COUNT(*) FROM `passenger`
 UNION ALL SELECT 'cancelbill', COUNT(*) FROM `cancelbill`

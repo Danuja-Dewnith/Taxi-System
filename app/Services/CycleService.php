@@ -24,10 +24,14 @@ use RuntimeException;
  */
 class CycleService
 {
+    /** Unclosed trips older than this expire automatically from the on-trip list. */
+    public const OPEN_TRIP_HOURS = 24;
+
     /** Active, paid vehicle with a turn, and not currently out on a trip. */
     private const AVAILABLE = "
         FROM vehicle v
         JOIN turn t ON t.turn_id = v.turn_id AND t.is_active = 1
+        JOIN driver d ON d.driver_id = v.driver_id AND d.status = 'active'
         JOIN vehicle_type vt ON vt.vehicle_type_id = v.vehicle_type_id
         LEFT JOIN vehicle_run_cycle r ON r.run_cycle_id =
             (SELECT MAX(x.run_cycle_id) FROM vehicle_run_cycle x
@@ -36,17 +40,34 @@ class CycleService
           AND (v.expiry_date IS NULL OR v.expiry_date >= CURDATE())
           AND NOT EXISTS (" . self::OPEN_TRIP . ")";
 
-    /** A bill for this turn that has no check-in after it. */
-    private const OPEN_TRIP = "
-        SELECT 1 FROM billdetail b
-        WHERE b.turn_id = v.turn_id
-          AND b.bdate >= CURDATE() - INTERVAL 1 DAY
+    /** Predicates matching a bill still waiting for check-in (rolling window). */
+    private const OPEN_TRIP_WHERE = "b.bdate >= DATE(NOW() - INTERVAL " . self::OPEN_TRIP_HOURS . " HOUR)
+          AND TIMESTAMP(b.bdate, b.btime) >= NOW() - INTERVAL " . self::OPEN_TRIP_HOURS . " HOUR
           AND COALESCE(b.CancelState, 'N') <> 'Y'
           AND NOT EXISTS (
               SELECT 1 FROM activation_log a
               WHERE a.turn_id = b.turn_id
                 AND a.method <> 'PAYMENT'
                 AND TIMESTAMP(a.activation_date, a.activation_time) >= TIMESTAMP(b.bdate, b.btime))";
+
+    /** A bill for this turn that has no check-in after it. */
+    private const OPEN_TRIP = "
+        SELECT 1 FROM billdetail b
+        WHERE b.turn_id = v.turn_id
+          AND " . self::OPEN_TRIP_WHERE;
+
+    /**
+     * Peek at the next vehicle in the normal turn queue without mutating state.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function peekNext(): ?array
+    {
+        $db = $this->db();
+        $cycle = $this->currentCycle($db);
+
+        return $this->pick($db, $cycle);
+    }
 
     /**
      * Pick the next vehicle, save the bill and advance the cycle together.
@@ -55,17 +76,17 @@ class CycleService
      *        callback that must run inside the bill's database transaction
      * @return array{refNo: int, vehicle: array<string, mixed>, special: bool}
      */
-    public function dispatch(string $capacity, string $actype, callable $issueBill): array
+    public function dispatch(string $capacity, string $actype, callable $issueBill, bool $specialRequest = false): array
     {
-        return $this->locked(function (PDO $db) use ($capacity, $actype, $issueBill): array {
+        return $this->locked(function (PDO $db) use ($capacity, $actype, $issueBill, $specialRequest): array {
             $cycle = $this->currentCycle($db);
             $next = $this->pick($db, $cycle);
             if ($next === null) {
                 throw new DomainException('No vehicle is available right now.');
             }
 
-            // F0 and Non-AC can be served by any vehicle.
-            $needCapacity = $capacity !== 'F0' ? $capacity : null;
+            // Only filter by capacity when Special Request is explicitly enabled.
+            $needCapacity = $specialRequest ? $capacity : null;
             $needAc = $actype === 'AC' ? $actype : null;
 
             $special = ($needCapacity !== null && $next['capacity'] !== $needCapacity)
@@ -73,7 +94,8 @@ class CycleService
 
             $vehicle = $special ? $this->pick($db, $cycle, $needCapacity, $needAc) : $next;
             if ($vehicle === null) {
-                throw new DomainException(trim("No {$needAc} {$needCapacity} vehicle is available right now."));
+                $wanted = implode(' ', array_filter([$needAc, $needCapacity]));
+                throw new DomainException("No {$wanted} vehicle is available right now.");
             }
 
             $vrc = (int) $vehicle['effective_vrc'] + 1;
@@ -90,11 +112,19 @@ class CycleService
         });
     }
 
-    /** Record that a vehicle is back from its trip. */
-    public function checkIn(int $turnId, string $operator, string $method = 'MANUAL'): void
+    /**
+     * Record that a vehicle is back from its trip.
+     *
+     * @return int|null New activation_log ID, or null if the turn is not currently on a trip.
+     */
+    public function checkIn(int $turnId, string $operator, string $method = 'MANUAL'): ?int
     {
-        $this->locked(function (PDO $db) use ($turnId, $operator, $method): void {
-            ActivationLog::create([
+        return $this->locked(function (PDO $db) use ($turnId, $operator, $method): ?int {
+            if (!$this->hasOpenTrip($db, $turnId)) {
+                return null;
+            }
+
+            return ActivationLog::create([
                 'turn_id'         => $turnId,
                 'activation_date' => date('Y-m-d'),
                 'activation_time' => date('H:i:s'),
@@ -115,15 +145,23 @@ class CycleService
              FROM vehicle v
              JOIN turn t ON t.turn_id = v.turn_id
              JOIN billdetail b ON b.turn_id = v.turn_id
-             WHERE b.bdate >= CURDATE() - INTERVAL 1 DAY
-               AND COALESCE(b.CancelState, 'N') <> 'Y'
-               AND NOT EXISTS (
-                   SELECT 1 FROM activation_log a
-                   WHERE a.turn_id = b.turn_id AND a.method <> 'PAYMENT'
-                     AND TIMESTAMP(a.activation_date, a.activation_time) >= TIMESTAMP(b.bdate, b.btime))
+             WHERE " . self::OPEN_TRIP_WHERE . "
              GROUP BY v.turn_id, t.turn_no, v.registration_no
              ORDER BY left_at"
         )->fetchAll();
+    }
+
+    private function hasOpenTrip(PDO $db, int $turnId): bool
+    {
+        $stmt = $db->prepare(
+            "SELECT 1 FROM billdetail b
+             WHERE b.turn_id = ?
+               AND " . self::OPEN_TRIP_WHERE . "
+             LIMIT 1"
+        );
+        $stmt->execute([$turnId]);
+
+        return $stmt->fetchColumn() !== false;
     }
 
     /** Cycle number of the latest normal (not special) assignment. */
@@ -143,7 +181,7 @@ class CycleService
     {
         // A vehicle that missed whole cycles is owed only the current one.
         $floor = $cycle - 1;
-        $sql = "SELECT v.vehicle_id, v.turn_id, v.registration_no, v.actype, vt.capacity,
+        $sql = "SELECT v.vehicle_id, v.turn_id, v.registration_no, v.actype, vt.type_name, vt.capacity,
                        t.turn_no, r.src, COALESCE(r.src_count, 0) AS src_count,
                        GREATEST(COALESCE(r.vrc, 0), {$floor}) AS effective_vrc"
             . self::AVAILABLE;

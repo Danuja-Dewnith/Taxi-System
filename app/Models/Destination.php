@@ -7,11 +7,11 @@ namespace App\Models;
 use Core\Model;
 
 /**
- * Maps to the `Destination` table in the `taxi_f` database (zero raw SQL).
+ * Maps to the `destination` table in the `taxi_f` database (zero raw SQL).
  */
 class Destination extends Model
 {
-    protected static string $table = 'Destination';
+    protected static string $table = 'destination';
     protected static string $primaryKey = 'id';
 
     /** @var array<int, string> */

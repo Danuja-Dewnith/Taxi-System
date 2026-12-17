@@ -1,5 +1,110 @@
 /* Issue Bill to PAX: pop-up form, passenger rows, success panel and printable bill */
 
+/* ---- Next turn vehicle banner & special request toggle ----------------- */
+.pb-next-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 11px 14px;
+    border-radius: 12px;
+    border: 1px solid #cfe3f5;
+    background: var(--blue-soft);
+}
+
+.pb-next-bar.is-empty {
+    border-color: #f4c2bd;
+    background: #fff7f6;
+}
+
+.pb-next-bar.is-special {
+    border-color: #f0d37a;
+    background: var(--yellow-soft);
+}
+
+.pb-next-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.pb-next-info small {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.pb-next-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pb-next-main strong {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--navy);
+}
+
+.pb-next-bar.is-empty .pb-next-main strong {
+    color: #9e2f24;
+}
+
+.pb-next-chips {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.pb-special-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: #fff;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--navy);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+}
+
+.pb-special-toggle:hover {
+    border-color: var(--blue);
+}
+
+.pb-special-toggle input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--blue);
+    cursor: pointer;
+}
+
+#pbCapacity:disabled {
+    background: #f2f5f9;
+    color: var(--navy);
+    border-color: #d9e2ec;
+    cursor: not-allowed;
+    opacity: 0.9;
+}
+
+.pb-cap-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+}
+
 /* ---- Passenger rows ---------------------------------------------------- */
 .pb-pax-head,
 .pb-pax-row {

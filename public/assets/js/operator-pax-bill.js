@@ -41,15 +41,27 @@
 
   var csrf = app.dataset.csrf || '';
   var storeUrl = app.dataset.storeUrl || '';
+  var nextUrl = app.dataset.nextUrl || '';
   var F3 = parseFloat(app.dataset.f3) || 0;
   var DROP = parseFloat(app.dataset.drop) || 0;
   var MILE = parseFloat(app.dataset.mile) || 0;
   var MAX_PAX = parseInt(app.dataset.maxPassengers, 10) || 8;
+  var nextVehicle = null;
+  try {
+    nextVehicle = app.dataset.nextVehicle ? JSON.parse(app.dataset.nextVehicle) : null;
+  } catch (err) {
+    nextVehicle = null;
+  }
 
   var $ = function (id) { return document.getElementById(id); };
   var destination = $('pbDestination');
+  var nextBar = $('pbNextBar');
+  var nextText = $('pbNextVehicleText');
+  var nextChips = $('pbNextVehicleChips');
+  var specialRequest = $('pbSpecialRequest');
   var acType = $('pbAc');
   var capacity = $('pbCapacity');
+  var capacityHint = $('pbCapacityHint');
   var billType = $('pbBillType');
   var drops = $('pbDrops');
   var miles = $('pbMiles');
@@ -65,9 +77,86 @@
   var successBody = $('paxSuccess');
   var foot = $('paxFoot');
   var btnIssue = $('btnIssueBill');
+  var issuedAny = false;
 
   function money(n) {
     return 'LKR ' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function validCap(cap) {
+    var c = String(cap || '').toUpperCase().trim();
+    return ['F0', 'F1', 'F2', 'F3'].indexOf(c) !== -1 ? c : 'F0';
+  }
+
+  function makeChip(text, cls) {
+    var span = document.createElement('span');
+    span.className = 'chip ' + cls;
+    span.textContent = text;
+    return span;
+  }
+
+  function renderNextVehicle() {
+    if (!nextBar || !nextText || !nextChips) return;
+    nextBar.classList.toggle('is-empty', !nextVehicle);
+    nextChips.innerHTML = '';
+
+    if (nextVehicle) {
+      var turnNo = nextVehicle.turn_no || '';
+      var regNo = nextVehicle.registration_no || '';
+      nextText.textContent = turnNo && regNo ? (turnNo + ' · ' + regNo) : (turnNo || regNo || 'Next vehicle');
+      if (nextVehicle.type_name) {
+        nextChips.appendChild(makeChip(nextVehicle.type_name, 'muted'));
+      }
+      nextChips.appendChild(makeChip(validCap(nextVehicle.capacity), 'pax'));
+      if (nextVehicle.actype) {
+        nextChips.appendChild(makeChip(nextVehicle.actype, 'reg'));
+      }
+    } else {
+      nextText.textContent = 'No active vehicle available in queue';
+    }
+  }
+
+  function syncCapacityLock() {
+    var isSpecial = Boolean(specialRequest && specialRequest.checked);
+    capacity.disabled = !isSpecial;
+    if (!isSpecial) {
+      capacity.value = nextVehicle ? validCap(nextVehicle.capacity) : 'F0';
+    }
+    if (nextBar) {
+      nextBar.classList.toggle('is-special', isSpecial);
+    }
+    if (capacityHint) {
+      if (isSpecial) {
+        capacityHint.textContent = 'Special request enabled — choose the required vehicle capacity.';
+      } else if (nextVehicle) {
+        capacityHint.textContent = 'Auto-set from ' + (nextVehicle.turn_no || 'next turn') + ' (' + validCap(nextVehicle.capacity) + '). Tick Special Request to change.';
+      } else {
+        capacityHint.textContent = 'No active vehicle in queue. Tick Special Request to choose a capacity.';
+      }
+    }
+    recalc();
+  }
+
+  function refreshNextVehicle() {
+    if (!nextUrl) return;
+    fetch(nextUrl, {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+      cache: 'no-store'
+    })
+      .then(function (res) {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then(function (body) {
+        if (!body || !body.ok) return;
+        nextVehicle = body.vehicle || null;
+        renderNextVehicle();
+        syncCapacityLock();
+      })
+      .catch(function () {
+        // Keep the last known nextVehicle if offline/transient error
+      });
   }
 
   // ---- open / close -------------------------------------------------------
@@ -76,10 +165,15 @@
     modal.hidden = false;
     modal.classList.add('open');
     document.body.style.overflow = 'hidden';
+    refreshNextVehicle();
     setTimeout(function () { destination.focus(); }, 30);
   }
 
   function closeModal() {
+    if (issuedAny) {
+      window.location.href = storeUrl || window.location.pathname;
+      return;
+    }
     modal.hidden = true;
     modal.classList.remove('open');
     document.body.style.overflow = '';
@@ -95,7 +189,7 @@
   if (btnOpen) btnOpen.addEventListener('click', function () { resetForm(); openModal(); });
   $('btnClosePaxModal').addEventListener('click', closeModal);
   $('btnCancelPax').addEventListener('click', closeModal);
-  $('btnIssueAnother').addEventListener('click', function () { resetForm(); showForm(); destination.focus(); });
+  $('btnIssueAnother').addEventListener('click', function () { resetForm(); showForm(); refreshNextVehicle(); destination.focus(); });
   modal.addEventListener('mousedown', function (ev) {
     if (ev.target === modal && successBody.hidden) closeModal();
   });
@@ -208,6 +302,9 @@
     el.addEventListener('input', recalc);
     el.addEventListener('change', recalc);
   });
+  if (specialRequest) {
+    specialRequest.addEventListener('change', syncCapacityLock);
+  }
 
   // ---- reset / validation ---------------------------------------------------
   function hideError() {
@@ -224,7 +321,7 @@
   function resetForm() {
     destination.value = '';
     acType.value = 'AC';
-    capacity.value = 'F0';
+    if (specialRequest) specialRequest.checked = false;
     billType.value = 'CASH';
     drops.value = '0';
     miles.value = '0';
@@ -233,7 +330,8 @@
     paxList.innerHTML = '';
     addPassenger(false);
     hideError();
-    recalc();
+    renderNextVehicle();
+    syncCapacityLock();
     btnIssue.disabled = false;
     btnIssue.querySelector('span').textContent = 'Issue Bill';
   }
@@ -270,6 +368,7 @@
       destination: destination.value,
       actype: acType.value,
       capacity: capacity.value,
+      special_request: Boolean(specialRequest && specialRequest.checked),
       bill_type: billType.value,
       ext_drops: parseInt(drops.value, 10) || 0,
       ext_miles: parseFloat(miles.value) || 0,
@@ -301,7 +400,12 @@
           btnIssue.querySelector('span').textContent = 'Issue Bill';
           return;
         }
+        issuedAny = true;
         var b = result.body;
+        if ('nextVehicle' in b) {
+          nextVehicle = b.nextVehicle || null;
+          renderNextVehicle();
+        }
         $('pbOkTitle').textContent = 'Bill #' + b.refNo + ' issued';
         $('pbOkText').textContent = 'Vehicle ' + b.vehicle + (b.special ? ' (special request)' : '') + ' · ' + b.destination + ' · ' + b.passengers + (b.passengers === 1 ? ' passenger' : ' passengers') + ' · ' + money(b.total);
         $('pbOkView').href = b.billUrl + '?print=1';
@@ -320,5 +424,6 @@
   resetForm();
   if (!modal.hidden) {
     document.body.style.overflow = 'hidden';
+    refreshNextVehicle();
   }
 })();

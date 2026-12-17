@@ -12,6 +12,7 @@
  * @var array<string, string> $destNames
  * @var array<int, array<string, mixed>> $turns
  * @var array<int, string> $turnLabels
+ * @var array<string, mixed>|null $nextVehicle
  * @var array{bills: int, revenue: float, passengers: int, cancelled: int} $stats
  * @var string|null $dbError
  * @var bool $openCreate
@@ -37,6 +38,10 @@ $destinations = $destinations ?? [];
 $destNames = $destNames ?? [];
 $turns = $turns ?? [];
 $turnLabels = $turnLabels ?? [];
+$nextVehicle = is_array($nextVehicle ?? null) ? $nextVehicle : null;
+$nextCap = in_array((string) ($nextVehicle['capacity'] ?? ''), ['F0', 'F1', 'F2', 'F3'], true)
+    ? (string) $nextVehicle['capacity']
+    : 'F0';
 $stats = $stats ?? ['bills' => 0, 'revenue' => 0.0, 'passengers' => 0, 'cancelled' => 0];
 $dbError = $dbError ?? null;
 $openCreate = !empty($openCreate);
@@ -137,26 +142,12 @@ $money = static fn($v): string => number_format((float) $v, 2);
                 </article>
             </section>
 
-            <section class="card table-card">
-                <div class="table-head">
-                    <div>
-                        <h3>Recent Bills</h3>
-                        <p>Latest <?= count($bills) ?> bills. Search by bill number, passenger name or destination.</p>
-                    </div>
-                    <div class="filters">
-                        <label class="filter-search">
-                            <?= $icon('search') ?>
-                            <input type="search" id="pbFilter" placeholder="Search bills..." aria-label="Search bills">
-                        </label>
-                    </div>
-                </div>
-
-                            <?php if (!empty($onTrip)): ?>
+            <?php if (!empty($onTrip)): ?>
                 <section class="card table-card">
                     <div class="table-head">
                         <div>
                             <h3>Vehicles on Trip</h3>
-                            <p>Check a vehicle in when it returns so it can receive bills again.</p>
+                            <p>Check a vehicle in when it returns so it can receive bills again. Unchecked trips clear automatically after <?= \App\Services\CycleService::OPEN_TRIP_HOURS ?> hours.</p>
                         </div>
                     </div>
                     <div class="table-wrap">
@@ -182,6 +173,20 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     </div>
                 </section>
             <?php endif; ?>
+
+            <section class="card table-card">
+                <div class="table-head">
+                    <div>
+                        <h3>Recent Bills</h3>
+                        <p>Latest <?= count($bills) ?> bills. Search by bill number, passenger name or destination.</p>
+                    </div>
+                    <div class="filters">
+                        <label class="filter-search">
+                            <?= $icon('search') ?>
+                            <input type="search" id="pbFilter" placeholder="Search bills..." aria-label="Search bills">
+                        </label>
+                    </div>
+                </div>
 
                 <?php if ($bills === []): ?>
                     <div class="empty-box">
@@ -252,6 +257,8 @@ $money = static fn($v): string => number_format((float) $v, 2);
          id="paxBillApp"
          data-csrf="<?= $e($csrfToken) ?>"
          data-store-url="<?= $e($url('/operator/pax-bill')) ?>"
+         data-next-url="<?= $e($url('/operator/pax-bill/next-vehicle')) ?>"
+         data-next-vehicle="<?= $e((string) json_encode($nextVehicle, JSON_UNESCAPED_UNICODE)) ?>"
          data-f3="<?= $e((string) $pricing['f3']) ?>"
          data-drop="<?= $e((string) $pricing['drop']) ?>"
          data-mile="<?= $e((string) $pricing['mile']) ?>"
@@ -295,6 +302,36 @@ $money = static fn($v): string => number_format((float) $v, 2);
                         <?php endif; ?>
                     </div>
 
+                    <div class="field span2">
+                        <div class="pb-next-bar<?= $nextVehicle === null ? ' is-empty' : '' ?>" id="pbNextBar">
+                            <div class="pb-next-info">
+                                <small>Next Turn Vehicle</small>
+                                <div class="pb-next-main">
+                                    <strong id="pbNextVehicleText">
+                                        <?php if ($nextVehicle !== null): ?>
+                                            <?= $e((string) ($nextVehicle['turn_no'] ?? '')) ?> · <?= $e((string) ($nextVehicle['registration_no'] ?? '')) ?>
+                                        <?php else: ?>
+                                            No active vehicle available in queue
+                                        <?php endif; ?>
+                                    </strong>
+                                    <span class="pb-next-chips" id="pbNextVehicleChips">
+                                        <?php if ($nextVehicle !== null): ?>
+                                            <?php if (!empty($nextVehicle['type_name'])): ?>
+                                                <span class="chip muted"><?= $e((string) $nextVehicle['type_name']) ?></span>
+                                            <?php endif; ?>
+                                            <span class="chip pax"><?= $e($nextCap) ?></span>
+                                            <span class="chip reg"><?= $e((string) ($nextVehicle['actype'] ?? '')) ?></span>
+                                        <?php endif; ?>
+                                    </span>
+                                </div>
+                            </div>
+                            <label class="pb-special-toggle" for="pbSpecialRequest">
+                                <input type="checkbox" id="pbSpecialRequest">
+                                <span>Special Request</span>
+                            </label>
+                        </div>
+                    </div>
+
                     <div class="field">
                         <label class="lbl" for="pbAc">Taxi Type <span class="req">*</span></label>
                         <select id="pbAc">
@@ -305,12 +342,13 @@ $money = static fn($v): string => number_format((float) $v, 2);
 
                     <div class="field">
                         <label class="lbl" for="pbCapacity">Capacity <span class="req">*</span></label>
-                        <select id="pbCapacity">
-                            <option value="F0">F0</option>
-                            <option value="F1">F1</option>
-                            <option value="F2">F2</option>
-                            <option value="F3">F3 (+ LKR <?= $e(number_format($pricing['f3'], 0)) ?>)</option>
+                        <select id="pbCapacity" disabled>
+                            <option value="F0"<?= $nextCap === 'F0' ? ' selected' : '' ?>>F0</option>
+                            <option value="F1"<?= $nextCap === 'F1' ? ' selected' : '' ?>>F1</option>
+                            <option value="F2"<?= $nextCap === 'F2' ? ' selected' : '' ?>>F2</option>
+                            <option value="F3"<?= $nextCap === 'F3' ? ' selected' : '' ?>>F3 (+ LKR <?= $e(number_format($pricing['f3'], 0)) ?>)</option>
                         </select>
+                        <small class="pb-cap-hint" id="pbCapacityHint">Auto-set from next turn vehicle. Tick Special Request to change.</small>
                     </div>
 
                     <div class="field">

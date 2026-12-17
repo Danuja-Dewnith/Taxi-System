@@ -1,7 +1,7 @@
 USE `taxi_f`;
 
 -- Adds the 5 sample destinations (safe to run more than once).
-INSERT INTO `Destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`)
+INSERT INTO `destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`)
 SELECT v.desNO, v.name, v.price, v.acprice, v.desttype, v.names, v.namet
 FROM (
     SELECT 'DES01' AS desNO, 'Colombo Fort' AS name, 4200.0000 AS price, 4800.0000 AS acprice, 'CITY' AS desttype, 'Colombo Fort (SI)' AS names, 'Colombo Fort (TA)' AS namet
@@ -10,6 +10,6 @@ FROM (
     UNION ALL SELECT 'DES04', 'Kandy City Center', 13500.0000, 15500.0000, 'LONG', 'Kandy (SI)',    'Kandy (TA)'
     UNION ALL SELECT 'DES05', 'Galle Fort',        16800.0000, 19200.0000, 'LONG', 'Galle (SI)',    'Galle (TA)'
 ) v
-WHERE NOT EXISTS (SELECT 1 FROM `Destination` d WHERE d.desNO = v.desNO);
+WHERE NOT EXISTS (SELECT 1 FROM `destination` d WHERE d.desNO = v.desNO);
 
-SELECT desNO, name, price, acprice FROM `Destination`;
+SELECT desNO, name, price, acprice FROM `destination`;

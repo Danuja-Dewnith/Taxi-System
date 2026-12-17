@@ -66,8 +66,8 @@ $router->get('/operator/dashboard', [OperatorController::class, 'dashboard']);
 // Protected operator sub-sections & registration pages
 $router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
+$router->get('/operator/pax-bill/next-vehicle', [OperatorController::class, 'nextPaxVehicle']);
 $router->post('/operator/pax-bill', [OperatorController::class, 'storePaxBill']);
-$router->post('/operator/pax-bill/check-in', [OperatorController::class, 'checkInVehicle']);
 $router->post('/operator/check-in', [OperatorController::class, 'checkInVehicle']);
 $router->get('/operator/manual-payment', [OperatorController::class, 'manualPayment']);
 $router->post('/operator/manual-payment/lookup', [OperatorController::class, 'lookupManualPaymentOwner']);

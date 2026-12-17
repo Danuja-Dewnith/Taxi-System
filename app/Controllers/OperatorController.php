@@ -262,14 +262,18 @@ class OperatorController extends Controller
         $destinations = [];
         $turns = [];
         $onTrip = [];
+        $nextVehicle = null;
         $dbError = null;
 
 
         try {
             $destinations = Destination::allDestinations();
             $turns = Turn::activeTurns();
-            $onTrip = (new CycleService())->onTrip();
-            $bills = BillDetail::recent(100);            $passengersByRef = Pasenger::groupByRefNos(array_map(
+            $cycleService = new CycleService();
+            $onTrip = $cycleService->onTrip();
+            $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+            $bills = BillDetail::recent(100);
+            $passengersByRef = Pasenger::groupByRefNos(array_map(
                 static fn(array $b): int => (int) ($b['refNo'] ?? 0),
                 $bills
             ));
@@ -319,6 +323,7 @@ class OperatorController extends Controller
             'turns' => $turns,
             'turnLabels' => $turnLabels,
             'onTrip' => $onTrip,
+            'nextVehicle' => $nextVehicle,
             'stats' => $stats,
             'dbError' => $dbError,
             'openCreate' => $openCreate,
@@ -329,6 +334,45 @@ class OperatorController extends Controller
                 'maxPassengers' => BillPricing::MAX_PASSENGERS,
             ],
         ], null);
+    }
+
+    /**
+     * JSON: peek at the next available vehicle in the normal turn queue.
+     */
+    public function nextPaxVehicle(): void
+    {
+        $operator = $this->requireOperatorJsonAuth();
+        if ($operator === null) {
+            return;
+        }
+
+        try {
+            $vehicle = $this->formatNextVehicle((new CycleService())->peekNext());
+            $this->json(['ok' => true, 'vehicle' => $vehicle]);
+        } catch (PDOException|RuntimeException $exception) {
+            $this->json(['ok' => false, 'error' => 'Could not load the next turn vehicle.'], 500);
+        }
+    }
+
+    /**
+     * @param array<string, mixed>|null $row
+     * @return array<string, mixed>|null
+     */
+    private function formatNextVehicle(?array $row): ?array
+    {
+        if ($row === null) {
+            return null;
+        }
+
+        return [
+            'vehicle_id' => (int) ($row['vehicle_id'] ?? 0),
+            'turn_id' => (int) ($row['turn_id'] ?? 0),
+            'turn_no' => (string) ($row['turn_no'] ?? ''),
+            'registration_no' => (string) ($row['registration_no'] ?? ''),
+            'type_name' => (string) ($row['type_name'] ?? ''),
+            'capacity' => strtoupper(trim((string) ($row['capacity'] ?? 'F0'))),
+            'actype' => strtoupper(trim((string) ($row['actype'] ?? 'AC'))),
+        ];
     }
 
     /**
@@ -349,9 +393,9 @@ class OperatorController extends Controller
 
         $desNo = trim((string) ($body['destination'] ?? ''));
         $actype = strtoupper(trim((string) ($body['actype'] ?? '')));
+        $specialRequest = filter_var($body['special_request'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $capacity = strtoupper(trim((string) ($body['capacity'] ?? '')));
         $billType = strtoupper(trim((string) ($body['bill_type'] ?? 'CASH')));
-        $turnId = isset($body['turn_id']) && is_numeric($body['turn_id']) ? (int) $body['turn_id'] : 0;
         $extDropsRaw = $body['ext_drops'] ?? 0;
         $extMilesRaw = $body['ext_miles'] ?? 0;
         $bagsRaw = $body['bags'] ?? 0;
@@ -366,9 +410,13 @@ class OperatorController extends Controller
             $this->json(['error' => 'Please choose AC or Non-AC.'], 422);
             return;
         }
-        if (!in_array($capacity, BillPricing::CAPACITIES, true)) {
-            $this->json(['error' => 'Please select a capacity (F0 - F3).'], 422);
-            return;
+        if ($specialRequest) {
+            if (!in_array($capacity, BillPricing::CAPACITIES, true)) {
+                $this->json(['error' => 'Please select a capacity (F0 - F3) for this special request.'], 422);
+                return;
+            }
+        } elseif (!in_array($capacity, BillPricing::CAPACITIES, true)) {
+            $capacity = 'F0';
         }
         if (!in_array($billType, BillPricing::BILL_TYPES, true)) {
             $this->json(['error' => 'Please select a valid payment type.'], 422);
@@ -435,14 +483,13 @@ class OperatorController extends Controller
                 return;
             }
 
-            $pricing = BillPricing::calculate($destination, $actype, $capacity, $extDrops, $extMiles);
-            if ($pricing['total'] <= 0) {
+            $basePricing = BillPricing::calculate($destination, $actype, 'F0', 0, 0.0);
+            if ($basePricing['base'] <= 0) {
                 $this->json(['error' => 'This destination has no price set. Please contact the supervisor.'], 422);
                 return;
             }
 
-            $billData = [
-                'price' => $pricing['total'],
+            $billBaseData = [
                 'operator' => mb_substr((string) ($operator['username'] ?? 'operator'), 0, 50),
                 'extMiles' => $extMiles,
                 'extDrops' => $extDrops,
@@ -455,20 +502,53 @@ class OperatorController extends Controller
                 'NoOfPassenger' => count($passengers),
                 'NoOfBages' => $bags,
                 'Remarks' => $remarks !== '' ? $remarks : null,
-                'capacity' => $capacity,
             ];
 
-            $result = (new CycleService())->dispatch(
+            $cycleService = new CycleService();
+            $finalCapacity = $capacity;
+            $finalPricing = $basePricing;
+
+            $result = $cycleService->dispatch(
                 $capacity,
                 $actype,
-                static fn(array $vehicle, callable $advanceCycle): int => BillDetail::issue(
-                    ['turn_id' => (int) $vehicle['turn_id']] + $billData,
+                static function (array $vehicle, callable $advanceCycle) use (
+                    $destination,
+                    $actype,
+                    $capacity,
+                    $specialRequest,
+                    $extDrops,
+                    $extMiles,
+                    $billBaseData,
                     $passengers,
-                    $advanceCycle
-                )
+                    &$finalCapacity,
+                    &$finalPricing
+                ): int {
+                    $assignedCap = strtoupper(trim((string) ($vehicle['capacity'] ?? '')));
+                    $finalCapacity = $specialRequest
+                        ? $capacity
+                        : (in_array($assignedCap, BillPricing::CAPACITIES, true) ? $assignedCap : 'F0');
+                    $finalPricing = BillPricing::calculate($destination, $actype, $finalCapacity, $extDrops, $extMiles);
+
+                    return BillDetail::issue(
+                        [
+                            'turn_id' => (int) $vehicle['turn_id'],
+                            'price' => $finalPricing['total'],
+                            'capacity' => $finalCapacity,
+                        ] + $billBaseData,
+                        $passengers,
+                        $advanceCycle
+                    );
+                },
+                $specialRequest
             );
             $refNo = $result['refNo'];
             $assigned = $result['vehicle']['turn_no'] . ' · ' . $result['vehicle']['registration_no'];
+            $nextVehicle = null;
+            try {
+                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+            } catch (PDOException|RuntimeException $peekEx) {
+                $nextVehicle = null;
+            }
 
             $this->logActivity(
                 $operator,
@@ -476,17 +556,19 @@ class OperatorController extends Controller
                 'Bills',
                 'billdetail',
                 $refNo,
-                sprintf('Issued PAX bill #%d to %s (%d passenger%s, LKR %s)', $refNo, (string) ($destination['name'] ?? $desNo), count($passengers), count($passengers) === 1 ? '' : 's', number_format($pricing['total'], 2)),
+                sprintf('Issued PAX bill #%d to %s (%d passenger%s, LKR %s)', $refNo, (string) ($destination['name'] ?? $desNo), count($passengers), count($passengers) === 1 ? '' : 's', number_format($finalPricing['total'], 2)),
                 null,
-                ['destination' => $desNo, 'actype' => $actype, 'capacity' => $capacity, 'passengers' => count($passengers), 'price' => $pricing['total']]
+                ['destination' => $desNo, 'actype' => $actype, 'capacity' => $finalCapacity, 'special_request' => $specialRequest, 'passengers' => count($passengers), 'price' => $finalPricing['total']]
             );
 
             $this->json([
                 'ok' => true,
                 'refNo' => $refNo,
                 'vehicle' => $assigned,
+                'capacity' => $finalCapacity,
                 'special' => $result['special'],
-                'total' => $pricing['total'],
+                'nextVehicle' => $nextVehicle,
+                'total' => $finalPricing['total'],
                 'passengers' => count($passengers),
                 'destination' => (string) ($destination['name'] ?? $desNo),
                 'billUrl' => $this->url('/operator/bills/' . $refNo),
@@ -512,16 +594,35 @@ class OperatorController extends Controller
         }
 
         $turnId = (int) ($_POST['turn_id'] ?? 0);
+        $turn = null;
+        $activationId = null;
         try {
-            if (Turn::findById($turnId) === null) {
+            $turn = Turn::findById($turnId);
+            if ($turn === null) {
                 $this->redirect('/operator/pax-bill', 'error', 'Turn not found.');
             }
-            (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'));
+            $activationId = (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'));
         } catch (DomainException $exception) {
             $this->redirect('/operator/pax-bill', 'error', $exception->getMessage());
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect('/operator/pax-bill', 'error', 'Check-in could not be saved.');
         }
+
+        if ($activationId === null) {
+            $this->redirect('/operator/pax-bill', 'info', 'Vehicle is already checked in.');
+        }
+
+        $turnLabel = (string) ($turn['turn_no'] ?? $turn['turn_name'] ?? ('#' . $turnId));
+        $this->logActivity(
+            $operator,
+            'CHECK_IN',
+            'Bills',
+            'activation_log',
+            $activationId,
+            "Checked in turn {$turnLabel} from trip.",
+            null,
+            ['turn_id' => $turnId, 'turn_no' => (string) ($turn['turn_no'] ?? ''), 'method' => 'MANUAL']
+        );
 
         $this->redirect('/operator/pax-bill', 'success', 'Vehicle checked in.');
     }
@@ -2910,9 +3011,68 @@ class OperatorController extends Controller
         $this->comingSoon('Sale End');
     }
 
+    /**
+     * Bill History: searchable, filterable list of issued and cancelled PAX bills.
+     */
     public function bills(): void
     {
-        $this->comingSoon('Bill History');
+        $operator = $this->requireRole('operator');
+
+        $bills = [];
+        $totalCount = 0;
+        $passengersByRef = [];
+        $destNames = [];
+        $turnLabels = [];
+        $dbError = null;
+
+        try {
+            $bills = BillDetail::recent(500);
+            $totalCount = BillDetail::countAll();
+            $passengersByRef = Pasenger::groupByRefNos(array_map(
+                static fn(array $b): int => (int) ($b['refNo'] ?? 0),
+                $bills
+            ));
+            $destNames = Destination::nameMapByDesNo();
+            foreach (Turn::allTurns() as $t) {
+                $tId = (int) ($t['turn_id'] ?? 0);
+                if ($tId > 0) {
+                    $turnLabels[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? ''));
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            $dbError = 'Bills could not be loaded: ' . $exception->getMessage();
+        }
+
+        $stats = ['total' => count($bills), 'issued' => 0, 'cancelled' => 0, 'revenue' => 0.0];
+        $dateOptionsMap = [];
+        foreach ($bills as $b) {
+            $bdate = trim((string) ($b['bdate'] ?? ''));
+            if ($bdate !== '') {
+                $ts = strtotime($bdate);
+                if ($ts !== false) {
+                    $dateOptionsMap[date('d M Y', $ts)] = true;
+                }
+            }
+            if (strtoupper(trim((string) ($b['CancelState'] ?? 'N'))) === 'Y') {
+                $stats['cancelled']++;
+                continue;
+            }
+            $stats['issued']++;
+            $stats['revenue'] += (float) ($b['price'] ?? 0);
+        }
+
+        $this->render('operator/bills', $this->operatorHeaderMeta($operator) + [
+            'title' => 'Bill History',
+            'activeNav' => 'bills',
+            'bills' => $bills,
+            'totalCount' => $totalCount,
+            'passengersByRef' => $passengersByRef,
+            'destNames' => $destNames,
+            'turnLabels' => $turnLabels,
+            'dateOptions' => array_keys($dateOptionsMap),
+            'stats' => $stats,
+            'dbError' => $dbError,
+        ], null);
     }
 
     /**

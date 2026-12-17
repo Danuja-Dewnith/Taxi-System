@@ -1261,14 +1261,29 @@ class OperatorController extends Controller
             $dbError = 'Database is unavailable or schema mismatch detected: ' . $exception->getMessage();
         }
 
+        // One owner = one driver: remember which driver each owner already has.
+        $driverByOwner = [];
+        foreach ($driversRaw as $d) {
+            $dOwner = (int) ($d['owner_id'] ?? 0);
+            if ($dOwner > 0) {
+                $driverByOwner[$dOwner] = ['driver_id' => (int) ($d['driver_id'] ?? 0), 'name' => (string) ($d['name'] ?? '')];
+            }
+        }
+
         $ownerMap = [];
         $ownerOptions = [];
+        $freeOwnerOptions = [];
+        $ownerDriverInfo = [];
         foreach ($ownersRaw as $o) {
             $oId = (int) ($o['owner_id'] ?? 0);
             $oName = (string) ($o['name'] ?? '');
             if ($oId > 0) {
                 $ownerMap[$oId] = $oName;
                 $ownerOptions[(string) $oId] = $oName . ' (#' . $oId . ')';
+                if (!isset($driverByOwner[$oId])) {
+                    $freeOwnerOptions[(string) $oId] = $ownerOptions[(string) $oId];
+                }
+                $ownerDriverInfo[(string) $oId] = $driverByOwner[$oId] ?? null;
             }
         }
 
@@ -1311,6 +1326,8 @@ class OperatorController extends Controller
         $openCreate = isset($_GET['modal']) && $_GET['modal'] === 'create';
 
         $this->render('operator/drivers', array_merge($meta, [
+            'freeOwnerOptions' => $freeOwnerOptions,
+            'ownerDriverInfo' => $ownerDriverInfo,
             'title' => 'Drivers Management',
             'records' => $records,
             'ownerOptions' => $ownerOptions,
@@ -1557,6 +1574,14 @@ class OperatorController extends Controller
             if (Owner::findById($ownerId) === null) {
                 $this->redirect('/operator/drivers?modal=create', 'error', 'Selected owner does not exist. Please register an owner first.');
             }
+            $ownersDriver = Driver::otherDriverForOwner($ownerId);
+            if ($ownersDriver !== null) {
+                $this->redirect(
+                    '/operator/drivers?modal=create',
+                    'error',
+                    'This owner already has a driver (' . (string) ($ownersDriver['name'] ?? '#' . $ownersDriver['driver_id']) . '). Each owner can have only one driver.'
+                );
+            }
             if (Driver::findByNic($nic) !== null) {
                 $this->redirect('/operator/drivers?modal=create', 'error', "A driver with NIC {$nic} is already registered.");
             }
@@ -1745,6 +1770,14 @@ class OperatorController extends Controller
             if ($ownerId > 0) {
                 if (Owner::findById($ownerId) === null) {
                     $this->redirect('/operator/drivers', 'error', 'Selected owner does not exist.');
+                }
+                $ownersDriver = Driver::otherDriverForOwner($ownerId, $driverId);
+                if ($ownersDriver !== null) {
+                    $this->redirect(
+                        '/operator/drivers',
+                        'error',
+                        'That owner already has a driver (' . (string) ($ownersDriver['name'] ?? '#' . $ownersDriver['driver_id']) . '). Each owner can have only one driver.'
+                    );
                 }
                 $payload['owner_id'] = $ownerId;
             }
@@ -2018,6 +2051,19 @@ class OperatorController extends Controller
         }
         $vehicleTypesList = VehicleType::groupByTypeName($vehicleTypesRaw);
 
+        // One owner = one vehicle, one turn = one vehicle: remember which vehicle already uses each.
+        $vehicleByOwner = [];
+        $vehicleByTurn = [];
+        foreach ($vehiclesRaw as $v) {
+            $taken = ['vehicle_id' => (int) ($v['vehicle_id'] ?? 0), 'plate' => (string) ($v['registration_no'] ?? '')];
+            if ((int) ($v['owner_id'] ?? 0) > 0) {
+                $vehicleByOwner[(int) $v['owner_id']] = $taken;
+            }
+            if ((int) ($v['turn_id'] ?? 0) > 0) {
+                $vehicleByTurn[(int) $v['turn_id']] = $taken;
+            }
+        }
+
         $ownerMap = [];
         $ownersList = [];
         $ownerOptions = [];
@@ -2030,7 +2076,13 @@ class OperatorController extends Controller
             $oNic = (string) ($o['nic_number'] ?? '');
             $ownerMap[$oId] = $oName;
             $ownerOptions[(string) $oId] = $oName;
-            $ownersList[] = ['id' => $oId, 'name' => $oName, 'nic' => $oNic];
+            $ownersList[] = [
+                'id' => $oId,
+                'name' => $oName,
+                'nic' => $oNic,
+                'vehicle_id' => $vehicleByOwner[$oId]['vehicle_id'] ?? 0,
+                'vehicle_plate' => $vehicleByOwner[$oId]['plate'] ?? '',
+            ];
         }
 
         $driverMap = [];
@@ -2073,6 +2125,8 @@ class OperatorController extends Controller
                 'turn_no' => $tNo,
                 'turn_code' => $tCode,
                 'turn_name' => $tName,
+                'vehicle_id' => $vehicleByTurn[$tId]['vehicle_id'] ?? 0,
+                'vehicle_plate' => $vehicleByTurn[$tId]['plate'] ?? '',
             ];
         }
 
@@ -2278,6 +2332,11 @@ class OperatorController extends Controller
                 $this->redirect('/operator/vehicles?modal=create', 'error', 'Selected turn does not exist.');
             }
 
+            $oneToOneError = $this->vehicleAssignmentError($ownerId, $driverId, $turnId, 0);
+            if ($oneToOneError !== null) {
+                $this->redirect('/operator/vehicles?modal=create', 'error', $oneToOneError);
+            }
+
             $pdo = Database::connection();
             if ($pdo === null) {
                 throw new RuntimeException('Database connection unavailable.');
@@ -2432,6 +2491,11 @@ class OperatorController extends Controller
 
             if ($turnId > 0 && Turn::findById($turnId) === null) {
                 $this->redirect('/operator/vehicles', 'error', 'Selected turn does not exist.');
+            }
+
+            $oneToOneError = $this->vehicleAssignmentError($ownerId, $driverId, $turnId, $vehicleId);
+            if ($oneToOneError !== null) {
+                $this->redirect('/operator/vehicles', 'error', $oneToOneError);
             }
 
             $currentVehicle = Vehicle::findById($vehicleId);
@@ -2649,6 +2713,30 @@ class OperatorController extends Controller
             : strlen($digits) >= 8 && strlen($digits) <= 15;
         if (preg_match('/^\+[\d ]+$/', $formatted) !== 1 || !$lengthOk) {
             return $label . ' is not valid. Enter a 9-digit number after +94 (digits only), e.g. 77 123 4567 or 077 123 4567.';
+        }
+        return null;
+    }
+
+    /**
+     * One owner = one vehicle + one driver, and each turn belongs to one vehicle.
+     * Returns an error message if the owner, driver or turn is already used by another vehicle.
+     */
+    private function vehicleAssignmentError(int $ownerId, int $driverId, int $turnId, int $exceptVehicleId): ?string
+    {
+        $other = Vehicle::otherVehicleForOwner($ownerId, $exceptVehicleId);
+        if ($other !== null) {
+            return 'This owner already has a vehicle (' . (string) ($other['registration_no'] ?? '#' . $other['vehicle_id'])
+                . '). Each owner can have only one vehicle.';
+        }
+        $other = Vehicle::otherVehicleForDriver($driverId, $exceptVehicleId);
+        if ($other !== null) {
+            return 'This driver is already assigned to vehicle ' . (string) ($other['registration_no'] ?? '#' . $other['vehicle_id'])
+                . '. Each driver can drive only one vehicle.';
+        }
+        $other = Vehicle::otherVehicleForTurn($turnId, $exceptVehicleId);
+        if ($other !== null) {
+            return 'That turn is already used by vehicle ' . (string) ($other['registration_no'] ?? '#' . $other['vehicle_id'])
+                . '. Each turn belongs to one vehicle; leave it blank to create a new turn.';
         }
         return null;
     }

@@ -63,6 +63,26 @@ class Driver extends Model
     }
 
     /**
+     * One owner may have only one driver. Returns the driver this owner already has
+     * (ignoring `$exceptDriverId`), or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function otherDriverForOwner(int $ownerId, int $exceptDriverId = 0): ?array
+    {
+        if ($ownerId <= 0) {
+            return null;
+        }
+        $query = self::query()
+            ->select(['driver_id', 'owner_id', 'name'])
+            ->where('owner_id', $ownerId);
+        if ($exceptDriverId > 0) {
+            $query->where('driver_id', '!=', $exceptDriverId);
+        }
+        return $query->first();
+    }
+
+    /**
      * Insert a new driver and return the auto-increment `driver_id`.
      *
      * @param array<string, mixed> $attributes

@@ -420,6 +420,91 @@
       });
   });
 
+  // ---- RFID scan to reactivate an inactive turn into the cycle --------------
+  var rfidForm = $('pbRfidForm');
+  var rfidInput = $('pbRfidInput');
+  var rfidBtn = $('btnRfidActivate');
+  var rfidMsg = $('pbRfidMsg');
+  var onTripWrap = $('pbOnTripWrap');
+  var onTripTable = $('pbOnTripTable');
+  var onTripEmpty = $('pbOnTripEmpty');
+
+  function showRfidMessage(type, text) {
+    if (!rfidMsg) return;
+    rfidMsg.className = 'pb-rfid-msg is-' + type;
+    rfidMsg.textContent = text;
+    rfidMsg.hidden = false;
+  }
+
+  function removeInactiveTurnRow(turnId) {
+    if (!onTripTable || !turnId) return;
+    var row = onTripTable.querySelector('tbody tr[data-turn-id="' + String(turnId) + '"]');
+    if (row && row.parentNode) {
+      row.parentNode.removeChild(row);
+    }
+    var remaining = onTripTable.querySelectorAll('tbody tr').length;
+    if (onTripWrap) onTripWrap.hidden = remaining === 0;
+    if (onTripEmpty) onTripEmpty.hidden = remaining > 0;
+  }
+
+  if (rfidForm && rfidInput && rfidBtn) {
+    var rfidUrl = rfidForm.dataset.rfidUrl || '';
+    var rfidCsrf = rfidForm.dataset.csrf || csrf;
+
+    rfidForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var code = (rfidInput.value || '').trim();
+      if (!code) {
+        showRfidMessage('error', 'Scan a vehicle RFID tag or enter a turn number / plate first.');
+        rfidInput.focus();
+        return;
+      }
+
+      rfidBtn.disabled = true;
+      rfidBtn.querySelector('span').textContent = 'Activating…';
+
+      fetch(rfidUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-Token': rfidCsrf
+        },
+        body: JSON.stringify({ code: code, _token: rfidCsrf })
+      })
+        .then(function (res) {
+          return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+        })
+        .then(function (result) {
+          var b = result.body || {};
+          if (!result.ok || !b.ok) {
+            showRfidMessage('error', b.error || 'Could not activate turn. Please verify the RFID tag or vehicle status.');
+            return;
+          }
+          if (b.already_active) {
+            showRfidMessage('info', b.message || ('Turn ' + (b.turn_no || '') + ' is already active.'));
+          } else {
+            showRfidMessage('success', b.message || ('Turn ' + (b.turn_no || '') + ' activated via RFID.'));
+            removeInactiveTurnRow(b.turn_id);
+          }
+          if ('nextVehicle' in b) {
+            nextVehicle = b.nextVehicle || null;
+            renderNextVehicle();
+            syncCapacityLock();
+          }
+          rfidInput.value = '';
+        })
+        .catch(function () {
+          showRfidMessage('error', 'Network error while activating turn via RFID. Please try again.');
+        })
+        .finally(function () {
+          rfidBtn.disabled = false;
+          rfidBtn.querySelector('span').textContent = 'Activate Turn';
+          rfidInput.focus();
+        });
+    });
+  }
+
   // ---- start ------------------------------------------------------------------
   resetForm();
   if (!modal.hidden) {

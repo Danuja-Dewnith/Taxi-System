@@ -59,7 +59,7 @@ class OperatorController extends Controller
             foreach (Turn::allTurns() as $t) {
                 $tId = (int) ($t['turn_id'] ?? 0);
                 if ($tId > 0) {
-                    $turnNameMap[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? $tId));
+                    $turnNameMap[$tId] = Turn::displayNo($t, '#' . $tId);
                 }
             }
 
@@ -268,7 +268,7 @@ class OperatorController extends Controller
 
         try {
             $destinations = Destination::allDestinations();
-            $turns = Turn::activeTurns();
+            $turns = Turn::allTurns();
             $cycleService = new CycleService();
             $onTrip = $cycleService->onTrip();
             $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
@@ -291,7 +291,10 @@ class OperatorController extends Controller
 
         $turnLabels = [];
         foreach ($turns as $t) {
-            $turnLabels[(int) ($t['turn_id'] ?? 0)] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? ''));
+            $tId = (int) ($t['turn_id'] ?? 0);
+            if ($tId > 0) {
+                $turnLabels[$tId] = Turn::displayNo($t, '#' . $tId);
+            }
         }
 
         $today = date('Y-m-d');
@@ -582,7 +585,140 @@ class OperatorController extends Controller
     }
 
     /**
-     * A vehicle is back from its trip and can receive bills again.
+     * JSON: scan a vehicle RFID tag (or turn code / plate) to reactivate an inactive turn into the cycle.
+     */
+    public function rfidActivateTurn(): void
+    {
+        $operator = $this->requireOperatorJsonAuth();
+        if ($operator === null) {
+            return;
+        }
+
+        $body = $this->readJsonBody();
+        if (!$this->verifyJsonCsrf($body)) {
+            $this->json(['ok' => false, 'error' => 'Session expired. Please refresh the page and try again.'], 419);
+            return;
+        }
+
+        $code = trim((string) ($body['code'] ?? $body['rfid_uid'] ?? ''));
+        if ($code === '') {
+            $this->json(['ok' => false, 'error' => 'Please scan a vehicle RFID tag or enter a turn number / plate.'], 422);
+            return;
+        }
+
+        try {
+            $cycleService = new CycleService();
+            $result = $cycleService->activateByScanCode(
+                $code,
+                (string) ($operator['username'] ?? 'operator'),
+                'RFID'
+            );
+
+            $nextVehicle = null;
+            try {
+                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+            } catch (PDOException|RuntimeException $peekEx) {
+                $nextVehicle = null;
+            }
+
+            if ($result['already_active']) {
+                $this->json([
+                    'ok' => true,
+                    'already_active' => true,
+                    'turn_id' => $result['turn_id'],
+                    'turn_no' => $result['turn_no'],
+                    'vehicle' => $result['registration_no'],
+                    'rfid_uid' => $result['rfid_uid'],
+                    'nextVehicle' => $nextVehicle,
+                    'message' => sprintf('Turn %s (%s) is already active in the cycle.', $result['turn_no'], $result['registration_no']),
+                ]);
+                return;
+            }
+
+            $this->logActivity(
+                $operator,
+                'RFID_ACTIVATE',
+                'Bills',
+                'activation_log',
+                $result['activation_id'],
+                sprintf('Activated turn %s (%s) via RFID scan.', $result['turn_no'], $result['registration_no']),
+                null,
+                [
+                    'turn_id' => $result['turn_id'],
+                    'turn_no' => $result['turn_no'],
+                    'registration_no' => $result['registration_no'],
+                    'rfid_uid' => $result['rfid_uid'],
+                    'scan_code' => $code,
+                    'method' => 'RFID',
+                ]
+            );
+
+            $this->json([
+                'ok' => true,
+                'already_active' => false,
+                'activation_id' => $result['activation_id'],
+                'turn_id' => $result['turn_id'],
+                'turn_no' => $result['turn_no'],
+                'vehicle' => $result['registration_no'],
+                'rfid_uid' => $result['rfid_uid'],
+                'nextVehicle' => $nextVehicle,
+                'message' => sprintf('Turn %s (%s) activated via RFID and returned to the cycle.', $result['turn_no'], $result['registration_no']),
+            ]);
+        } catch (DomainException $exception) {
+            $this->json(['ok' => false, 'error' => $exception->getMessage()], 422);
+        } catch (PDOException|RuntimeException $exception) {
+            $this->json(['ok' => false, 'error' => 'RFID activation could not be saved. Please try again.'], 500);
+        }
+    }
+
+    /**
+     * JSON API for external / hardware RFID gate readers (authenticates via X-RFID-Key header).
+     */
+    public function rfidGateActivate(): void
+    {
+        $configuredKey = trim((string) (getenv('RFID_API_KEY') ?: ''));
+        if ($configuredKey === '') {
+            $this->json(['ok' => false, 'error' => 'Hardware RFID API key is not configured on this server.'], 503);
+            return;
+        }
+
+        $providedKey = trim((string) ($_SERVER['HTTP_X_RFID_KEY'] ?? ''));
+        if ($providedKey === '' || !hash_equals($configuredKey, $providedKey)) {
+            $this->json(['ok' => false, 'error' => 'Unauthorized RFID scanner key.'], 401);
+            return;
+        }
+
+        $body = $this->readJsonBody();
+        $code = trim((string) ($body['rfid_uid'] ?? $body['code'] ?? $_POST['rfid_uid'] ?? $_POST['code'] ?? ''));
+        if ($code === '') {
+            $this->json(['ok' => false, 'error' => 'Missing rfid_uid or code.'], 422);
+            return;
+        }
+
+        try {
+            $result = (new CycleService())->activateByScanCode($code, 'RFID_GATE', 'RFID');
+
+            $this->json([
+                'ok' => true,
+                'already_active' => $result['already_active'],
+                'activation_id' => $result['activation_id'],
+                'turn_id' => $result['turn_id'],
+                'turn_no' => $result['turn_no'],
+                'vehicle' => $result['registration_no'],
+                'rfid_uid' => $result['rfid_uid'],
+                'message' => $result['already_active']
+                    ? sprintf('Turn %s (%s) is already active.', $result['turn_no'], $result['registration_no'])
+                    : sprintf('Turn %s (%s) activated via RFID.', $result['turn_no'], $result['registration_no']),
+            ]);
+        } catch (DomainException $exception) {
+            $this->json(['ok' => false, 'error' => $exception->getMessage()], 422);
+        } catch (PDOException|RuntimeException $exception) {
+            $this->json(['ok' => false, 'error' => 'RFID activation failed.'], 500);
+        }
+    }
+
+    /**
+     * A vehicle is back from its trip and can receive bills again (manual desk fallback).
      */
     public function checkInVehicle(): void
     {
@@ -601,7 +737,7 @@ class OperatorController extends Controller
             if ($turn === null) {
                 $this->redirect('/operator/pax-bill', 'error', 'Turn not found.');
             }
-            $activationId = (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'));
+            $activationId = (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'), 'MANUAL');
         } catch (DomainException $exception) {
             $this->redirect('/operator/pax-bill', 'error', $exception->getMessage());
         } catch (PDOException|RuntimeException $exception) {
@@ -609,22 +745,22 @@ class OperatorController extends Controller
         }
 
         if ($activationId === null) {
-            $this->redirect('/operator/pax-bill', 'info', 'Vehicle is already checked in.');
+            $this->redirect('/operator/pax-bill', 'info', 'Turn is already active in the cycle.');
         }
 
-        $turnLabel = (string) ($turn['turn_no'] ?? $turn['turn_name'] ?? ('#' . $turnId));
+        $turnLabel = Turn::displayNo($turn, '#' . $turnId);
         $this->logActivity(
             $operator,
             'CHECK_IN',
             'Bills',
             'activation_log',
             $activationId,
-            "Checked in turn {$turnLabel} from trip.",
+            "Activated turn {$turnLabel} back into cycle (manual check-in).",
             null,
-            ['turn_id' => $turnId, 'turn_no' => (string) ($turn['turn_no'] ?? ''), 'method' => 'MANUAL']
+            ['turn_id' => $turnId, 'turn_no' => $turnLabel, 'method' => 'MANUAL']
         );
 
-        $this->redirect('/operator/pax-bill', 'success', 'Vehicle checked in.');
+        $this->redirect('/operator/pax-bill', 'success', "Turn {$turnLabel} activated and returned to the cycle.");
     }
 
     public function registration(): void
@@ -877,6 +1013,7 @@ class OperatorController extends Controller
 
         // Step 3: Vehicle + Auto Turn inputs
         $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? '')));
+        $rfidUid = strtoupper(trim((string) ($_POST['rfid_uid'] ?? '')));
         $postedTypeId = (int) ($_POST['vehicle_type_id'] ?? 0);
         $acType = strtoupper(trim((string) ($_POST['actype'] ?? '')));
         $area = strtoupper(trim((string) ($_POST['area'] ?? '')));
@@ -904,6 +1041,7 @@ class OperatorController extends Controller
             'driver_address' => $driverAddress,
             'driver_status' => $driverStatus,
             'registration_no' => $plate,
+            'rfid_uid' => $rfidUid,
             'vehicle_type_id' => $postedTypeId > 0 ? (string) $postedTypeId : '',
             'actype' => $acType,
             'area' => $area,
@@ -978,6 +1116,9 @@ class OperatorController extends Controller
 
             if (Vehicle::findByRegistrationNo($plate) !== null) {
                 $this->redirect('/operator/vehicle-reg', 'error', "Step 3: A vehicle with registration number {$plate} already exists.");
+            }
+            if ($rfidUid !== '' && Vehicle::findByRfidUid($rfidUid) !== null) {
+                $this->redirect('/operator/vehicle-reg', 'error', "Step 3: RFID tag {$rfidUid} is already assigned to another vehicle.");
             }
 
             $vehicleType = VehicleType::findById($postedTypeId);
@@ -1066,6 +1207,7 @@ class OperatorController extends Controller
                     'driver_id' => $driverId,
                     'turn_id' => $turnId,
                     'registration_no' => substr($plate, 0, 50),
+                    'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
                     'actype' => $acType,
                     'vehicle_type_id' => $vehicleTypeId,
                     'registration_date' => $regDate,
@@ -2001,6 +2143,7 @@ class OperatorController extends Controller
                 'turn_code' => $turnInfo['turn_code'],
                 'turn_name' => $turnInfo['turn_name'],
                 'plate' => (string) ($v['registration_no'] ?? ''),
+                'rfid_uid' => (string) ($v['rfid_uid'] ?? ''),
                 'vehicle_type_id' => $vtId,
                 'type' => $vtName,
                 'actype' => $acType,
@@ -2064,6 +2207,7 @@ class OperatorController extends Controller
         $ownerId = (int) ($_POST['owner_id'] ?? 0);
         $driverId = (int) ($_POST['driver_id'] ?? 0);
         $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? '')));
+        $rfidUid = strtoupper(trim((string) ($_POST['rfid_uid'] ?? '')));
         $acType = strtoupper(trim((string) ($_POST['actype'] ?? '')));
         $vehicleTypeName = trim((string) ($_POST['vehicle_type'] ?? ''));
         $capacity = strtoupper(trim((string) ($_POST['capacity'] ?? '')));
@@ -2086,6 +2230,7 @@ class OperatorController extends Controller
             'owner_id' => $ownerId > 0 ? (string) $ownerId : '',
             'driver_id' => $driverId > 0 ? (string) $driverId : '',
             'registration_no' => $plate,
+            'rfid_uid' => $rfidUid,
             'vehicle_type_id' => $postedTypeId > 0 ? (string) $postedTypeId : '',
             'actype' => $acType,
             'area' => $area,
@@ -2122,6 +2267,9 @@ class OperatorController extends Controller
         try {
             if (Vehicle::findByRegistrationNo($plate) !== null) {
                 $this->redirect('/operator/vehicles?modal=create', 'error', "A vehicle with registration number {$plate} already exists.");
+            }
+            if ($rfidUid !== '' && Vehicle::findByRfidUid($rfidUid) !== null) {
+                $this->redirect('/operator/vehicles?modal=create', 'error', "RFID tag {$rfidUid} is already assigned to another vehicle.");
             }
 
             $vehicleType = $postedTypeId > 0
@@ -2180,6 +2328,7 @@ class OperatorController extends Controller
                     'driver_id' => $driverId,
                     'turn_id' => $turnId,
                     'registration_no' => substr($plate, 0, 50),
+                    'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
                     'actype' => $acType,
                     'vehicle_type_id' => $vehicleTypeId,
                     'registration_date' => $regDate,
@@ -2243,6 +2392,7 @@ class OperatorController extends Controller
 
         $vehicleId = (int) ($_POST['vehicle_id'] ?? 0);
         $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? $_POST['plate'] ?? '')));
+        $rfidUid = strtoupper(trim((string) ($_POST['rfid_uid'] ?? '')));
         $vehicleTypeName = trim((string) ($_POST['vehicle_type'] ?? ''));
         $postedTypeId = (int) ($_POST['vehicle_type_id'] ?? 0);
         $acType = strtoupper(trim((string) ($_POST['actype'] ?? 'AC')));
@@ -2282,6 +2432,12 @@ class OperatorController extends Controller
             if ($existing !== null && (int) ($existing['vehicle_id'] ?? 0) !== $vehicleId) {
                 $this->redirect('/operator/vehicles', 'error', "Registration number {$plate} is already used by another vehicle.");
             }
+            if ($rfidUid !== '') {
+                $existingRfid = Vehicle::findByRfidUid($rfidUid);
+                if ($existingRfid !== null && (int) ($existingRfid['vehicle_id'] ?? 0) !== $vehicleId) {
+                    $this->redirect('/operator/vehicles', 'error', "RFID tag {$rfidUid} is already assigned to another vehicle.");
+                }
+            }
 
             $vehicleType = $postedTypeId > 0
                 ? VehicleType::findById($postedTypeId)
@@ -2308,6 +2464,7 @@ class OperatorController extends Controller
             $currentVehicle = Vehicle::findById($vehicleId);
             $updatePayload = [
                 'registration_no' => substr($plate, 0, 50),
+                'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
                 'vehicle_type_id' => $vehicleTypeId,
                 'actype' => $acType,
                 'area' => $areaRaw,
@@ -2546,6 +2703,9 @@ class OperatorController extends Controller
             if (stripos($msg, 'registration') !== false) {
                 return 'A vehicle with that registration number already exists.';
             }
+            if (stripos($msg, 'rfid') !== false) {
+                return 'That RFID tag UID is already assigned to another vehicle.';
+            }
             if (stripos($msg, 'turn_no') !== false) {
                 return 'That turn number already exists. Pick it from the list or use a new number.';
             }
@@ -2682,7 +2842,7 @@ class OperatorController extends Controller
                 foreach (Turn::allTurns() as $t) {
                     $tId = (int) ($t['turn_id'] ?? 0);
                     if ($tId > 0) {
-                        $turnMap[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? $tId));
+                        $turnMap[$tId] = Turn::displayNo($t, '#' . $tId);
                     }
                 }
             } catch (PDOException|RuntimeException $turnEx) {
@@ -3036,7 +3196,7 @@ class OperatorController extends Controller
             foreach (Turn::allTurns() as $t) {
                 $tId = (int) ($t['turn_id'] ?? 0);
                 if ($tId > 0) {
-                    $turnLabels[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? ''));
+                    $turnLabels[$tId] = Turn::displayNo($t, '#' . $tId);
                 }
             }
         } catch (PDOException|RuntimeException $exception) {
@@ -3096,7 +3256,7 @@ class OperatorController extends Controller
                 $turnId = (int) ($bill['turn_id'] ?? 0);
                 if ($turnId > 0) {
                     $turn = Turn::findById($turnId);
-                    $turnLabel = $turn !== null ? (string) ($turn['turn_name'] ?? Turn::formatTurnNo($turn['turn_no'] ?? '')) : '';
+                    $turnLabel = Turn::displayNo($turn, '');
                 }
             }
         } catch (PDOException|RuntimeException $exception) {

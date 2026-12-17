@@ -237,6 +237,9 @@ foreach ($vehicles as $v) {
                                 </td>
                                 <td>
                                     <strong class="mono"><?= $e($v['plate']) ?></strong>
+                                    <?php if (!empty($v['rfid_uid'])): ?>
+                                        <div class="muted mono" style="font-size:10px">RFID: <?= $e($v['rfid_uid']) ?></div>
+                                    <?php endif; ?>
                                     <?php if ($v['remark'] !== ''): ?>
                                         <div class="muted" style="font-size:10.5px"><?= $e($v['remark']) ?></div>
                                     <?php endif; ?>
@@ -274,6 +277,7 @@ foreach ($vehicles as $v) {
                                                 data-turn-id="<?= $e($v['turn_id'] > 0 ? $v['turn_id'] : '') ?>"
                                                 data-turn-name="<?= $e($v['turn_id'] > 0 ? $v['turn_name'] : '') ?>"
                                                 data-plate="<?= $e($v['plate']) ?>"
+                                                data-rfid-uid="<?= $e($v['rfid_uid'] ?? '') ?>"
                                                 data-vehicle-type-id="<?= $e($v['vehicle_type_id'] > 0 ? $v['vehicle_type_id'] : '') ?>"
                                                 data-vtype="<?= $e($v['type']) ?>"
                                                 data-actype="<?= $e($v['actype']) ?>"
@@ -457,6 +461,10 @@ foreach ($vehicles as $v) {
                             <span class="lbl">Turn Name <span class="req">*</span></span>
                             <input type="text" name="turn_name" id="createTurnName" maxlength="150" placeholder="Enter turn name..." value="<?= $e((string) ($old['turn_name'] ?? '')) ?>" required>
                         </label>
+                        <label class="field mono-in">
+                            <span class="lbl">RFID Tag UID <span class="opt">(Optional)</span></span>
+                            <input type="text" name="rfid_uid" id="createRfidUid" maxlength="64" placeholder="Tap RFID card or enter tag UID" value="<?= $e((string) ($old['rfid_uid'] ?? '')) ?>">
+                        </label>
                         <?= $input('Remark', 'remark', ['placeholder' => 'e.g. Toyota Axio · Pearl White', 'required' => false, 'optional' => true, 'span' => true]) ?>
                     </div>
                 </section>
@@ -534,6 +542,10 @@ foreach ($vehicles as $v) {
                         <label class="field mono-in">
                             <span class="lbl">Registration Number <span class="req">*</span></span>
                             <input type="text" name="registration_no" id="editPlate" maxlength="50" required>
+                        </label>
+                        <label class="field mono-in">
+                            <span class="lbl">RFID Tag UID <span class="opt">(Optional)</span></span>
+                            <input type="text" name="rfid_uid" id="editRfidUid" maxlength="64" placeholder="Tap RFID card or enter tag UID">
                         </label>
                         <label class="field">
                             <span class="lbl">Vehicle Capacity <span class="req">*</span></span>

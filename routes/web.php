@@ -68,6 +68,8 @@ $router->get('/operator/pax-bill', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/create', [OperatorController::class, 'paxBill']);
 $router->get('/operator/pax-bill/next-vehicle', [OperatorController::class, 'nextPaxVehicle']);
 $router->post('/operator/pax-bill', [OperatorController::class, 'storePaxBill']);
+$router->post('/operator/rfid-activate', [OperatorController::class, 'rfidActivateTurn']);
+$router->post('/api/rfid/activate', [OperatorController::class, 'rfidGateActivate']);
 $router->post('/operator/check-in', [OperatorController::class, 'checkInVehicle']);
 $router->get('/operator/manual-payment', [OperatorController::class, 'manualPayment']);
 $router->post('/operator/manual-payment/lookup', [OperatorController::class, 'lookupManualPaymentOwner']);

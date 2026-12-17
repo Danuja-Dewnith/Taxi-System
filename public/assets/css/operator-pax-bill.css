@@ -1,5 +1,61 @@
 /* Issue Bill to PAX: pop-up form, passenger rows, success panel and printable bill */
 
+/* ---- RFID scan activation bar ------------------------------------------ */
+.pb-rfid-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.pb-rfid-input {
+    width: 280px;
+    max-width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    font-size: 13px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.pb-rfid-input:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(11, 120, 193, 0.15);
+}
+
+.pb-rfid-msg {
+    margin: 0 18px 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.pb-rfid-msg.is-success {
+    background: var(--green-soft);
+    border: 1px solid #b5e4d1;
+    color: #0d7a50;
+}
+
+.pb-rfid-msg.is-info {
+    background: var(--blue-soft);
+    border: 1px solid #cfe3f5;
+    color: var(--navy);
+}
+
+.pb-rfid-msg.is-error {
+    background: #fdecea;
+    border: 1px solid #f4c2bd;
+    color: #8f2b21;
+}
+
+.pb-ontrip-empty {
+    margin: 0 18px 16px;
+}
+
 /* ---- Next turn vehicle banner & special request toggle ----------------- */
 .pb-next-bar {
     display: flex;

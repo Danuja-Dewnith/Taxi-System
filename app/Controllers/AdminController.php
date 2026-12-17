@@ -37,7 +37,7 @@ class AdminController extends Controller
             foreach (Turn::allTurns() as $t) {
                 $tId = (int) ($t['turn_id'] ?? 0);
                 if ($tId > 0) {
-                    $turnMap[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? 0));
+                    $turnMap[$tId] = Turn::displayNo($t, '#' . $tId);
                 }
             }
             foreach ($recentBills as $idx => $bill) {

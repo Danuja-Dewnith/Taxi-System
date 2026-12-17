@@ -125,6 +125,25 @@ class Turn extends Model
     }
 
     /**
+     * Resolve a `turn` row to its display turn number (`turn_no`, e.g. `T0001`),
+     * falling back to `turn_name` only if `turn_no` is empty.
+     *
+     * @param array<string, mixed>|null $turn
+     */
+    public static function displayNo(?array $turn, string $fallback = '—'): string
+    {
+        if ($turn === null) {
+            return $fallback;
+        }
+        $code = self::formatTurnNo($turn['turn_no'] ?? '');
+        if ($code !== '—') {
+            return $code;
+        }
+        $name = trim((string) ($turn['turn_name'] ?? ''));
+        return $name !== '' ? $name : $fallback;
+    }
+
+    /**
      * Compute the next sequential turn number (current max numeric sequence + 1).
      */
     public static function nextTurnNo(): int
@@ -164,5 +183,58 @@ class Turn extends Model
             $attributes['turn_no'] = self::formatTurnNo($attributes['turn_no']);
         }
         return self::create($attributes);
+    }
+
+    /**
+     * Mark a turn active (1 = eligible in turn queue) or inactive (0 = out on trip / awaiting RFID).
+     */
+    public static function setActive(int $turnId, int $active): int
+    {
+        if ($turnId <= 0) {
+            return 0;
+        }
+        return self::updateWhere(
+            ['turn_id' => $turnId],
+            ['is_active' => $active === 1 ? 1 : 0],
+            1
+        );
+    }
+
+    /**
+     * Resolve a scanned RFID UID, turn code (`T0001`), or vehicle registration plate to its `turn` row.
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function findByScanCode(string $rawCode): ?array
+    {
+        $clean = strtoupper(trim($rawCode));
+        if ($clean === '') {
+            return null;
+        }
+
+        // 1. Match vehicle RFID UID first
+        $byRfid = Vehicle::findByRfidUid($clean);
+        if ($byRfid !== null && !empty($byRfid['turn_id'])) {
+            return self::findById((int) $byRfid['turn_id']);
+        }
+
+        // 2. Match turn number (only if the input looks like T0001 / 0001)
+        if (preg_match('/^T?\d+$/i', $clean) === 1) {
+            $byTurn = self::findByTurnNo($clean);
+            if ($byTurn !== null) {
+                return $byTurn;
+            }
+        }
+
+        // 3. Fallback: match vehicle registration plate
+        $byPlate = Vehicle::findByRegistrationNo($clean);
+        if ($byPlate !== null) {
+            $full = Vehicle::findById((int) ($byPlate['vehicle_id'] ?? 0));
+            if ($full !== null && !empty($full['turn_id'])) {
+                return self::findById((int) $full['turn_id']);
+            }
+        }
+
+        return null;
     }
 }

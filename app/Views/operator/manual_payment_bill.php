@@ -27,7 +27,7 @@ $capacity = is_array($vehicle) ? trim((string) ($vehicle['capacity'] ?? '')) : '
 $acType = is_array($vehicle) ? strtoupper(trim((string) ($vehicle['actype'] ?? ''))) : '';
 $area = is_array($vehicle) ? strtoupper(trim((string) ($vehicle['area'] ?? ''))) : '';
 $driverName = is_array($driver) && !empty($driver['name']) ? (string) $driver['name'] : '—';
-$turnName = is_array($turn) && !empty($turn['turn_name']) ? (string) $turn['turn_name'] : 'Not Assigned';
+$turnName = \App\Models\Turn::displayNo(is_array($turn) ? $turn : null, 'Not Assigned');
 
 $validFrom = (string) ($payment['valid_from'] ?? '');
 $validUntil = (string) ($payment['valid_until'] ?? '');

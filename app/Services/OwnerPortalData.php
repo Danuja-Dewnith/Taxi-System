@@ -54,7 +54,7 @@ final class OwnerPortalData
                 foreach (Turn::allTurns() as $t) {
                     $tId = (int) ($t['turn_id'] ?? 0);
                     if ($tId > 0) {
-                        $turnMap[$tId] = (string) ($t['turn_name'] ?? Turn::formatTurnNo($t['turn_no'] ?? ''));
+                        $turnMap[$tId] = Turn::displayNo($t, '#' . $tId);
                     }
                 }
             } catch (PDOException|RuntimeException $e) {

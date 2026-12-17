@@ -316,6 +316,7 @@
         var typeFallback = (btn.dataset.capacity ? btn.dataset.capacity + ' — ' : '') + (btn.dataset.vtype || '');
         setVal('editVehicleId', vehicleId);
         setVal('editPlate', btn.dataset.plate);
+        setVal('editRfidUid', btn.dataset.rfidUid || '');
         setVal('editVehicleTypeId', btn.dataset.vehicleTypeId || '', typeFallback || btn.dataset.vehicleTypeId);
         if (editVehicleTypeSel && editCapacitySel) {
             setVal('editVehicleType', btn.dataset.vtype || '');

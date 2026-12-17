@@ -609,6 +609,10 @@ $icon = static function (string $name) use ($icons): string {
                                 <span class="lbl">Registration Number <span class="req">*</span></span>
                                 <input type="text" name="registration_no" id="srPlate" maxlength="50" placeholder="e.g. WP CAB-1234" value="<?= $e((string) ($old['registration_no'] ?? '')) ?>" required>
                             </label>
+                            <label class="field mono-in">
+                                <span class="lbl">RFID Tag UID <span class="opt">(Optional)</span></span>
+                                <input type="text" name="rfid_uid" id="srRfidUid" maxlength="64" placeholder="Tap RFID card or enter tag UID" value="<?= $e((string) ($old['rfid_uid'] ?? '')) ?>">
+                            </label>
                             <label class="field">
                                 <span class="lbl">Vehicle Capacity <span class="req">*</span></span>
                                 <select name="vehicle_type_id" id="srVehicleTypeId" required>

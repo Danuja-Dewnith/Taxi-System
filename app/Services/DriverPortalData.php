@@ -108,7 +108,10 @@ final class DriverPortalData
             return [];
         }
 
-        $turnName = (string) ($vehicle['turn_name'] ?? ('Turn #' . $turnId));
+        $turnNo = trim((string) ($vehicle['turn_no'] ?? ''));
+        $turnName = $turnNo !== '' && $turnNo !== '—'
+            ? $turnNo
+            : (string) ($vehicle['turn_name'] ?? ('Turn #' . $turnId));
         $vehicleNo = (string) ($vehicle['registration_no'] ?? '—');
 
         $trips = [];

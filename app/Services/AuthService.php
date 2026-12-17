@@ -382,7 +382,7 @@ class AuthService
             if ($vehicle !== null && !empty($vehicle['turn_id'])) {
                 $turn = Turn::findById((int) $vehicle['turn_id']);
                 if ($turn !== null) {
-                    $turnName = (string) ($turn['turn_name'] ?? Turn::formatTurnNo($turn['turn_no'] ?? ''));
+                    $turnName = Turn::displayNo($turn, '');
                 }
             }
         } catch (PDOException|RuntimeException $exception) {

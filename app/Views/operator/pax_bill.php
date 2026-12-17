@@ -142,37 +142,64 @@ $money = static fn($v): string => number_format((float) $v, 2);
                 </article>
             </section>
 
-            <?php if (!empty($onTrip)): ?>
-                <section class="card table-card">
-                    <div class="table-head">
-                        <div>
-                            <h3>Vehicles on Trip</h3>
-                            <p>Check a vehicle in when it returns so it can receive bills again. Unchecked trips clear automatically after <?= \App\Services\CycleService::OPEN_TRIP_HOURS ?> hours.</p>
-                        </div>
+            <section class="card table-card pb-rfid-card">
+                <div class="table-head">
+                    <div>
+                        <h3>RFID Turn Activation &amp; Vehicles on Trip</h3>
+                        <p>Turns are marked <strong>Inactive</strong> when assigned to a bill. Scan the vehicle's RFID tag on return to reactivate its turn into the cycle.</p>
                     </div>
-                    <div class="table-wrap">
-                        <table>
-                            <thead><tr><th>Turn</th><th>Vehicle</th><th>Left at</th><th class="r">Action</th></tr></thead>
-                            <tbody>
-                                <?php foreach ($onTrip as $v): ?>
-                                    <tr>
-                                        <td class="mono"><?= $e($v['turn_no']) ?></td>
-                                        <td><strong><?= $e($v['registration_no']) ?></strong></td>
-                                        <td class="muted"><?= $e(date('d M, g:i A', strtotime((string) $v['left_at']))) ?></td>
-                                        <td class="r">
-                                            <form method="post" action="<?= $e($url('/operator/check-in')) ?>">
-                                                <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-                                                <input type="hidden" name="turn_id" value="<?= (int) $v['turn_id'] ?>">
-                                                <button type="submit" class="btn-sm">Check in</button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            <?php endif; ?>
+                    <form class="pb-rfid-form" id="pbRfidForm"
+                          data-rfid-url="<?= $e($url('/operator/rfid-activate')) ?>"
+                          data-csrf="<?= $e($csrfToken) ?>">
+                        <input type="text"
+                               id="pbRfidInput"
+                               class="pb-rfid-input"
+                               maxlength="64"
+                               autocomplete="off"
+                               placeholder="Scan RFID tag, Turn No (T0001), or Plate…"
+                               aria-label="Scan vehicle RFID tag, turn number, or plate">
+                        <button type="submit" class="btn-confirm-yellow" id="btnRfidActivate">
+                            <?= $icon('check') ?><span>Activate Turn</span>
+                        </button>
+                    </form>
+                </div>
+                <div class="pb-rfid-msg" id="pbRfidMsg" hidden role="status"></div>
+                <div class="table-wrap" id="pbOnTripWrap"<?= empty($onTrip) ? ' hidden' : '' ?>>
+                    <table id="pbOnTripTable">
+                        <thead>
+                            <tr>
+                                <th>Turn</th>
+                                <th>Vehicle</th>
+                                <th>RFID Tag</th>
+                                <th>Turn Status</th>
+                                <th>Left at</th>
+                                <th class="r">Manual Fallback</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($onTrip as $v): ?>
+                                <tr data-turn-id="<?= (int) $v['turn_id'] ?>">
+                                    <td class="mono"><strong><?= $e($v['turn_no']) ?></strong></td>
+                                    <td><strong><?= $e($v['registration_no']) ?></strong></td>
+                                    <td class="mono muted"><?= $e(!empty($v['rfid_uid']) ? (string) $v['rfid_uid'] : '—') ?></td>
+                                    <td><span class="chip off">Inactive</span></td>
+                                    <td class="muted"><?= $e(!empty($v['left_at']) ? date('d M, g:i A', strtotime((string) $v['left_at'])) : '—') ?></td>
+                                    <td class="r">
+                                        <form method="post" action="<?= $e($url('/operator/check-in')) ?>">
+                                            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+                                            <input type="hidden" name="turn_id" value="<?= (int) $v['turn_id'] ?>">
+                                            <button type="submit" class="btn-sm">Check in</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <p class="empty pb-ontrip-empty" id="pbOnTripEmpty"<?= !empty($onTrip) ? ' hidden' : '' ?>>
+                    All active vehicles' turns are currently active in the cycle.
+                </p>
+            </section>
 
             <section class="card table-card">
                 <div class="table-head">

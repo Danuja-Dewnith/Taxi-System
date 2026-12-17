@@ -22,6 +22,7 @@ class Vehicle extends Model
     /** @var array<int, string> */
     protected static array $fillable = [
         'registration_no',
+        'rfid_uid',
         'actype',
         'vehicle_type_id',
         'owner_id',
@@ -83,6 +84,40 @@ class Vehicle extends Model
             $candidate = strtoupper(preg_replace('/\s+/', '', (string) ($row['registration_no'] ?? '')) ?? '');
             if ($candidate === $compact) {
                 return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Look up a vehicle by its assigned RFID tag UID (trimmed, case-insensitive).
+     *
+     * @return array<string, mixed>|null
+     */
+    public static function findByRfidUid(string $rfidUid): ?array
+    {
+        $clean = strtoupper(trim($rfidUid));
+        if ($clean === '') {
+            return null;
+        }
+
+        $direct = self::query()
+            ->where('rfid_uid', $clean)
+            ->first();
+
+        if ($direct !== null) {
+            return self::attachTypeDetail($direct);
+        }
+
+        $compact = preg_replace('/\s+/', '', $clean) ?? $clean;
+        $rows = self::query()
+            ->select(['vehicle_id', 'registration_no', 'rfid_uid', 'turn_id', 'status'])
+            ->get();
+        foreach ($rows as $row) {
+            $candidate = strtoupper(preg_replace('/\s+/', '', (string) ($row['rfid_uid'] ?? '')) ?? '');
+            if ($candidate !== '' && $candidate === $compact) {
+                return self::findById((int) $row['vehicle_id']);
             }
         }
 
@@ -165,6 +200,7 @@ class Vehicle extends Model
             ->select([
                 'vehicle_id',
                 'registration_no',
+                'rfid_uid',
                 'actype',
                 'vehicle_type_id',
                 'owner_id',

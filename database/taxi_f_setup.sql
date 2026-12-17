@@ -150,6 +150,7 @@ CREATE TABLE `turn` (
 CREATE TABLE `vehicle` (
     `vehicle_id`        INT                                 NOT NULL AUTO_INCREMENT,
     `registration_no`   VARCHAR(50)                         NOT NULL,
+    `rfid_uid`          VARCHAR(64)                         DEFAULT NULL,
     `actype`            VARCHAR(10)                         NOT NULL,
     `vehicle_type_id`   INT                                 NOT NULL,
     `owner_id`          INT                                 NOT NULL,
@@ -165,6 +166,7 @@ CREATE TABLE `vehicle` (
     `updated_at`        DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`vehicle_id`),
     UNIQUE KEY `uq_vehicle_registration` (`registration_no`),
+    UNIQUE KEY `uq_vehicle_rfid` (`rfid_uid`),
     KEY `idx_vehicle_type` (`vehicle_type_id`),
     KEY `idx_vehicle_owner` (`owner_id`),
     KEY `idx_vehicle_driver_owner` (`driver_id`, `owner_id`),
@@ -501,14 +503,14 @@ INSERT INTO `turn` (`turn_id`, `turn_no`, `turn_name`, `is_active`) VALUES
 
 -- 19.5 Vehicles (capacity is derived via vehicle_type_id -> vehicle_type)
 INSERT INTO `vehicle` (
-    `vehicle_id`, `registration_no`, `actype`, `vehicle_type_id`,
+    `vehicle_id`, `registration_no`, `rfid_uid`, `actype`, `vehicle_type_id`,
     `owner_id`, `driver_id`, `turn_id`, `status`,
     `active_date`, `expiry_date`, `registration_date`, `area`, `remark`
 ) VALUES
-    (1, 'WP CAB-4821', 'AC',     1, 1, 1, 1, 'active',    '2026-12-10', '2027-01-01', '2020-03-15', 'R', 'Toyota Axio · Good condition'),
-    (2, 'WP CAE-9034', 'AC',     3, 2, 2, 2, 'active',    '2026-12-10', '2027-01-01', '2021-05-20', 'R', 'Suzuki WagonR · Regular service'),
-    (3, 'WP KQ-7712',  'AC',     5, 3, 3, 3, 'active',    '2026-12-10', '2027-01-01', '2019-07-10', 'D', 'Toyota KDH · Luggage carrier'),
-    (4, 'WP PH-5540',  'NON-AC', 1, 4, 4, 4, 'suspended', '2026-12-09', '2026-12-31', '2018-09-12', 'D', 'Suspended pending inspection');
+    (1, 'WP CAB-4821', 'RFID-T0001', 'AC',     1, 1, 1, 1, 'active',    '2026-12-10', '2027-01-01', '2020-03-15', 'R', 'Toyota Axio · Good condition'),
+    (2, 'WP CAE-9034', 'RFID-T0002', 'AC',     3, 2, 2, 2, 'active',    '2026-12-10', '2027-01-01', '2021-05-20', 'R', 'Suzuki WagonR · Regular service'),
+    (3, 'WP KQ-7712',  'RFID-T0003', 'AC',     5, 3, 3, 3, 'active',    '2026-12-10', '2027-01-01', '2019-07-10', 'D', 'Toyota KDH · Luggage carrier'),
+    (4, 'WP PH-5540',  'RFID-T0004', 'NON-AC', 1, 4, 4, 4, 'suspended', '2026-12-09', '2026-12-31', '2018-09-12', 'D', 'Suspended pending inspection');
 
 -- 19.6 Vehicle Run Cycles
 INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES

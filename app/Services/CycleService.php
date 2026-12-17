@@ -5,14 +5,26 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ActivationLog;
+use App\Models\Turn;
+use App\Models\Vehicle;
 use App\Models\VehicleRunCycle;
 use Core\Database;
 use DomainException;
 use PDO;
 use RuntimeException;
+use Throwable;
 
 /**
  * Turn cycle: lowest cycle number first, then lowest turn number.
+ *
+ * Lifecycle:
+ *   1. Vehicle must be active (`vehicle.status = 'active'`, valid permit, active driver)
+ *      and its turn must be active (`turn.is_active = 1`) to participate in the cycle.
+ *   2. When a PAX bill is assigned to a turn, `turn.is_active` is set to `0` (inactive)
+ *      inside the same transaction as the bill & run-cycle insert.
+ *   3. When the vehicle returns and scans its RFID tag (or manual check-in fallback),
+ *      eligibility is re-checked, `turn.is_active` is set back to `1` (active), and an
+ *      `activation_log` row (`method = 'RFID'` / `'MANUAL'`) is recorded.
  *
  * vehicle_run_cycle (one new row per assignment, latest row = current state)
  *   vrc       last cycle whose turn this vehicle has used
@@ -24,10 +36,7 @@ use RuntimeException;
  */
 class CycleService
 {
-    /** Unclosed trips older than this expire automatically from the on-trip list. */
-    public const OPEN_TRIP_HOURS = 24;
-
-    /** Active, paid vehicle with a turn, and not currently out on a trip. */
+    /** Active, paid vehicle with an active turn (`turn.is_active = 1`) and active driver. */
     private const AVAILABLE = "
         FROM vehicle v
         JOIN turn t ON t.turn_id = v.turn_id AND t.is_active = 1
@@ -37,24 +46,7 @@ class CycleService
             (SELECT MAX(x.run_cycle_id) FROM vehicle_run_cycle x
              WHERE x.vehicle_id = v.vehicle_id)
         WHERE v.status = 'active'
-          AND (v.expiry_date IS NULL OR v.expiry_date >= CURDATE())
-          AND NOT EXISTS (" . self::OPEN_TRIP . ")";
-
-    /** Predicates matching a bill still waiting for check-in (rolling window). */
-    private const OPEN_TRIP_WHERE = "b.bdate >= DATE(NOW() - INTERVAL " . self::OPEN_TRIP_HOURS . " HOUR)
-          AND TIMESTAMP(b.bdate, b.btime) >= NOW() - INTERVAL " . self::OPEN_TRIP_HOURS . " HOUR
-          AND COALESCE(b.CancelState, 'N') <> 'Y'
-          AND NOT EXISTS (
-              SELECT 1 FROM activation_log a
-              WHERE a.turn_id = b.turn_id
-                AND a.method <> 'PAYMENT'
-                AND TIMESTAMP(a.activation_date, a.activation_time) >= TIMESTAMP(b.bdate, b.btime))";
-
-    /** A bill for this turn that has no check-in after it. */
-    private const OPEN_TRIP = "
-        SELECT 1 FROM billdetail b
-        WHERE b.turn_id = v.turn_id
-          AND " . self::OPEN_TRIP_WHERE;
+          AND (v.expiry_date IS NULL OR v.expiry_date >= CURDATE())";
 
     /**
      * Peek at the next vehicle in the normal turn queue without mutating state.
@@ -70,7 +62,7 @@ class CycleService
     }
 
     /**
-     * Pick the next vehicle, save the bill and advance the cycle together.
+     * Pick the next vehicle, save the bill, advance the cycle, and mark the turn inactive together.
      *
      * @param callable(array, callable): int $issueBill receives the vehicle and a
      *        callback that must run inside the bill's database transaction
@@ -99,13 +91,15 @@ class CycleService
             }
 
             $vrc = (int) $vehicle['effective_vrc'] + 1;
-            $refNo = $issueBill($vehicle, static function () use ($vehicle, $vrc, $special): void {
+            $turnId = (int) $vehicle['turn_id'];
+            $refNo = $issueBill($vehicle, static function () use ($vehicle, $turnId, $vrc, $special): void {
                 VehicleRunCycle::recordCycle([
                     'vehicle_id' => (int) $vehicle['vehicle_id'],
                     'vrc'        => $vrc,
                     'src'        => $special ? $vrc : $vehicle['src'],
                     'src_count'  => (int) $vehicle['src_count'] + ($special ? 1 : 0),
                 ]);
+                Turn::setActive($turnId, 0);
             });
 
             return ['refNo' => $refNo, 'vehicle' => $vehicle, 'special' => $special];
@@ -113,55 +107,173 @@ class CycleService
     }
 
     /**
-     * Record that a vehicle is back from its trip.
+     * Reactivate an inactive turn into the cycle (via RFID scan or manual check-in).
+     * Re-checks vehicle status, driver status, and permit expiry before activating.
      *
-     * @return int|null New activation_log ID, or null if the turn is not currently on a trip.
+     * @return array{
+     *   already_active: bool,
+     *   activation_id: ?int,
+     *   turn_id: int,
+     *   turn_no: string,
+     *   registration_no: string,
+     *   rfid_uid: ?string
+     * }
      */
-    public function checkIn(int $turnId, string $operator, string $method = 'MANUAL'): ?int
+    public function activateTurn(int $turnId, string $operator, string $method = 'RFID'): array
     {
-        return $this->locked(function (PDO $db) use ($turnId, $operator, $method): ?int {
-            if (!$this->hasOpenTrip($db, $turnId)) {
-                return null;
+        return $this->locked(function (PDO $db) use ($turnId, $operator, $method): array {
+            $stmt = $db->prepare(
+                "SELECT t.turn_id, t.turn_no, t.turn_name, t.is_active,
+                        v.vehicle_id, v.registration_no, v.rfid_uid,
+                        v.status AS vehicle_status, v.expiry_date,
+                        d.status AS driver_status
+                 FROM turn t
+                 LEFT JOIN vehicle v ON v.turn_id = t.turn_id
+                 LEFT JOIN driver d ON d.driver_id = v.driver_id
+                 WHERE t.turn_id = ?
+                 ORDER BY v.vehicle_id DESC
+                 LIMIT 1"
+            );
+            $stmt->execute([$turnId]);
+            $row = $stmt->fetch();
+
+            if (!$row) {
+                throw new DomainException('Turn not found.');
             }
 
-            return ActivationLog::create([
+            $turnNo = Turn::displayNo($row, '#' . $turnId);
+            if (empty($row['vehicle_id'])) {
+                throw new DomainException("Turn {$turnNo} has no vehicle assigned.");
+            }
+
+            $plate = (string) ($row['registration_no'] ?? '');
+            $rfidUid = isset($row['rfid_uid']) && $row['rfid_uid'] !== '' ? (string) $row['rfid_uid'] : null;
+            $vehStatus = strtolower(trim((string) ($row['vehicle_status'] ?? '')));
+            if ($vehStatus !== 'active') {
+                throw new DomainException("Vehicle {$plate} ({$turnNo}) is {$vehStatus} and cannot enter the turn cycle.");
+            }
+
+            $expiry = trim((string) ($row['expiry_date'] ?? ''));
+            if ($expiry !== '' && $expiry < date('Y-m-d')) {
+                throw new DomainException("Vehicle {$plate} ({$turnNo}) permit expired on {$expiry} and cannot enter the turn cycle.");
+            }
+
+            $drvStatus = strtolower(trim((string) ($row['driver_status'] ?? '')));
+            if ($drvStatus !== 'active') {
+                throw new DomainException("Assigned driver for {$plate} ({$turnNo}) is {$drvStatus} and cannot enter the turn cycle.");
+            }
+
+            if ((int) ($row['is_active'] ?? 0) === 1) {
+                return [
+                    'already_active'  => true,
+                    'activation_id'   => null,
+                    'turn_id'         => $turnId,
+                    'turn_no'         => $turnNo,
+                    'registration_no' => $plate,
+                    'rfid_uid'        => $rfidUid,
+                ];
+            }
+
+            $cleanMethod = strtoupper(trim($method)) ?: 'RFID';
+            $cleanOp = mb_substr(trim($operator) ?: 'operator', 0, 150);
+
+            $db->beginTransaction();
+            try {
+                Turn::setActive($turnId, 1);
+                $activationId = ActivationLog::create([
+                    'turn_id'         => $turnId,
+                    'activation_date' => date('Y-m-d'),
+                    'activation_time' => date('H:i:s'),
+                    'method'          => $cleanMethod,
+                    'cycle'           => $this->currentCycle($db),
+                    'operator'        => $cleanOp,
+                ]);
+                $db->commit();
+            } catch (Throwable $error) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $error;
+            }
+
+            return [
+                'already_active'  => false,
+                'activation_id'   => $activationId,
                 'turn_id'         => $turnId,
-                'activation_date' => date('Y-m-d'),
-                'activation_time' => date('H:i:s'),
-                'method'          => $method,
-                'cycle'           => $this->currentCycle($db),
-                'operator'        => $operator,
-            ]);
+                'turn_no'         => $turnNo,
+                'registration_no' => $plate,
+                'rfid_uid'        => $rfidUid,
+            ];
         });
     }
 
-    /** @return array<int, array<string, mixed>> Vehicles still out, oldest trip first. */
+    /**
+     * Resolve an RFID UID, turn number, or vehicle registration plate and reactivate its turn.
+     *
+     * @return array{
+     *   already_active: bool,
+     *   activation_id: ?int,
+     *   turn_id: int,
+     *   turn_no: string,
+     *   registration_no: string,
+     *   rfid_uid: ?string
+     * }
+     */
+    public function activateByScanCode(string $scanCode, string $operator, string $method = 'RFID'): array
+    {
+        $clean = strtoupper(trim($scanCode));
+        if ($clean === '') {
+            throw new DomainException('Please scan a vehicle RFID tag or enter a turn number / plate.');
+        }
+
+        $byRfid = Vehicle::findByRfidUid($clean);
+        if ($byRfid !== null) {
+            $tId = (int) ($byRfid['turn_id'] ?? 0);
+            if ($tId <= 0) {
+                throw new DomainException('Vehicle ' . (string) ($byRfid['registration_no'] ?? $clean) . ' has no turn assigned.');
+            }
+            return $this->activateTurn($tId, $operator, $method);
+        }
+
+        $turn = Turn::findByScanCode($clean);
+        if ($turn === null) {
+            throw new DomainException("No vehicle or turn matched \"{$clean}\".");
+        }
+
+        return $this->activateTurn((int) $turn['turn_id'], $operator, $method);
+    }
+
+    /**
+     * Record that a vehicle is back from its trip and reactivate its turn.
+     *
+     * @return int|null New activation_log ID, or null if the turn is already active.
+     */
+    public function checkIn(int $turnId, string $operator, string $method = 'MANUAL'): ?int
+    {
+        $result = $this->activateTurn($turnId, $operator, $method);
+
+        return $result['already_active'] ? null : $result['activation_id'];
+    }
+
+    /** @return array<int, array<string, mixed>> Active vehicles whose turn is inactive (awaiting RFID). */
     public function onTrip(): array
     {
         $db = $this->db();
         return $db->query(
-            "SELECT v.turn_id, t.turn_no, v.registration_no,
-                    MIN(TIMESTAMP(b.bdate, b.btime)) AS left_at
+            "SELECT v.turn_id, t.turn_no, v.registration_no, v.rfid_uid,
+                    b.refNo AS last_ref,
+                    IF(b.bdate IS NOT NULL, TIMESTAMP(b.bdate, COALESCE(b.btime, '00:00:00')), t.updated_at) AS left_at
              FROM vehicle v
-             JOIN turn t ON t.turn_id = v.turn_id
-             JOIN billdetail b ON b.turn_id = v.turn_id
-             WHERE " . self::OPEN_TRIP_WHERE . "
-             GROUP BY v.turn_id, t.turn_no, v.registration_no
-             ORDER BY left_at"
+             JOIN turn t ON t.turn_id = v.turn_id AND t.is_active = 0
+             LEFT JOIN billdetail b ON b.refNo = (
+                 SELECT MAX(b2.refNo)
+                 FROM billdetail b2
+                 WHERE b2.turn_id = v.turn_id
+                   AND COALESCE(b2.CancelState, 'N') <> 'Y'
+             )
+             WHERE v.status = 'active'
+             ORDER BY left_at ASC, v.turn_id ASC"
         )->fetchAll();
-    }
-
-    private function hasOpenTrip(PDO $db, int $turnId): bool
-    {
-        $stmt = $db->prepare(
-            "SELECT 1 FROM billdetail b
-             WHERE b.turn_id = ?
-               AND " . self::OPEN_TRIP_WHERE . "
-             LIMIT 1"
-        );
-        $stmt->execute([$turnId]);
-
-        return $stmt->fetchColumn() !== false;
     }
 
     /** Cycle number of the latest normal (not special) assignment. */

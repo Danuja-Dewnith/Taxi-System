@@ -94,33 +94,6 @@ class PaymentController extends Controller
         $this->json($this->paymentModel->buildCycleQuote($payer, $vehicleId));
     }
 
-    public function confirm(): void
-    {
-        if (!$this->verifyRequestCsrf()) {
-            $this->json(['error' => 'Session expired. Please refresh the page and try again.'], 419);
-            return;
-        }
-
-        $body = $this->readJsonBody();
-        $nic = $this->paymentModel->normalizeNic((string) ($body['nic'] ?? ''));
-        $vehicleId = isset($body['vehicle_id']) && is_numeric($body['vehicle_id']) ? (int) $body['vehicle_id'] : 0;
-
-        $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId);
-        if ($payer === null) {
-            $this->json(['error' => 'Account not found. Please verify your NIC again.'], 404);
-            return;
-        }
-
-        $quote = $this->paymentModel->buildCycleQuote($payer, $vehicleId);
-
-        try {
-            $receipt = $this->paymentModel->recordPayment($quote);
-            $this->json($receipt);
-        } catch (RuntimeException $exception) {
-            $this->json(['error' => $exception->getMessage()], 409);
-        }
-    }
-
     public function start(): void
     {
         if (!$this->verifyRequestCsrf()) {

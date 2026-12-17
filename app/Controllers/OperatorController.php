@@ -794,7 +794,6 @@ class OperatorController extends Controller
             return [$key, $label];
         };
 
-        $ownersList = [];
         $ownerMap = [];
         foreach ($ownersRaw as $o) {
             $oId = (int) ($o['owner_id'] ?? 0);
@@ -802,12 +801,6 @@ class OperatorController extends Controller
                 continue;
             }
             [$oStKey, $oStLabel] = $formatStatus((string) ($o['status'] ?? 'active'));
-            $ownersList[] = [
-                'id' => $oId,
-                'name' => (string) ($o['name'] ?? ''),
-                'nic' => (string) ($o['nic_number'] ?? ''),
-                'contact' => (string) ($o['contact'] ?? ''),
-            ];
             $ownerMap[$oId] = [
                 'id' => $oId,
                 'name' => (string) ($o['name'] ?? '—'),
@@ -821,7 +814,6 @@ class OperatorController extends Controller
             ];
         }
 
-        $driversList = [];
         $driverMap = [];
         foreach ($driversRaw as $d) {
             $dId = (int) ($d['driver_id'] ?? 0);
@@ -829,13 +821,6 @@ class OperatorController extends Controller
                 continue;
             }
             [$dStKey, $dStLabel] = $formatStatus((string) ($d['status'] ?? 'active'));
-            $driversList[] = [
-                'id' => $dId,
-                'owner_id' => (int) ($d['owner_id'] ?? 0),
-                'name' => (string) ($d['name'] ?? ''),
-                'nic' => (string) ($d['nic_number'] ?? ''),
-                'contact' => (string) ($d['contact'] ?? ''),
-            ];
             $driverMap[$dId] = [
                 'id' => $dId,
                 'owner_id' => (int) ($d['owner_id'] ?? 0),
@@ -969,8 +954,6 @@ class OperatorController extends Controller
             'activeNav' => 'vehicle_reg',
             'registrations' => $registrations,
             'regStats' => $stats,
-            'owners' => $ownersList,
-            'drivers' => $driversList,
             'vehicleTypeOptions' => $vehicleTypeOptions,
             'nextTurnNo' => $nextTurnNo,
             'nextTurnCode' => Turn::formatTurnNo($nextTurnNo),
@@ -988,9 +971,7 @@ class OperatorController extends Controller
             $this->redirect('/operator/vehicle-reg', 'error', 'Session expired. Please try again.');
         }
 
-        // Step 1: Owner inputs
-        $ownerMode = strtolower(trim((string) ($_POST['owner_mode'] ?? 'new'))) === 'existing' ? 'existing' : 'new';
-        $existingOwnerId = (int) ($_POST['existing_owner_id'] ?? 0);
+        // Step 1: Owner inputs (always a new owner: one owner = one vehicle + one driver)
         $ownerName = trim((string) ($_POST['owner_name'] ?? ''));
         $ownerNic = strtoupper(preg_replace('/\s+/', '', trim((string) ($_POST['owner_nic'] ?? ''))) ?? '');
         $ownerContact = $this->formatSriLankaPhone((string) ($_POST['owner_contact'] ?? ''));
@@ -998,12 +979,7 @@ class OperatorController extends Controller
         $ownerAddress = trim((string) ($_POST['owner_address'] ?? ''));
         $ownerStatus = $this->parseEntityStatus((string) ($_POST['owner_status'] ?? 'active'));
 
-        // Step 2: Driver inputs
-        $driverMode = strtolower(trim((string) ($_POST['driver_mode'] ?? 'new'))) === 'existing' ? 'existing' : 'new';
-        if ($ownerMode === 'new') {
-            $driverMode = 'new';
-        }
-        $existingDriverId = (int) ($_POST['existing_driver_id'] ?? 0);
+        // Step 2: Driver inputs (always a new driver linked to the new owner)
         $driverName = trim((string) ($_POST['driver_name'] ?? ''));
         $driverNic = strtoupper(preg_replace('/\s+/', '', trim((string) ($_POST['driver_nic'] ?? ''))) ?? '');
         $driverContact = $this->formatSriLankaPhone((string) ($_POST['driver_contact'] ?? ''));
@@ -1024,16 +1000,12 @@ class OperatorController extends Controller
         $vehicleStatus = ($activeRaw === '1' || $activeRaw === 'yes' || $activeRaw === 'active') ? 'active' : 'inactive';
 
         $_SESSION['_old_step_reg'] = [
-            'owner_mode' => $ownerMode,
-            'existing_owner_id' => $existingOwnerId > 0 ? (string) $existingOwnerId : '',
             'owner_name' => $ownerName,
             'owner_nic' => $ownerNic,
             'owner_contact' => trim((string) ($_POST['owner_contact'] ?? '')),
             'owner_contact2' => trim((string) ($_POST['owner_contact2'] ?? '')),
             'owner_address' => $ownerAddress,
             'owner_status' => $ownerStatus,
-            'driver_mode' => $driverMode,
-            'existing_driver_id' => $existingDriverId > 0 ? (string) $existingDriverId : '',
             'driver_name' => $driverName,
             'driver_nic' => $driverNic,
             'driver_contact' => trim((string) ($_POST['driver_contact'] ?? '')),
@@ -1052,31 +1024,27 @@ class OperatorController extends Controller
         ];
 
         // Validate Step 1 (Owner)
-        if ($ownerMode === 'existing') {
-            if ($existingOwnerId <= 0) {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Please select an existing owner.');
-            }
-        } else {
-            if ($ownerName === '' || $ownerNic === '' || $ownerContact === '' || $ownerAddress === '') {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Please fill in Owner Full Name, NIC Number, Primary Contact, and Address.');
-            }
-            if (strlen($ownerNic) > 20) {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Owner NIC Number must be 20 characters or fewer.');
-            }
+        if ($ownerName === '' || $ownerNic === '' || $ownerContact === '' || $ownerAddress === '') {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Please fill in Owner Full Name, NIC Number, Primary Contact, and Address.');
+        }
+        $err = $this->nameError($ownerName, 'Owner Full Name')
+            ?? $this->nicError($ownerNic, 'Owner NIC Number')
+            ?? $this->phoneError($ownerContact, 'Owner Primary Contact')
+            ?? $this->phoneError($ownerContact2, 'Owner Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: ' . $err);
         }
 
         // Validate Step 2 (Driver)
-        if ($driverMode === 'existing') {
-            if ($existingDriverId <= 0) {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: Please select an existing driver.');
-            }
-        } else {
-            if ($driverName === '' || $driverNic === '' || $driverContact === '' || $driverAddress === '') {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: Please fill in Driver Full Name, NIC Number, Primary Contact, and Address.');
-            }
-            if (strlen($driverNic) > 20) {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: Driver NIC Number must be 20 characters or fewer.');
-            }
+        if ($driverName === '' || $driverNic === '' || $driverContact === '' || $driverAddress === '') {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: Please fill in Driver Full Name, NIC Number, Primary Contact, and Address.');
+        }
+        $err = $this->nameError($driverName, 'Driver Full Name')
+            ?? $this->nicError($driverNic, 'Driver NIC Number')
+            ?? $this->phoneError($driverContact, 'Driver Primary Contact')
+            ?? $this->phoneError($driverContact2, 'Driver Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: ' . $err);
         }
 
         // Validate Step 3 (Vehicle & Turn)
@@ -1094,24 +1062,11 @@ class OperatorController extends Controller
         }
 
         try {
-            if ($ownerMode === 'existing') {
-                $existingOwner = Owner::findById($existingOwnerId);
-                if ($existingOwner === null) {
-                    $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Selected owner does not exist.');
-                }
-                $ownerName = (string) ($existingOwner['name'] ?? '');
-            } elseif (Owner::findByNic($ownerNic) !== null) {
-                $this->redirect('/operator/vehicle-reg', 'error', "Step 1: An owner with NIC {$ownerNic} is already registered. Choose 'Use Existing Owner' instead.");
+            if (Owner::findByNic($ownerNic) !== null) {
+                $this->redirect('/operator/vehicle-reg', 'error', "Step 1: An owner with NIC {$ownerNic} is already registered. Each owner can have only one vehicle and one driver.");
             }
-
-            if ($driverMode === 'existing') {
-                $existingDriver = Driver::findById($existingDriverId);
-                if ($existingDriver === null || (int) ($existingDriver['owner_id'] ?? 0) !== $existingOwnerId) {
-                    $this->redirect('/operator/vehicle-reg', 'error', 'Step 2: Selected driver does not belong to the chosen owner.');
-                }
-                $driverName = (string) ($existingDriver['name'] ?? '');
-            } elseif (Driver::findByNic($driverNic) !== null) {
-                $this->redirect('/operator/vehicle-reg', 'error', "Step 2: A driver with NIC {$driverNic} is already registered.");
+            if (Driver::findByNic($driverNic) !== null) {
+                $this->redirect('/operator/vehicle-reg', 'error', "Step 2: A driver with NIC {$driverNic} is already registered. Each driver can drive only one vehicle.");
             }
 
             if (Vehicle::findByRegistrationNo($plate) !== null) {
@@ -1132,8 +1087,8 @@ class OperatorController extends Controller
                 throw new RuntimeException('Database connection unavailable.');
             }
 
-            $ownerId = $existingOwnerId;
-            $driverId = $existingDriverId;
+            $ownerId = 0;
+            $driverId = 0;
             $ownerUserId = null;
             $ownerInitialUsername = null;
             $driverUserId = null;
@@ -1145,52 +1100,48 @@ class OperatorController extends Controller
 
             $pdo->beginTransaction();
             try {
-                // 1. Owner
-                if ($ownerMode === 'new') {
-                    $ownerInitialUsername = UserAccount::resolveInitialUsername($ownerNic, 'OWN');
-                    $ownerId = Owner::createOwner([
-                        'name' => substr($ownerName, 0, 150),
-                        'nic_number' => substr($ownerNic, 0, 20),
-                        'address' => substr($ownerAddress, 0, 255),
-                        'contact' => substr($ownerContact, 0, 20),
-                        'contact2' => $ownerContact2 !== '' ? substr($ownerContact2, 0, 20) : null,
-                        'status' => $ownerStatus,
-                    ]);
-                    $ownerUserId = UserAccount::create([
-                        'username' => $ownerInitialUsername,
-                        'password' => Security::hashPassword($ownerNic),
-                        'access_level' => 'OWNER',
-                        'driver_id' => null,
-                        'owner_id' => $ownerId,
-                        'is_active' => $ownerStatus === 'active' ? 1 : 0,
-                        'must_change_credentials' => 1,
-                        'last_login' => null,
-                    ]);
-                }
+                // 1. Owner (always new)
+                $ownerInitialUsername = UserAccount::resolveInitialUsername($ownerNic, 'OWN');
+                $ownerId = Owner::createOwner([
+                    'name' => substr($ownerName, 0, 150),
+                    'nic_number' => substr($ownerNic, 0, 20),
+                    'address' => substr($ownerAddress, 0, 255),
+                    'contact' => substr($ownerContact, 0, 20),
+                    'contact2' => $ownerContact2 !== '' ? substr($ownerContact2, 0, 20) : null,
+                    'status' => $ownerStatus,
+                ]);
+                $ownerUserId = UserAccount::create([
+                    'username' => $ownerInitialUsername,
+                    'password' => Security::hashPassword($ownerNic),
+                    'access_level' => 'OWNER',
+                    'driver_id' => null,
+                    'owner_id' => $ownerId,
+                    'is_active' => $ownerStatus === 'active' ? 1 : 0,
+                    'must_change_credentials' => 1,
+                    'last_login' => null,
+                ]);
 
-                // 2. Driver
-                if ($driverMode === 'new') {
-                    $driverInitialUsername = UserAccount::resolveInitialUsername($driverNic, 'DRV');
-                    $driverId = Driver::createDriver([
-                        'owner_id' => $ownerId,
-                        'name' => substr($driverName, 0, 150),
-                        'nic_number' => substr($driverNic, 0, 20),
-                        'address' => substr($driverAddress, 0, 255),
-                        'contact' => substr($driverContact, 0, 20),
-                        'contact2' => $driverContact2 !== '' ? substr($driverContact2, 0, 20) : null,
-                        'status' => $driverStatus,
-                    ]);
-                    $driverUserId = UserAccount::create([
-                        'username' => $driverInitialUsername,
-                        'password' => Security::hashPassword($driverNic),
-                        'access_level' => 'DRIVER',
-                        'driver_id' => $driverId,
-                        'owner_id' => null,
-                        'is_active' => $driverStatus === 'active' ? 1 : 0,
-                        'must_change_credentials' => 1,
-                        'last_login' => null,
-                    ]);
-                }
+                // 2. Driver (always new, linked to the owner above)
+                $driverInitialUsername = UserAccount::resolveInitialUsername($driverNic, 'DRV');
+                $driverId = Driver::createDriver([
+                    'owner_id' => $ownerId,
+                    'name' => substr($driverName, 0, 150),
+                    'nic_number' => substr($driverNic, 0, 20),
+                    'address' => substr($driverAddress, 0, 255),
+                    'contact' => substr($driverContact, 0, 20),
+                    'contact2' => $driverContact2 !== '' ? substr($driverContact2, 0, 20) : null,
+                    'status' => $driverStatus,
+                ]);
+                $driverUserId = UserAccount::create([
+                    'username' => $driverInitialUsername,
+                    'password' => Security::hashPassword($driverNic),
+                    'access_level' => 'DRIVER',
+                    'driver_id' => $driverId,
+                    'owner_id' => null,
+                    'is_active' => $driverStatus === 'active' ? 1 : 0,
+                    'must_change_credentials' => 1,
+                    'last_login' => null,
+                ]);
 
                 // 3. Auto-assign Turn Number (current max turn_no + 1, stored as T0001)
                 $assignedTurnNo = Turn::nextTurnNo();
@@ -1479,8 +1430,12 @@ class OperatorController extends Controller
             );
         }
 
-        if (strlen($nic) > 20) {
-            $this->redirect('/operator/owners?modal=create', 'error', 'NIC Number must be 20 characters or fewer.');
+        $err = $this->nameError($fullName)
+            ?? $this->nicError($nic)
+            ?? $this->phoneError($contact, 'Primary Contact')
+            ?? $this->phoneError($contact2, 'Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/owners?modal=create', 'error', $err);
         }
 
         try {
@@ -1590,8 +1545,12 @@ class OperatorController extends Controller
             );
         }
 
-        if (strlen($nic) > 20) {
-            $this->redirect('/operator/drivers?modal=create', 'error', 'NIC Number must be 20 characters or fewer.');
+        $err = $this->nameError($fullName)
+            ?? $this->nicError($nic)
+            ?? $this->phoneError($contact, 'Primary Contact')
+            ?? $this->phoneError($contact2, 'Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/drivers?modal=create', 'error', $err);
         }
 
         try {
@@ -1695,6 +1654,13 @@ class OperatorController extends Controller
         if ($ownerId <= 0 || $name === '' || $nic === '' || $contact === '' || $address === '') {
             $this->redirect('/operator/owners', 'error', 'Name, NIC Number, Contact, and Address are required to update.');
         }
+        $err = $this->nameError($name)
+            ?? $this->nicError($nic)
+            ?? $this->phoneError($this->formatSriLankaPhone($contact), 'Primary Contact')
+            ?? $this->phoneError($this->formatSriLankaPhone($contact2), 'Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/owners', 'error', $err);
+        }
 
         try {
             $existing = Owner::findByNic($nic);
@@ -1753,6 +1719,13 @@ class OperatorController extends Controller
 
         if ($driverId <= 0 || $name === '' || $nic === '' || $contact === '' || $address === '') {
             $this->redirect('/operator/drivers', 'error', 'Name, NIC Number, Contact, and Address are required to update.');
+        }
+        $err = $this->nameError($name)
+            ?? $this->nicError($nic)
+            ?? $this->phoneError($this->formatSriLankaPhone($contact), 'Primary Contact')
+            ?? $this->phoneError($this->formatSriLankaPhone($contact2), 'Secondary Contact', false);
+        if ($err !== null) {
+            $this->redirect('/operator/drivers', 'error', $err);
         }
 
         try {
@@ -2648,6 +2621,48 @@ class OperatorController extends Controller
         }
         $ts = strtotime($clean);
         return $ts !== false ? date('Y-m-d', $ts) : null;
+    }
+
+    /**
+     * Sri Lankan NIC: 9 digits + V/X (old format) or 12 digits (new format). Input is already upper-cased.
+     */
+    private function nicError(string $nic, string $label = 'NIC Number'): ?string
+    {
+        if (preg_match('/^(\d{9}[VX]|\d{12})$/', $nic) !== 1) {
+            return $label . ' is not valid. Use 9 digits followed by V (e.g. 881234567V) or 12 digits (e.g. 199012345678).';
+        }
+        return null;
+    }
+
+    /**
+     * Validates a number already passed through formatSriLankaPhone(): "+" followed by digits (spaces allowed).
+     * Sri Lankan numbers (+94) must have exactly 9 digits after the country code; other countries 8-15 digits.
+     */
+    private function phoneError(string $formatted, string $label, bool $required = true): ?string
+    {
+        if ($formatted === '') {
+            return $required ? $label . ' is required.' : null;
+        }
+        $digits = preg_replace('/\D+/', '', $formatted) ?? '';
+        $lengthOk = str_starts_with($digits, '94')
+            ? strlen($digits) === 11
+            : strlen($digits) >= 8 && strlen($digits) <= 15;
+        if (preg_match('/^\+[\d ]+$/', $formatted) !== 1 || !$lengthOk) {
+            return $label . ' is not valid. Enter a 9-digit number after +94 (digits only), e.g. 77 123 4567 or 077 123 4567.';
+        }
+        return null;
+    }
+
+    /**
+     * Person names: 2-150 characters, letters, spaces, dots, apostrophes and hyphens only.
+     */
+    private function nameError(string $name, string $label = 'Full Name'): ?string
+    {
+        $len = mb_strlen($name);
+        if ($len < 2 || $len > 150 || preg_match("/^[\\p{L}][\\p{L} .'\\-]*$/u", $name) !== 1) {
+            return $label . ' is not valid. Use letters only (spaces, dots, apostrophes and hyphens allowed).';
+        }
+        return null;
     }
 
     private function formatSriLankaPhone(string $raw): string

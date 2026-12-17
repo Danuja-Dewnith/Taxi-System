@@ -205,53 +205,6 @@ class DriverPayment
     }
 
     /**
-     * Record a 1-month cycle payment and activate the vehicle for that 1-month window.
-     *
-     * @param array<string, mixed> $quote
-     * @return array<string, mixed>
-     */
-    public function recordPayment(array $quote): array
-    {
-        $reference = 'MG-' . date('Ymd') . '-' . random_int(100000, 999999);
-        $paidAtLabel = date('d M Y, h:i A');
-        $validFrom = (string) ($quote['valid_from'] ?? date('Y-m-d'));
-        $validUntil = (string) ($quote['valid_until'] ?? date('Y-m-d', strtotime('+1 month')));
-        $periodLabel = (string) ($quote['period_label'] ?? ($validFrom . ' – ' . $validUntil));
-
-        if (Vehicle::isAvailable()) {
-            try {
-                $this->activateAfterSuccess(
-                    (int) ($quote['driver']['vehicle_id'] ?? 0),
-                    (int) ($quote['driver']['driver_id'] ?? 0),
-                    (int) ($quote['driver']['owner_id'] ?? 0),
-                    $validFrom,
-                    $validUntil
-                );
-            } catch (PDOException|RuntimeException $exception) {
-                // Keep receipt generation resilient even if DB write fails
-            }
-        }
-
-        $receipt = [
-            'reference' => $reference,
-            'paid_at_label' => $paidAtLabel,
-            'driver' => $quote['driver'],
-            'valid_from' => $validFrom,
-            'valid_until' => $validUntil,
-            'period_label' => $periodLabel,
-            'fee' => (float) ($quote['lines']['fee'] ?? self::MONTHLY_FEE),
-            'amount' => (float) ($quote['total'] ?? self::MONTHLY_FEE),
-        ];
-
-        if (!isset($_SESSION['_sample_receipts']) || !is_array($_SESSION['_sample_receipts'])) {
-            $_SESSION['_sample_receipts'] = [];
-        }
-        $_SESSION['_sample_receipts'][$reference] = $receipt;
-
-        return $receipt;
-    }
-
-    /**
      * Activate vehicle, driver, owner, and their linked portal accounts after a successful payment,
      * UNLESS the record is currently suspended (`status = 'suspended'`).
      */

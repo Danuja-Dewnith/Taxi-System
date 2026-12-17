@@ -22,7 +22,6 @@ $router->get('/health/db', [HomeController::class, 'dbHealth']);
 $router->get('/pay', [PaymentController::class, 'index']);
 $router->post('/pay/verify', [PaymentController::class, 'verify']);
 $router->post('/pay/summary', [PaymentController::class, 'summary']);
-$router->post('/pay/confirm', [PaymentController::class, 'confirm']);
 $router->get('/pay/receipt', [PaymentController::class, 'receipt']);
 $router->post('/pay/start', [PaymentController::class, 'start']);
 $router->post('/pay/notify', [PaymentController::class, 'notify']);

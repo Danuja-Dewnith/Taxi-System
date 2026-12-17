@@ -285,25 +285,14 @@
     document.querySelector('[data-step-indicator="3"]')
   ];
 
-  // Step 1 controls
-  var ownerModeRadios = form.querySelectorAll('input[name="owner_mode"]');
-  var existingOwnerBox = document.getElementById('existingOwnerBox');
-  var newOwnerBox = document.getElementById('newOwnerBox');
-  var existingOwnerSel = document.getElementById('srExistingOwner');
-  var ownerCard = document.getElementById('srOwnerCard');
+  // Step 1 controls (always a new owner: one owner = one vehicle + one driver)
   var ownerNameIn = document.getElementById('srOwnerName');
   var ownerNicIn = document.getElementById('srOwnerNic');
   var ownerContactIn = document.getElementById('srOwnerContact');
   var ownerContact2In = document.getElementById('srOwnerContact2');
   var ownerAddressIn = document.getElementById('srOwnerAddress');
 
-  // Step 2 controls
-  var driverModeCard = document.getElementById('driverModeCard');
-  var driverModeRadios = form.querySelectorAll('input[name="driver_mode"]');
-  var existingDriverBox = document.getElementById('existingDriverBox');
-  var newDriverBox = document.getElementById('newDriverBox');
-  var existingDriverSel = document.getElementById('srExistingDriver');
-  var driverCard = document.getElementById('srDriverCard');
+  // Step 2 controls (always a new driver linked to the new owner)
   var driverNameIn = document.getElementById('srDriverName');
   var driverNicIn = document.getElementById('srDriverNic');
   var driverContactIn = document.getElementById('srDriverContact');
@@ -340,115 +329,47 @@
     }
   }
 
-  function getOwnerMode() {
-    var mode = 'new';
-    ownerModeRadios.forEach(function (r) {
-      if (r.type === 'radio' && r.checked) mode = r.value;
-      else if (r.type === 'hidden') mode = r.value;
-    });
-    return mode;
+  // ---- Field format checks (same rules as OperatorController nameError / nicError / phoneError) ----
+  function isValidName(value) {
+    var v = String(value || '').trim();
+    return v.length >= 2 && v.length <= 150 && /^[\p{L}][\p{L} .'\-]*$/u.test(v);
   }
 
-  function getDriverMode() {
-    if (getOwnerMode() === 'new') return 'new';
-    var mode = 'new';
-    driverModeRadios.forEach(function (r) {
-      if (r.checked) mode = r.value;
-    });
-    return mode;
+  // Sri Lankan NIC: 9 digits + V/X (old) or 12 digits (new). Spaces ignored, case-insensitive.
+  function isValidNic(value) {
+    var v = String(value || '').replace(/\s+/g, '').toUpperCase();
+    return /^(\d{9}[VX]|\d{12})$/.test(v);
   }
 
-  function syncRadioCards(radios) {
-    radios.forEach(function (r) {
-      if (r.type !== 'radio') return;
-      var card = r.closest('.type-card');
-      if (card) card.classList.toggle('on', r.checked);
-    });
+  // Mirrors formatSriLankaPhone(): "+..." kept as typed, otherwise leading zeros dropped and +94 added.
+  function isValidPhone(value) {
+    var v = String(value || '').trim();
+    if (v === '') return false;
+    var formatted = v.charAt(0) === '+' ? v : '+94 ' + v.replace(/^0+/, '');
+    if (!/^\+[\d ]+$/.test(formatted)) return false;
+    var digits = formatted.replace(/\D/g, '');
+    return digits.indexOf('94') === 0
+      ? digits.length === 11
+      : digits.length >= 8 && digits.length <= 15;
   }
 
-  function syncIdCard(sel, card, label) {
-    if (!sel || !card) return;
-    var opt = sel.options[sel.selectedIndex];
-    var span = card.querySelector('span');
-    if (opt && opt.value) {
-      card.classList.add('set');
-      if (span) span.textContent = label + ': #' + opt.value + (opt.dataset.nic ? ' · ' + opt.dataset.nic : '');
-    } else {
-      card.classList.remove('set');
-      if (span) span.textContent = label + ': —';
-    }
+  function fail(msg, input) {
+    showError(msg);
+    if (input) input.focus();
+    return false;
   }
 
-  function filterExistingDrivers() {
-    if (!existingOwnerSel || !existingDriverSel) return;
-    var ownerId = existingOwnerSel.value || '';
-    var matchCount = 0;
-    Array.prototype.forEach.call(existingDriverSel.options, function (opt) {
-      if (!opt.value) return;
-      var ok = ownerId !== '' && opt.dataset.ownerId === ownerId;
-      opt.hidden = !ok;
-      opt.disabled = !ok;
-      if (ok) matchCount++;
-    });
-
-    var currentOpt = existingDriverSel.options[existingDriverSel.selectedIndex];
-    if (currentOpt && currentOpt.disabled) {
-      existingDriverSel.value = '';
-    }
-    var placeholder = existingDriverSel.options[0];
-    if (placeholder && !placeholder.value) {
-      placeholder.textContent = matchCount > 0
-        ? 'Select driver (' + matchCount + ' available)...'
-        : 'No existing drivers under this owner';
-    }
-    syncIdCard(existingDriverSel, driverCard, 'Driver ID');
-  }
-
-  function syncModes() {
-    syncRadioCards(ownerModeRadios);
-    syncRadioCards(driverModeRadios);
-
-    var oMode = getOwnerMode();
-    if (existingOwnerBox) existingOwnerBox.hidden = oMode !== 'existing';
-    if (newOwnerBox) newOwnerBox.hidden = oMode === 'existing';
-
-    if (driverModeCard) driverModeCard.hidden = oMode !== 'existing';
-    if (oMode === 'new') {
-      driverModeRadios.forEach(function (r) {
-        if (r.value === 'new') r.checked = true;
-      });
-      syncRadioCards(driverModeRadios);
-    }
-
-    var dMode = getDriverMode();
-    if (existingDriverBox) existingDriverBox.hidden = dMode !== 'existing';
-    if (newDriverBox) newDriverBox.hidden = dMode === 'existing';
-
-    if (btnCopyOwner) btnCopyOwner.hidden = oMode !== 'new';
-    filterExistingDrivers();
-  }
+  var NAME_HINT = ' Use letters only (spaces, dots, apostrophes and hyphens allowed).';
+  var NIC_HINT = ' Use 9 digits followed by V (e.g. 881234567V) or 12 digits (e.g. 199012345678).';
+  var PHONE_HINT = ' Enter a 9-digit number after +94 (digits only), e.g. 77 123 4567.';
 
   function getOwnerSummaryText() {
-    if (getOwnerMode() === 'existing' && existingOwnerSel) {
-      var opt = existingOwnerSel.options[existingOwnerSel.selectedIndex];
-      if (opt && opt.value) {
-        return (opt.dataset.name || opt.textContent) + ' (#' + opt.value + (opt.dataset.nic ? ' · ' + opt.dataset.nic : '') + ')';
-      }
-      return '—';
-    }
     var n = (ownerNameIn ? ownerNameIn.value.trim() : '');
     var nic = (ownerNicIn ? ownerNicIn.value.trim().toUpperCase() : '');
     return n ? (n + (nic ? ' · ' + nic : '') + ' (New)') : '—';
   }
 
   function getDriverSummaryText() {
-    if (getDriverMode() === 'existing' && existingDriverSel) {
-      var opt = existingDriverSel.options[existingDriverSel.selectedIndex];
-      if (opt && opt.value) {
-        return (opt.dataset.name || opt.textContent) + ' (#' + opt.value + (opt.dataset.nic ? ' · ' + opt.dataset.nic : '') + ')';
-      }
-      return '—';
-    }
     var n = (driverNameIn ? driverNameIn.value.trim() : '');
     var nic = (driverNicIn ? driverNicIn.value.trim().toUpperCase() : '');
     return n ? (n + (nic ? ' · ' + nic : '') + ' (New)') : '—';
@@ -456,35 +377,31 @@
 
   function validateStep1() {
     showError('');
-    if (getOwnerMode() === 'existing') {
-      if (!existingOwnerSel || !existingOwnerSel.value) {
-        showError('Step 1: Please select an existing owner.');
-        if (existingOwnerSel) existingOwnerSel.focus();
-        return false;
-      }
-      return true;
+    if (!ownerNameIn.value.trim()) return fail('Step 1: Enter Owner Full Name.', ownerNameIn);
+    if (!isValidName(ownerNameIn.value)) return fail('Step 1: Owner Full Name is not valid.' + NAME_HINT, ownerNameIn);
+    if (!ownerNicIn.value.trim()) return fail('Step 1: Enter Owner NIC Number.', ownerNicIn);
+    if (!isValidNic(ownerNicIn.value)) return fail('Step 1: Owner NIC Number is not valid.' + NIC_HINT, ownerNicIn);
+    if (!ownerContactIn.value.trim()) return fail('Step 1: Enter Owner Primary Contact.', ownerContactIn);
+    if (!isValidPhone(ownerContactIn.value)) return fail('Step 1: Owner Primary Contact is not valid.' + PHONE_HINT, ownerContactIn);
+    if (ownerContact2In && ownerContact2In.value.trim() && !isValidPhone(ownerContact2In.value)) {
+      return fail('Step 1: Owner Secondary Contact is not valid.' + PHONE_HINT, ownerContact2In);
     }
-    if (!ownerNameIn.value.trim()) { showError('Step 1: Enter Owner Full Name.'); ownerNameIn.focus(); return false; }
-    if (!ownerNicIn.value.trim()) { showError('Step 1: Enter Owner NIC Number.'); ownerNicIn.focus(); return false; }
-    if (!ownerContactIn.value.trim()) { showError('Step 1: Enter Owner Primary Contact.'); ownerContactIn.focus(); return false; }
-    if (!ownerAddressIn.value.trim()) { showError('Step 1: Enter Owner Address.'); ownerAddressIn.focus(); return false; }
+    if (!ownerAddressIn.value.trim()) return fail('Step 1: Enter Owner Address.', ownerAddressIn);
     return true;
   }
 
   function validateStep2() {
     showError('');
-    if (getDriverMode() === 'existing') {
-      if (!existingDriverSel || !existingDriverSel.value) {
-        showError('Step 2: Please select an existing driver (or switch to Register New Driver).');
-        if (existingDriverSel) existingDriverSel.focus();
-        return false;
-      }
-      return true;
+    if (!driverNameIn.value.trim()) return fail('Step 2: Enter Driver Full Name.', driverNameIn);
+    if (!isValidName(driverNameIn.value)) return fail('Step 2: Driver Full Name is not valid.' + NAME_HINT, driverNameIn);
+    if (!driverNicIn.value.trim()) return fail('Step 2: Enter Driver NIC Number.', driverNicIn);
+    if (!isValidNic(driverNicIn.value)) return fail('Step 2: Driver NIC Number is not valid.' + NIC_HINT, driverNicIn);
+    if (!driverContactIn.value.trim()) return fail('Step 2: Enter Driver Primary Contact.', driverContactIn);
+    if (!isValidPhone(driverContactIn.value)) return fail('Step 2: Driver Primary Contact is not valid.' + PHONE_HINT, driverContactIn);
+    if (driverContact2In && driverContact2In.value.trim() && !isValidPhone(driverContact2In.value)) {
+      return fail('Step 2: Driver Secondary Contact is not valid.' + PHONE_HINT, driverContact2In);
     }
-    if (!driverNameIn.value.trim()) { showError('Step 2: Enter Driver Full Name.'); driverNameIn.focus(); return false; }
-    if (!driverNicIn.value.trim()) { showError('Step 2: Enter Driver NIC Number.'); driverNicIn.focus(); return false; }
-    if (!driverContactIn.value.trim()) { showError('Step 2: Enter Driver Primary Contact.'); driverContactIn.focus(); return false; }
-    if (!driverAddressIn.value.trim()) { showError('Step 2: Enter Driver Address.'); driverAddressIn.focus(); return false; }
+    if (!driverAddressIn.value.trim()) return fail('Step 2: Enter Driver Address.', driverAddressIn);
     return true;
   }
 
@@ -541,25 +458,6 @@
   }
 
   // Wizard field listeners
-  ownerModeRadios.forEach(function (r) {
-    if (r.type === 'radio') r.addEventListener('change', syncModes);
-  });
-  driverModeRadios.forEach(function (r) {
-    r.addEventListener('change', syncModes);
-  });
-  if (existingOwnerSel) {
-    existingOwnerSel.addEventListener('change', function () {
-      syncIdCard(existingOwnerSel, ownerCard, 'Owner ID');
-      filterExistingDrivers();
-    });
-    syncIdCard(existingOwnerSel, ownerCard, 'Owner ID');
-  }
-  if (existingDriverSel) {
-    existingDriverSel.addEventListener('change', function () {
-      syncIdCard(existingDriverSel, driverCard, 'Driver ID');
-    });
-  }
-
   if (btnCopyOwner) {
     btnCopyOwner.addEventListener('click', function () {
       if (driverNameIn && ownerNameIn) driverNameIn.value = ownerNameIn.value;
@@ -593,6 +491,5 @@
     if (!validateStep3()) { e.preventDefault(); showStep(3); return; }
   });
 
-  syncModes();
   showStep(1);
 })();

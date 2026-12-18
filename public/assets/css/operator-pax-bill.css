@@ -498,7 +498,9 @@
         background: #fff;
     }
 
-    .pb-toolbar {
+    .pb-toolbar,
+    .flash-bar,
+    #cancelBillModal {
         display: none !important;
     }
 

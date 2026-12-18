@@ -15,6 +15,7 @@ $url = $url ?? static fn(string $path = '/'): string => $path;
 $asset = $asset ?? static fn(string $path): string => '/' . ltrim($path, '/');
 $csrf = $csrf ?? ($csrfToken ?? '');
 $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
+$isLoggedInPayer = !empty($isLoggedInPayer);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -29,7 +30,8 @@ $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
       data-base="<?= $e($url('/pay')) ?>"
       data-home="<?= $e($url($returnPath ?? '/')) ?>"
       data-prefill-nic="<?= $e($prefillNic ?? '') ?>"
-      data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>">
+      data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>"
+      data-logged-in="<?= $isLoggedInPayer ? '1' : '0' ?>">
 
 <header class="pay-head">
     <div class="pay-head-in">
@@ -71,7 +73,9 @@ $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
     <section class="step is-on" data-step="1">
         <div class="card">
             <h1>Verify your identity</h1>
-            <p class="sub">Enter your Driver or Owner Sri Lankan NIC number to look up your profile and vehicle. Payment activates a 1-month cycle from today.</p>
+            <p class="sub"><?= $isLoggedInPayer
+                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle. Payment activates a 1-month cycle from today.'
+                : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account. Payment activates a 1-month cycle from today.' ?></p>
 
             <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>
             <div class="nic-row">
@@ -80,6 +84,13 @@ $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
                     <input id="nic" type="text" inputmode="text" autocomplete="off" maxlength="14"
                            placeholder="e.g. 199421801452 or 881234567V">
                 </div>
+                <?php if (!$isLoggedInPayer): ?>
+                <div class="input-wrap">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/></svg>
+                    <input id="plate" type="text" inputmode="text" autocomplete="off" maxlength="20"
+                           placeholder="Vehicle No (e.g. WP CAB-4821)" aria-label="Vehicle registration number">
+                </div>
+                <?php endif; ?>
                 <button type="button" class="btn btn-navy" id="nicBtn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
                     <span>Check details</span>

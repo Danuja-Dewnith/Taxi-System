@@ -3,7 +3,7 @@
  * Shared Operator Sidebar partial.
  *
  * Expected variables (all have safe defaults):
- *   @var string $activeNav  One of: dashboard, pax, driver, owner, vehicle, sale, bills, reports, notifications, help, profile
+ *   @var string $activeNav  One of: dashboard, pax, manual_payment, vehicle_reg, sale, bills, reports, notifications, help, profile
  *   @var int    $unread     Unread notifications badge count
  *   @var string $csrfToken  CSRF token for POST /logout
  *   @var callable $e

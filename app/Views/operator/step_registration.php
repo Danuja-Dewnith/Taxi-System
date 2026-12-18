@@ -223,7 +223,9 @@ $icon = static function (string $name) use ($icons): string {
                                 <td>
                                     <?php if ((int) ($r['turn_no'] ?? 0) > 0): ?>
                                         <span class="pill-tag mono"><?= $e($r['turn_code'] ?? '—') ?></span>
-                                        <div class="muted" style="font-size:11px;margin-top:2px"><?= $e($r['turn_name'] ?? '—') ?></div>
+                                        <?php if (strcasecmp(trim((string) ($r['turn_name'] ?? '')), trim((string) ($r['turn_code'] ?? ''))) !== 0 && trim((string) ($r['turn_name'] ?? '')) !== ''): ?>
+                                            <div class="muted" style="font-size:11px;margin-top:2px"><?= $e($r['turn_name']) ?></div>
+                                        <?php endif; ?>
                                     <?php else: ?>
                                         <strong class="mono muted">—</strong>
                                         <div class="muted" style="font-size:10.5px">Unassigned</div>
@@ -231,15 +233,9 @@ $icon = static function (string $name) use ($icons): string {
                                 </td>
                                 <td>
                                     <strong><?= $e($owner['name'] ?? '—') ?></strong>
-                                    <div class="muted mono" style="font-size:11px">
-                                        <?= $e($owner['nic'] ?? '—') ?> · #<?= $e($owner['id'] ?? 0) ?>
-                                    </div>
                                 </td>
                                 <td>
                                     <strong><?= $e($driver['name'] ?? '—') ?></strong>
-                                    <div class="muted mono" style="font-size:11px">
-                                        <?= $e($driver['nic'] ?? '—') ?> · #<?= $e($driver['id'] ?? 0) ?>
-                                    </div>
                                 </td>
                                 <td>
                                     <strong class="mono"><?= $e($r['plate'] ?? '—') ?></strong>
@@ -278,8 +274,16 @@ $icon = static function (string $name) use ($icons): string {
                                             <?= $icon('eye') ?><span>View</span>
                                         </button>
 
+                                        <button type="button"
+                                                class="act-btn act-edit"
+                                                data-edit-reg="<?= (int) ($r['id'] ?? 0) ?>"
+                                                title="Edit Owner, Driver &amp; Vehicle details"
+                                                aria-label="Edit registration <?= $e($r['plate'] ?? '') ?>">
+                                            Edit
+                                        </button>
+
                                         <?php if (!$isSuspended): ?>
-                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicles/toggle')) ?>"
+                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicle-reg/toggle')) ?>"
                                                   data-confirm="<?= $isActive ? 'Deactivate vehicle ' . $e($r['plate'] ?? '') . '?' : 'Activate vehicle ' . $e($r['plate'] ?? '') . '?' ?>">
                                                 <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
                                                 <input type="hidden" name="vehicle_id" value="<?= (int) ($r['id'] ?? 0) ?>">
@@ -293,7 +297,7 @@ $icon = static function (string $name) use ($icons): string {
                                             <button type="button"
                                                     class="act-btn act-susp"
                                                     data-open-suspend
-                                                    data-action="<?= $e($url('/operator/vehicles/suspend')) ?>"
+                                                    data-action="<?= $e($url('/operator/vehicle-reg/suspend')) ?>"
                                                     data-entity="Vehicle"
                                                     data-id="<?= (int) ($r['id'] ?? 0) ?>"
                                                     data-label="<?= $e($r['plate'] ?? '') ?>"
@@ -301,7 +305,7 @@ $icon = static function (string $name) use ($icons): string {
                                                 Suspend
                                             </button>
                                         <?php else: ?>
-                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicles/suspend')) ?>"
+                                            <form class="inline-form" method="post" action="<?= $e($url('/operator/vehicle-reg/suspend')) ?>"
                                                   data-confirm="Remove suspension on vehicle <?= $e($r['plate'] ?? '') ?>?">
                                                 <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
                                                 <input type="hidden" name="vehicle_id" value="<?= (int) ($r['id'] ?? 0) ?>">
@@ -702,8 +706,10 @@ $icon = static function (string $name) use ($icons): string {
                                 <td class="mono" id="vdVehExpiryDate">—</td>
                             </tr>
                             <tr>
-                                <th>Remark</th>
-                                <td colspan="3" id="vdVehRemark">—</td>
+                                <th>RFID Tag UID</th>
+                                <td class="mono" id="vdVehRfid">—</td>
+                                <th>Vehicle Remark</th>
+                                <td id="vdVehRemark">—</td>
                             </tr>
                         </tbody>
                     </table>
@@ -713,8 +719,137 @@ $icon = static function (string $name) use ($icons): string {
 
         <footer class="modal-foot">
             <button type="button" class="btn-line pill" data-close-detail-modal>Close</button>
-            <a href="<?= $e($url('/operator/vehicles')) ?>" class="btn-primary push">Manage in Vehicles →</a>
+            <button type="button" class="btn-primary push" id="btnViewToEdit">Edit Details</button>
         </footer>
+    </div>
+</div>
+
+<!-- ==================== POP-UP MODAL: EDIT REGISTRATION ==================== -->
+<div class="modal-backdrop" id="editRegModal" role="dialog" aria-modal="true" aria-labelledby="editRegTitle" hidden>
+    <div class="modal modal-lg">
+        <header class="modal-head">
+            <div>
+                <h2 id="editRegTitle">Edit Registration</h2>
+                <p id="editRegSub">Update Owner, Driver, Vehicle &amp; Turn details.</p>
+            </div>
+            <button type="button" class="modal-close" data-close-modal aria-label="Close edit popup">&times;</button>
+        </header>
+
+        <form id="editRegForm" method="post" action="<?= $e($url('/operator/vehicle-reg/update')) ?>">
+            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
+            <input type="hidden" name="vehicle_id" id="erVehicleId" value="">
+
+            <div class="modal-body" id="editRegBody">
+                <div class="mp-alert is-error" id="editRegError" hidden role="alert" style="margin-top:0"></div>
+
+                <section class="form-card">
+                    <header>
+                        <span class="step">01</span>
+                        <div class="grow"><h3>Owner Details</h3></div>
+                        <span class="req-note"><span class="req">*</span> Required</span>
+                    </header>
+                    <div class="grid2">
+                        <label class="field span2"><span class="lbl">Owner Full Name <span class="req">*</span></span>
+                            <input type="text" name="owner_name" id="erOwnerName" maxlength="150"></label>
+                        <label class="field mono-in"><span class="lbl">Owner NIC Number <span class="req">*</span></span>
+                            <input type="text" name="owner_nic" id="erOwnerNic" maxlength="20"></label>
+                        <label class="field"><span class="lbl">Owner Status</span>
+                            <select name="owner_status" id="erOwnerStatus">
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                                <option value="suspended">Suspended</option>
+                            </select></label>
+                        <label class="field"><span class="lbl">Primary Contact <span class="req">*</span></span>
+                            <div class="phone"><b>+94</b><input type="tel" name="owner_contact" id="erOwnerContact" maxlength="20"></div></label>
+                        <label class="field"><span class="lbl">Secondary Contact <span class="opt">(Optional)</span></span>
+                            <div class="phone"><b>+94</b><input type="tel" name="owner_contact2" id="erOwnerContact2" maxlength="20"></div></label>
+                        <label class="field span2"><span class="lbl">Owner Address <span class="req">*</span></span>
+                            <input type="text" name="owner_address" id="erOwnerAddress" maxlength="255"></label>
+                        <label class="field span2"><span class="lbl">Owner Remark <span class="opt">(Required when suspended)</span></span>
+                            <input type="text" name="owner_remark" id="erOwnerRemark" maxlength="500"></label>
+                    </div>
+                </section>
+
+                <section class="form-card">
+                    <header>
+                        <span class="step">02</span>
+                        <div class="grow"><h3>Driver Details</h3></div>
+                    </header>
+                    <div class="grid2">
+                        <label class="field span2"><span class="lbl">Driver Full Name <span class="req">*</span></span>
+                            <input type="text" name="driver_name" id="erDriverName" maxlength="150"></label>
+                        <label class="field mono-in"><span class="lbl">Driver NIC Number <span class="req">*</span></span>
+                            <input type="text" name="driver_nic" id="erDriverNic" maxlength="20"></label>
+                        <label class="field"><span class="lbl">Driver Status</span>
+                            <select name="driver_status" id="erDriverStatus">
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                                <option value="suspended">Suspended</option>
+                            </select></label>
+                        <label class="field"><span class="lbl">Primary Contact <span class="req">*</span></span>
+                            <div class="phone"><b>+94</b><input type="tel" name="driver_contact" id="erDriverContact" maxlength="20"></div></label>
+                        <label class="field"><span class="lbl">Secondary Contact <span class="opt">(Optional)</span></span>
+                            <div class="phone"><b>+94</b><input type="tel" name="driver_contact2" id="erDriverContact2" maxlength="20"></div></label>
+                        <label class="field span2"><span class="lbl">Driver Address <span class="req">*</span></span>
+                            <input type="text" name="driver_address" id="erDriverAddress" maxlength="255"></label>
+                        <label class="field span2"><span class="lbl">Driver Remark <span class="opt">(Required when suspended)</span></span>
+                            <input type="text" name="driver_remark" id="erDriverRemark" maxlength="500"></label>
+                    </div>
+                </section>
+
+                <section class="form-card">
+                    <header>
+                        <span class="step">03</span>
+                        <div class="grow"><h3>Vehicle &amp; Turn Details</h3></div>
+                    </header>
+                    <div class="grid2">
+                        <label class="field mono-in"><span class="lbl">Turn Number</span>
+                            <input type="text" id="erTurnCode" class="turn-code-display" readonly></label>
+                        <label class="field"><span class="lbl">Turn Name</span>
+                            <input type="text" name="turn_name" id="erTurnName" maxlength="150"></label>
+                        <label class="field mono-in"><span class="lbl">Registration Number <span class="req">*</span></span>
+                            <input type="text" name="registration_no" id="erPlate" maxlength="50"></label>
+                        <label class="field mono-in"><span class="lbl">RFID Tag UID <span class="opt">(Optional)</span></span>
+                            <input type="text" name="rfid_uid" id="erRfid" maxlength="64"></label>
+                        <label class="field"><span class="lbl">Vehicle Capacity <span class="req">*</span></span>
+                            <select name="vehicle_type_id" id="erTypeId">
+                                <option value="">Select vehicle capacity...</option>
+                                <?php foreach ($vehicleTypeOptions as $vto): ?>
+                                    <option value="<?= $e($vto['id']) ?>"><?= $e($vto['label']) ?></option>
+                                <?php endforeach; ?>
+                            </select></label>
+                        <label class="field"><span class="lbl">AC Type <span class="req">*</span></span>
+                            <select name="actype" id="erAcType">
+                                <option value="AC">AC</option>
+                                <option value="NON-AC">NON-AC</option>
+                            </select></label>
+                        <label class="field"><span class="lbl">Area <span class="req">*</span></span>
+                            <select name="area" id="erArea">
+                                <option value="">Select area (R / D)</option>
+                                <option value="R">R</option>
+                                <option value="D">D</option>
+                            </select></label>
+                        <label class="field"><span class="lbl">Vehicle Status</span>
+                            <select name="vehicle_status" id="erVehicleStatus">
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                                <option value="suspended">Suspended</option>
+                            </select></label>
+                        <label class="field"><span class="lbl">Registration Date</span>
+                            <input type="date" name="registration_date" id="erRegDate"></label>
+                        <label class="field"><span class="lbl">Permit Expiry Date</span>
+                            <input type="date" name="expiry_date" id="erExpDate"></label>
+                        <label class="field span2"><span class="lbl">Vehicle Remark <span class="opt">(Required when suspended)</span></span>
+                            <input type="text" name="remark" id="erRemark" maxlength="500"></label>
+                    </div>
+                </section>
+            </div>
+
+            <footer class="modal-foot">
+                <button type="button" class="btn-line pill" data-close-modal>Cancel</button>
+                <button type="submit" class="btn-primary push">Save Changes</button>
+            </footer>
+        </form>
     </div>
 </div>
 

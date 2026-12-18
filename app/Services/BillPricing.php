@@ -33,13 +33,14 @@ final class BillPricing
      * @param array<string, mixed>|null $destination Row from the `Destination` table
      * @return array{base: float, capacity_charge: float, drops_charge: float, miles_charge: float, total: float}
      */
-    public static function calculate(?array $destination, string $actype, string $capacity, int $extDrops, float $extMiles): array
+    public static function calculate(?array $destination, string $actype, string $capacity, int $extDrops, float $extMiles, bool $specialRequest = false): array
     {
         $price = (float) ($destination['price'] ?? 0);
         $acPrice = (float) ($destination['acprice'] ?? 0);
 
         $base = $actype === 'AC' ? ($acPrice > 0 ? $acPrice : $price) : $price;
-        $capacityCharge = $capacity === 'F3' ? self::F3_SURCHARGE : 0.0;
+        // The F3 surcharge applies only when the passenger asked for an F3 (Special Request).
+        $capacityCharge = ($specialRequest && $capacity === 'F3') ? self::F3_SURCHARGE : 0.0;
         $dropsCharge = max(0, $extDrops) * self::EXTRA_DROP_RATE;
         $milesCharge = max(0.0, $extMiles) * self::EXTRA_MILE_RATE;
 

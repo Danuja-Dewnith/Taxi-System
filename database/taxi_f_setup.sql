@@ -100,8 +100,8 @@ CREATE TABLE `driver` (
     `updated_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`driver_id`),
     UNIQUE KEY `uq_driver_nic` (`nic_number`),
+    UNIQUE KEY `uq_driver_owner` (`owner_id`),
     UNIQUE KEY `uq_driver_id_owner` (`driver_id`, `owner_id`),
-    KEY `idx_driver_owner` (`owner_id`),
     KEY `idx_driver_status` (`status`),
     CONSTRAINT `fk_driver_owner`
         FOREIGN KEY (`owner_id`) REFERENCES `owner` (`owner_id`)
@@ -127,7 +127,7 @@ CREATE TABLE `vehicle_type` (
 
 -- ============================================================
 -- 5. TURN
--- One turn can be associated with multiple vehicles.
+-- Each turn is assigned to at most one vehicle.
 -- ============================================================
 
 CREATE TABLE `turn` (
@@ -167,10 +167,11 @@ CREATE TABLE `vehicle` (
     PRIMARY KEY (`vehicle_id`),
     UNIQUE KEY `uq_vehicle_registration` (`registration_no`),
     UNIQUE KEY `uq_vehicle_rfid` (`rfid_uid`),
+    UNIQUE KEY `uq_vehicle_owner` (`owner_id`),
+    UNIQUE KEY `uq_vehicle_driver` (`driver_id`),
+    UNIQUE KEY `uq_vehicle_turn` (`turn_id`),
     KEY `idx_vehicle_type` (`vehicle_type_id`),
-    KEY `idx_vehicle_owner` (`owner_id`),
     KEY `idx_vehicle_driver_owner` (`driver_id`, `owner_id`),
-    KEY `idx_vehicle_turn` (`turn_id`),
     KEY `idx_vehicle_status` (`status`),
     CONSTRAINT `fk_vehicle_type`
         FOREIGN KEY (`vehicle_type_id`) REFERENCES `vehicle_type` (`vehicle_type_id`)
@@ -512,12 +513,12 @@ INSERT INTO `vehicle` (
     (3, 'WP KQ-7712',  'RFID-T0003', 'AC',     5, 3, 3, 3, 'active',    '2026-12-10', '2027-01-01', '2019-07-10', 'D', 'Toyota KDH · Luggage carrier'),
     (4, 'WP PH-5540',  'RFID-T0004', 'NON-AC', 1, 4, 4, 4, 'suspended', '2026-12-09', '2026-12-31', '2018-09-12', 'D', 'Suspended pending inspection');
 
--- 19.6 Vehicle Run Cycles
+-- 19.6 Vehicle Run Cycles (aligned so suspended vehicle 4 does not skew currentCycle)
 INSERT INTO `vehicle_run_cycle` (`vehicle_id`, `src`, `vrc`, `src_count`) VALUES
-    (1, 12, 5, 10),
-    (2, 10, 4,  8),
-    (3, 15, 6, 12),
-    (4,  6, 2,  5);
+    (4, NULL, 2, 0),
+    (1, NULL, 4, 0),
+    (2, NULL, 4, 0),
+    (3, NULL, 4, 0);
 
 -- 19.6B Destinations (base fares used by PAX bills; AC trips use `acprice`)
 INSERT INTO `destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `names`, `namet`) VALUES

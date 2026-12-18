@@ -1,74 +1,97 @@
-# AASL Taxi System (MeterGo)
+# AASL Taxi Go (Taxi Management System)
 
-A PHP MVC + Tailwind CSS web application for managing airport taxi fleet operations, owner/driver/vehicle onboarding, and vehicle revenue licence payments. Built with **zero Composer dependencies**, a parameterized **Query Builder / Active-Record Model layer (no raw SQL in application code)**, **same-URL adaptive mobile views** for drivers, and hardened authentication security.
+A PHP MVC + Tailwind CSS web application for managing airport taxi fleet operations, unified owner/driver/vehicle onboarding, PAX billing & turn-cycle dispatch, RFID turn activation, and monthly vehicle revenue licence payments. Built with **zero Composer dependencies**, a parameterized **Query Builder / Active-Record model layer**, **same-URL adaptive mobile views** for drivers, owners, and payments, and hardened authentication security.
 
 ---
 
 ## Features
 
-- **Front Landing Page (`/`)** — Quick access to direct NIC licence payments, Driver Portal, Admin/Operator Portal, and Taxi Bookings.
-- **Public Driver Licence Payment (`/pay`)** — 4-step NIC verification, multi-month period selection, fee & late-fee breakdown, and printable PDF receipt (**no login required**), with a dedicated mobile UI served automatically on phones at the same URL.
-- **Same-URL Mobile Driver Experience** — Automatically detects mobile phones (`Sec-CH-UA-Mobile` / `User-Agent`, plus `?view=mobile|desktop|auto` preview override) to serve dedicated mobile views on `/driver/login`, `/driver/first-login`, `/driver/dashboard`, `/driver/payments`, `/driver/trips`, `/driver/profile`, and `/pay`.
-- **Automatic Driver Accounts & First-Login Setup (`/driver/first-login`)** — Registering a driver automatically creates a `user_account` linked by `driver_id` using the driver's **NIC number** as both initial username and password. On first sign-in, drivers are guided to set a new password and optional custom username before accessing their dashboard.
-- **Operator Workspace (`/operator/*`)** — Sign in via `/admin/login` using an `Operator` or `ASA_USER` account:
-  - **Operations Dashboard (`/operator/dashboard`)** — Revenue analytics, recent billing table (search, filters, pagination), and live activity feed.
-  - **Owners Directory (`/operator/owners`)** — Separate owners management with pop-up Register & Edit modals (2-part address: `address1` + `address2`, primary & secondary contact), and Activate / Deactivate actions.
-  - **Drivers Directory (`/operator/drivers`)** — Separate drivers management linked to registered owners (`owner_id`), 2-part address, automatic NIC portal account provisioning, Edit modal, and Activate / Deactivate (syncs `user_account.is_active`).
-  - **Vehicles Directory (`/operator/vehicles`)** — Linked to `owner`, `driver` (with Owner → Driver cascade filtering for composite FK safety), `turn` (select existing or create inline), and `taxigroups`, supporting `AC`/`NON-AC`, `capacity` (`F0`–`F3`), `area` (`R`/`D`), permit dates, status, and remarks.
+- **Front Landing Page (`/`)** — Entry point for licence payments, Driver Portal, Owner Portal, and Admin/Operator Portal.
+- **Public Licence Payment (`/pay`)** — 3-step rolling 1-month revenue licence payment powered by PayHere, with dedicated mobile views served automatically at the same URL. Anonymous visitors verify with **NIC + Vehicle Registration Number** (rate-limited, with masked name/NIC and no exposed phone numbers); signed-in drivers and owners can verify their own account directly.
+- **Same-URL Mobile Experience** — Detects mobile devices (`Sec-CH-UA-Mobile` / `User-Agent`, plus `?view=mobile|desktop|auto` override) to serve mobile layouts for `/driver/*`, `/owner/*`, and `/pay`.
+- **Automatic Portal Accounts & First-Login Setup** — Completing the 3-step registration creates `user_account` logins for both the Owner and Driver using their **NIC** as initial username and password (`must_change_credentials = 1`). On first login they are directed to `/driver/first-login` or `/owner/first-login` to set a new password and optional custom username.
+- **Operator Workspace (`/operator/*`)** — Sign in via `/admin/login` using an `OPERATOR` or `ASA_USER` account:
+  - **Operations Dashboard (`/operator/dashboard`)** — Revenue analytics, recent billing table, quick actions, and live activity feed.
+  - **Issue Bill to PAX (`/operator/pax-bill`)** — Turn-cycle queue dispatch (`CycleService`), server-calculated fares (`BillPricing`, with the F3 surcharge applied only when **Special Request** is enabled), RFID / manual return check-in, and printable bills.
+  - **Bill History & Cancellation (`/operator/bills`, `/operator/bills/{id}`)** — Search/filter bills, view/print receipts, and cancel bills with a reason (recording `cancelbill` and automatically returning the vehicle's turn and cycle slot if it is still inactive on that trip).
+  - **Manual Payment (`/operator/manual-payment`)** — Counter-side licence fee lookup, settlement, and receipt printing.
+  - **Vehicle Registration (`/operator/vehicle-reg`)** — Unified 3-step registration wizard (**Owner → Driver → Vehicle & Auto Turn**), full details View modal, atomic Edit modal (Owner, Driver, Vehicle, and Turn), Activate/Deactivate, and Suspend/Unsuspend. New vehicles are automatically placed at the back of the active turn queue.
+- **Driver Portal (`/driver/*`)** — Dashboard, payments, trip history, and profile.
+- **Owner Portal (`/owner/*`)** — Dashboard, vehicles, drivers, payments, trip history, and profile.
 - **Admin Dashboard (`/admin/dashboard`)** — Protected fleet overview for `ADMIN`, `ASA_SUP`, and `DUTY_MANAGER` accounts.
-- **Driver Portal (`/driver/dashboard`, `/driver/payments`, `/driver/trips`, `/driver/profile`)** — Verified driver profile, assigned vehicle & turn details, payment/trip history, and quick licence fee payment.
-- **Taxi Bookings (`/bookings`)** — Starter dispatch listing, booking creation form with fare preview, and booking detail page (automatically falls back to sample mode if MySQL is offline).
+- **Bookings (`billdetail`)** — Passenger taxi bookings/trips are stored in the `billdetail` table alongside `passenger` and `cancelbill` (the starter `/bookings` view still exists separately).
 
-### Security Highlights
-- **Zero raw SQL** in controllers, services, and models (`Core\QueryBuilder` + `Core\Model` with strict identifier validation, `$fillable` mass-assignment whitelists, and native PDO prepared statements).
-- **Strong password hashing** using salted SHA-512 (`$6$`, 100,000 rounds) with automatic upgrade of older hashes (PBKDF2, bcrypt, Argon2id) on login.
-- **CSRF protection** (`_token`) on every login, first-login setup, registration, update, toggle, and `POST /logout` form.
-- **Brute-force protection** via file-locked sliding-window rate limiter (`Core\RateLimiter`: 5 failed attempts per 15 min per account/IP).
-- **Hardened sessions & HTTP headers** (`HttpOnly`, `SameSite=Lax`, `use_strict_mode`, session ID regeneration, 30-min idle / 8-hr absolute timeout, User-Agent fingerprint, CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`).
-- **Structured auth audit logging** in `storage/logs/auth.log` (gitignored; never logs passwords or tokens).
+### Security & Integrity Highlights
+- **Separate auth tables**: `admin_user_account` for staff (`ADMIN`, `OPERATOR`, `ASA_USER`, `ASA_SUP`, `DUTY_MANAGER`) and `user_account` for `DRIVER` / `OWNER` accounts.
+- **Database-enforced 1:1 relationships**: unique constraints on `driver.owner_id`, `vehicle.owner_id`, `vehicle.driver_id`, `vehicle.turn_id`, `vehicle.registration_no`, and `vehicle.rfid_uid`.
+- **Strong password hashing**: salted SHA-512 (`$6$`, 100,000 rounds) with automatic upgrade on login.
+- **CSRF protection** (`_token` / `X-CSRF-Token`) on state-changing forms and JSON endpoints.
+- **Sliding-window rate limiter** (`Core\RateLimiter`) protecting login attempts and `/pay/verify` lookups.
+- **Hardened sessions & HTTP headers**: `HttpOnly`, `SameSite=Lax`, `use_strict_mode`, session ID regeneration, idle/absolute timeouts, User-Agent fingerprint, CSP, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff`.
+- **Audit & activity logs**: structured auth audit log in `storage/logs/auth.log` plus database `user_activity_log`.
 
 ---
 
 ## Requirements
 
-- **PHP 8.0+** with `pdo_mysql` extension enabled
-- **MySQL 8.0+ / 9.x or MariaDB** (e.g., MySQL Workbench or XAMPP)
-- **Node.js 18+** *(optional — only needed when editing Tailwind CSS classes)*
+- **PHP 8.0+** with the `pdo_mysql` extension enabled
+- **MySQL 8.0+ / 9.x** (e.g., MySQL Workbench or XAMPP)
+- **Standalone Tailwind CSS CLI** (`tailwindcss.exe` in project root, only needed when editing CSS utility classes)
 
 ---
 
-## Quick Start (For Team Members)
+## Quick Start
 
 ### 1. Configure Environment Variables
-Copy `.env.example` to `.env` (already ignored by Git) and enter your local MySQL credentials:
+Copy `.env.example` to `.env` (ignored by Git) and fill in your local settings:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Edit `.env`:
-
 ```env
-APP_NAME="AASL Taxi System"
+APP_NAME="AASL Taxi Go"
 APP_ENV=development
 APP_DEBUG=true
 APP_TIMEZONE=Asia/Colombo
+APP_HOST=127.0.0.1
+APP_PORT=8000
 
 DB_HOST=127.0.0.1
 DB_PORT=3306
-DB_NAME=taxi
+DB_NAME=taxi_f
 DB_USER=root
 DB_PASS=your_mysql_password
+
+# PayHere Payment Gateway (Sandbox / Live)
+APP_URL=http://localhost:8000
+PAYHERE_SANDBOX=true
+PAYHERE_MERCHANT_ID=
+PAYHERE_MERCHANT_SECRET=
+
+# Optional shared secret for hardware / IoT RFID gate scanner (POST /api/rfid/activate)
+RFID_API_KEY=
 ```
 
-### 2. Import the Full Database (Single Script)
-Import **`database/taxi_full_team_setup.sql`** — this single script creates the `taxi` database, all 27 tables (including the normalized `owner`, `driver`, `turn`, `vehicle`, `taxigroups`, and `user_account` tables with all foreign keys), and ready-to-use seed data with working hashed login accounts:
+### 2. Import the Database (`taxi_f`)
 
-- **MySQL Workbench:** `File → Open SQL Script...` → select `database/taxi_full_team_setup.sql` → click **Execute** (⚡).
-- **Command Line:**
-  ```powershell
-  mysql -u root -p < database/taxi_full_team_setup.sql
-  ```
+#### Fresh setup (creates/resets `taxi_f` with schema + seed data)
+Import **`database/taxi_f_setup.sql`** via MySQL Workbench (`File → Open SQL Script...` → **Execute**) or CLI:
+
+```powershell
+mysql -u root -p < database/taxi_f_setup.sql
+```
+
+*(Optional)* Load the full destination rate list if needed:
+
+```powershell
+mysql -u root -p taxi_f < database/destinations_seed.sql
+```
+
+#### Upgrading an existing `taxi_f` database
+Run any pending idempotent scripts in `database/migrations/` in numeric order (`001` through `008`), including:
+- `007_add_vehicle_rfid_uid.sql` — adds `vehicle.rfid_uid`
+- `008_enforce_one_to_one_unique_keys.sql` — adds 1:1 unique keys on `driver` and `vehicle`
 
 ### 3. Verify Database Connection
 
@@ -78,7 +101,11 @@ php scripts/test-db.php
 
 ### 4. Run the Application
 
-From the project root:
+```powershell
+php scripts/serve.php
+```
+
+Or run PHP's built-in server directly from the project root:
 
 ```powershell
 php -S localhost:8000 -t public public/index.php
@@ -86,19 +113,11 @@ php -S localhost:8000 -t public public/index.php
 
 Open `http://localhost:8000/` in your browser.
 
-> **XAMPP / Apache:** Point your DocumentRoot / VirtualHost to `public/` (or access via `http://localhost/<folder>/public/` — `public/.htaccess` handles clean URLs).
+> **XAMPP / Apache:** Point your `DocumentRoot` / VirtualHost to `public/` (`public/.htaccess` handles clean URLs).
 
-### Testing Mobile Views (Phone or Laptop)
-- **On a phone (same Wi-Fi):**
-  1. Start the server bound to all interfaces:
-     ```powershell
-     php -S 0.0.0.0:8000 -t public public/index.php
-     ```
-  2. Find your PC's Wi-Fi IPv4 address using `ipconfig`.
-  3. Open `http://<YOUR_PC_IP>:8000/driver/login` or `http://<YOUR_PC_IP>:8000/pay` on your phone (allow TCP port `8000` in Windows Firewall if prompted).
-- **Previewing mobile on a laptop:**
-  - Append `?view=mobile` (e.g., `http://localhost:8000/driver/login?view=mobile` or `/pay?view=mobile`) to force the mobile layout via cookie.
-  - Append `?view=desktop` for desktop layout, or `?view=auto` to return to automatic device detection.
+### Testing Mobile Views
+- **On a phone (same Wi-Fi):** run `php -S 0.0.0.0:8000 -t public public/index.php`, find your PC's IPv4 via `ipconfig`, and open `http://<YOUR_PC_IP>:8000/driver/login` (or `/owner/login`, `/pay`).
+- **On a laptop:** append `?view=mobile`, `?view=desktop`, or `?view=auto` to the URL.
 
 ---
 
@@ -109,54 +128,54 @@ Open `http://localhost:8000/` in your browser.
 | Route | Access | Description |
 |---|---|---|
 | `/` | Public | Front landing page |
-| `/pay` | Public | 4-step Driver Revenue Licence Payment (desktop & mobile views on same URL) |
-| `/driver/login` | Public | Driver Portal sign-in (desktop & mobile views on same URL) |
-| `/driver/first-login` | `DRIVER` | Mandatory first-login username & password setup (desktop & mobile) |
-| `/driver/dashboard` | `DRIVER` | Driver profile & assigned vehicle/turn (desktop & mobile) |
-| `/driver/payments` | `DRIVER` | Mobile driver payment history |
-| `/driver/trips` | `DRIVER` | Mobile driver trip history |
-| `/driver/profile` | `DRIVER` | Mobile driver profile & preferences |
-| `/admin/login` | Public | Staff sign-in (`Operator`/`ASA_USER` → `/operator/dashboard`; `ADMIN`/`ASA_SUP`/`DUTY_MANAGER` → `/admin/dashboard`) |
-| `/admin/dashboard` | Admin roles | Fleet operations summary |
-| `/operator/dashboard` | Operator roles | Operator dashboard, recent bills & analytics |
-| `/operator/owners` | Operator roles | Owners directory + Register / Edit / Activate-Deactivate modals |
-| `/operator/drivers` | Operator roles | Drivers directory + Register (auto NIC login) / Edit / Activate-Deactivate |
-| `/operator/vehicles` | Operator roles | Vehicles directory + Owner→Driver cascade, Turn & TaxiGroup assignment |
-| `/bookings` | Public | Taxi bookings list & creation |
-| `/health/db` | Dev (`APP_DEBUG=true`) | JSON database connection diagnostic |
+| `/pay` | Public | 3-step licence payment (NIC + vehicle plate for anonymous visitors; desktop & mobile) |
+| `/driver/login` | Public | Driver Portal sign-in (desktop & mobile) |
+| `/driver/first-login` | `DRIVER` | First-login username & password setup |
+| `/driver/dashboard`, `/payments`, `/trips`, `/profile` | `DRIVER` | Driver portal views |
+| `/owner/login` | Public | Owner Portal sign-in (desktop & mobile) |
+| `/owner/first-login` | `OWNER` | First-login username & password setup |
+| `/owner/dashboard`, `/vehicles`, `/drivers`, `/payments`, `/trips`, `/profile` | `OWNER` | Owner portal views |
+| `/admin/login` | Public | Staff sign-in (`OPERATOR`/`ASA_USER` → `/operator/dashboard`; `ADMIN`/`ASA_SUP`/`DUTY_MANAGER` → `/admin/dashboard`) |
+| `/admin/dashboard` | Admin roles | Fleet operations overview |
+| `/operator/dashboard` | Operator roles | Dashboard, recent bills & analytics |
+| `/operator/pax-bill` | Operator roles | Issue PAX bills, turn queue & RFID check-in |
+| `/operator/bills`, `/operator/bills/{id}` | Operator roles | Bill history, printable bill & cancel action (`POST /operator/bills/{id}/cancel`) |
+| `/operator/manual-payment` | Operator roles | Counter licence payment & receipt |
+| `/operator/vehicle-reg` | Operator roles | Unified Owner/Driver/Vehicle registration, view, edit & status controls |
+| `/bookings` | Operator / Admin | Taxi bookings list, create & detail |
+| `/api/rfid/activate` | RFID API Key | Hardware gate RFID activation endpoint |
+| `/health/db` | Dev (`APP_DEBUG=true`) | JSON database health check |
 
-### Seeded Test Credentials (`database/taxi_full_team_setup.sql`)
+### Seeded Test Credentials (`database/taxi_f_setup.sql`)
 
-| Portal | Login URL | Username / Identifier | Password | Role / Notes |
+| Portal | Login URL | Username / Identifier | Password | Notes |
 |---|---|---|---|---|
-| Operator | `/admin/login` | `operator` or `asa001` | `oper123` | `Operator` / `ASA_USER` → `/operator/dashboard` |
-| Admin | `/admin/login` | `admin`, `asa_sup01`, or `manager01` | `admin123` | `ADMIN` / `ASA_SUP` / `DUTY_MANAGER` → `/admin/dashboard` |
-| Driver (Active) | `/driver/login` | `kamal` *(or NIC `199421801452`)* | `driver123` | Active driver + Sedan (`WP CAB-4821`) |
-| Driver (Active) | `/driver/login` | `nimal` *(or NIC `881234567V`)* | `driver123` | Active driver + Mini (`WP CAE-9034`) |
-| Driver (First Login) | `/driver/login` | `199012345678` | `199012345678` | `must_change_credentials = 1` → redirects to `/driver/first-login` |
-| Driver (Suspended) | `/driver/login` | `dinesh` *(or NIC `198734509876`)* | `driver123` | Blocked (suspended vehicle test) |
-| Public Payment | `/pay` | NIC: `199421801452`, `881234567V`, `199012345678` | *(none)* | No login required |
-
-> **Newly Registered Drivers:** Whenever an operator adds a driver on `/operator/drivers`, the driver's initial username and password are automatically set to their **NIC number** (`must_change_credentials = 1`).
+| Operator | `/admin/login` | `operator` or `asa001` | `oper123` | `OPERATOR` / `ASA_USER` |
+| Admin | `/admin/login` | `admin`, `asa_sup01`, or `manager01` | `admin123` | `ADMIN` / `ASA_SUP` / `DUTY_MANAGER` |
+| Driver (Active) | `/driver/login` | `kamal` *(or `199421801452`)* | `driver123` | Vehicle `WP CAB-4821` |
+| Driver (Active) | `/driver/login` | `nimal` *(or `881234567V`)* | `driver123` | Vehicle `WP CAE-9034` |
+| Driver (First Login) | `/driver/login` | `199012345678` | `199012345678` | Redirects to `/driver/first-login` |
+| Driver (Suspended) | `/driver/login` | `dinesh` *(or `198734509876`)* | `driver123` | Blocked (suspended vehicle test) |
+| Owner (Active) | `/owner/login` | `sunil` *(or `197512304512`)* | `owner123` | Vehicle `WP CAB-4821` |
+| Owner (Active) | `/owner/login` | `rohan` *(or `782345671V`)* | `owner123` | Vehicle `WP CAE-9034` |
+| Owner (First Login) | `/owner/login` | `198109803344` | `198109803344` | Redirects to `/owner/first-login` |
+| Public Payment | `/pay` | e.g. NIC `199421801452` + Plate `WP CAB-4821` | *(none)* | Requires NIC + vehicle plate |
 
 ---
 
-## Tailwind CSS & CLI Scripts
+## CLI Scripts
 
 ```powershell
-# One-time minified Tailwind build
-npm run css:build
-
-# Watch Tailwind classes while editing views
-npm run css:watch
+# Start local PHP dev server using .env host/port
+php scripts/serve.php
 
 # Test .env -> MySQL connection
 php scripts/test-db.php
 
-# Hash any plaintext passwords in user_account
+# Hash any legacy plaintext passwords
 php scripts/migrate-passwords.php
 
-# Generate a salted SHA-512 hash value for manual SQL inserts
+# Generate a salted SHA-512 password hash for manual SQL inserts
 php scripts/hash-password.php "YourPasswordHere"
 ```
 
@@ -167,91 +186,28 @@ php scripts/hash-password.php "YourPasswordHere"
 ```text
 Taxi System/
 ├── app/
-│   ├── Controllers/
-│   │   ├── AdminController.php          # Admin dashboard
-│   │   ├── AuthController.php           # Staff & Driver login, /driver/first-login, POST /logout
-│   │   ├── BookingController.php        # Bookings CRUD
-│   │   ├── DriverController.php         # Driver dashboard, mobile payments/trips/profile
-│   │   ├── HomeController.php           # Front page & /health/db
-│   │   ├── OperatorController.php       # Operator dashboard, Owners, Drivers & Vehicles CRUD
-│   │   └── PaymentController.php        # Public NIC payment & receipt endpoints
-│   ├── Models/
-│   │   ├── ActivationLog.php            # QueryBuilder model (`activation_log`)
-│   │   ├── BillDetail.php               # QueryBuilder model (`billdetail`)
-│   │   ├── Booking.php                  # Bookings model (MySQL + sample fallback)
-│   │   ├── Driver.php                   # QueryBuilder model (`driver`)
-│   │   ├── DriverPayment.php            # Payment calculation, month grid & receipts
-│   │   ├── Owner.php                    # QueryBuilder model (`owner`)
-│   │   ├── Pasenger.php                 # QueryBuilder model (`pasenger`)
-│   │   ├── TaxiGroup.php                # QueryBuilder model (`taxigroups`)
-│   │   ├── Turn.php                     # QueryBuilder model (`turn`)
-│   │   ├── UserAccount.php              # QueryBuilder model (`user_account`)
-│   │   └── Vehicle.php                  # QueryBuilder model (`vehicle`)
-│   ├── Services/
-│   │   ├── AuthService.php              # Hardened role-based auth, rate limiting & first-login setup
-│   │   ├── DriverPortalData.php         # Driver portal history/summary data helper
-│   │   └── MobileUi.php                 # Shared mobile UI SVG/tag/formatting helpers
-│   └── Views/
-│       ├── admin/dashboard.php
-│       ├── bookings/                    # index.php, create.php, show.php
-│       ├── driver/
-│       │   ├── mobile/                  # login.php, first_login.php, Dashboard.php, PaymentHistory.php, TripHistory.php, Profile.php, partials/
-│       │   ├── dashboard.php
-│       │   └── first_login.php
-│       ├── layouts/main.php
-│       ├── operator/
-│       │   ├── partials/                # sidebar.php, form_helpers.php
-│       │   ├── dashboard.php
-│       │   ├── owners.php               # Owners directory + Register/Edit modals
-│       │   ├── drivers.php              # Drivers directory + Register/Edit modals
-│       │   ├── vehicles.php             # Vehicles directory + Register/Edit modals
-│       │   ├── driver_owner_register.php
-│       │   └── vehicle_register.php
-│       ├── payment/
-│       │   ├── mobile/index.php         # Dedicated mobile 4-step payment UI
-│       │   ├── index.php
-│       │   └── receipt.php
-│       ├── admin_login.php
-│       ├── driver_login.php
-│       └── home.php
-├── config/
-│   ├── app.php
-│   ├── database.php
-│   └── database.local.php.example
-├── core/
-│   ├── Controller.php                   # View rendering, device detection, CSRF, JSON, requireRole()
-│   ├── Database.php                     # PDO MySQL connection manager
-│   ├── Env.php                          # Zero-dependency .env parser
-│   ├── Model.php                        # Base Active-Record model
-│   ├── QueryBuilder.php                 # Parameterized fluent query builder
-│   ├── RateLimiter.php                  # File-locked login rate limiter
-│   ├── Router.php                       # Route dispatcher
-│   └── Security.php                     # Sessions, headers, hashing, audit log
+│   ├── Controllers/          # Admin, Auth, Booking, Driver, Home, Operator, Owner, Payment
+│   ├── Models/               # ActivationLog, AdminUserAccount, BillDetail, Booking, CancelBill,
+│   │                         # Destination, Driver, DriverPayment, MonthIncome, Owner, Pasenger,
+│   │                         # Turn, UserAccount, UserActivityLog, Vehicle, VehiclePayments,
+│   │                         # VehicleRunCycle, VehicleType
+│   ├── Services/             # AuthService, BillPricing, CycleService, DriverPortalData,
+│   │                         # MobileUi, OwnerPortalData, PaymentGateway
+│   └── Views/                # admin/, bookings/, driver/ (+mobile), layouts/, operator/,
+│                             # owner/ (+mobile), payment/ (+mobile), login & home views
+├── config/                   # app.php, database.php
+├── core/                     # Controller, Database, Env, Model, QueryBuilder, RateLimiter, Router, Security
 ├── database/
-│   ├── migrations/
-│   │   ├── 001_add_driver_owner_activestate.sql
-│   │   └── 002_update_user_account_driver_first_login.sql
-│   ├── taxi_full_team_setup.sql         # Complete single-file schema + seed setup for teammates
-│   ├── taxi_clean_mysql_schema.sql      # Legacy base schema
-│   └── taxi_sample_data.sql             # Legacy sample data
+│   ├── migrations/           # 001_*.sql .. 008_*.sql
+│   ├── destinations_seed.sql # Optional destination rates seed
+│   └── taxi_f_setup.sql      # Full `taxi_f` schema + seed data
 ├── public/
-│   ├── assets/
-│   │   ├── css/                         # home.css, login.css, mobile-login.css, mobile-driver.css, mobile-payment.css, operator.css, operator-forms.css, payment.css
-│   │   ├── img/                         # login-bg.jpg, mobile-login-bg.png
-│   │   ├── js/                          # login.js, mobile-driver.js, operator.js, operator-forms.js, payment.js
-│   │   ├── vendor/tailwind/tailwind.css
-│   │   └── app.js
+│   ├── assets/               # css/, img/, js/, vendor/tailwind/, app.js
 │   ├── .htaccess
-│   └── index.php                        # Front controller & PSR-4 autoloader
-├── routes/
-│   └── web.php
-├── scripts/
-│   ├── hash-password.php
-│   ├── migrate-passwords.php
-│   └── test-db.php
-├── src/input.css
-├── storage/                             # Runtime logs & rate limits (gitignored)
-├── .env.example
-├── package.json
-└── tailwind.config.js
+│   └── index.php             # Front controller
+├── routes/web.php            # Application routes
+├── scripts/                  # serve.php, test-db.php, hash-password.php, migrate-passwords.php
+├── src/input.css             # Tailwind CSS entry
+├── storage/                  # Runtime logs & rate limits (gitignored)
+└── .env.example
 ```

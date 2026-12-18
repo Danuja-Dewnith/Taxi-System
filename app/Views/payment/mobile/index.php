@@ -13,6 +13,7 @@
  */
 $csrf = $csrf ?? ($csrfToken ?? '');
 $prefillVehicleId = (int) ($prefillVehicleId ?? 0);
+$isLoggedInPayer = !empty($isLoggedInPayer);
 $ico = static fn(string $d, string $w = '2.2'): string =>
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' . $w . '" stroke-linecap="round" stroke-linejoin="round">' . $d . '</svg>';
 $arrowL = $ico('<path d="M19 12H5M11 6l-6 6 6 6"/>', '2.4');
@@ -34,7 +35,8 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
       data-base="<?= $e($url('/pay')) ?>"
       data-home="<?= $e($url($returnPath ?? '/')) ?>"
       data-prefill-nic="<?= $e($prefillNic ?? '') ?>"
-      data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>">
+      data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>"
+      data-logged-in="<?= $isLoggedInPayer ? '1' : '0' ?>">
 
 <header class="m-top">
     <div class="m-top-row">
@@ -64,7 +66,9 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
     <section class="step is-on" data-step="1">
         <div class="card">
             <h1>Verify your identity</h1>
-            <p class="sub">Enter your Driver or Owner Sri Lankan NIC number to look up your profile and vehicle.</p>
+            <p class="sub"><?= $isLoggedInPayer
+                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle.'
+                : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account.' ?></p>
 
             <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>
             <div class="nic-row">
@@ -72,6 +76,12 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
                     <input id="nic" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
                            maxlength="14" placeholder="e.g. 199421801452 or 881234567V">
                 </div>
+                <?php if (!$isLoggedInPayer): ?>
+                <div class="input-wrap">
+                    <input id="plate" type="text" inputmode="text" autocomplete="off" autocapitalize="characters"
+                           maxlength="20" placeholder="Vehicle No (e.g. WP CAB-4821)" aria-label="Vehicle registration number">
+                </div>
+                <?php endif; ?>
                 <button type="button" class="btn btn-navy" id="nicBtn">
                     <?= $ico('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>', '2.4') ?><span>Check details</span>
                 </button>

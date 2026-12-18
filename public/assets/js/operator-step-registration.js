@@ -6,9 +6,10 @@
   var wizardModalBody = document.getElementById('wizardModalBody');
   var viewDetailModal = document.getElementById('viewDetailModal');
   var suspendModal = document.getElementById('suspendModal');
+  var editRegModal = document.getElementById('editRegModal');
 
   function syncBodyModalState() {
-    var anyOpen = [wizardModal, viewDetailModal, suspendModal].some(function (m) {
+    var anyOpen = [wizardModal, viewDetailModal, editRegModal, suspendModal].some(function (m) {
       return m && !m.hidden;
     });
     document.body.classList.toggle('modal-open', anyOpen);
@@ -26,7 +27,7 @@
     syncBodyModalState();
   }
 
-  [wizardModal, viewDetailModal, suspendModal].forEach(function (modal) {
+  [wizardModal, viewDetailModal, editRegModal, suspendModal].forEach(function (modal) {
     if (!modal) return;
     modal.addEventListener('click', function (e) {
       if (e.target === modal) closeModal(modal);
@@ -36,6 +37,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.key !== 'Escape') return;
     if (suspendModal && !suspendModal.hidden) { closeModal(suspendModal); return; }
+    if (editRegModal && !editRegModal.hidden) { closeModal(editRegModal); return; }
     if (viewDetailModal && !viewDetailModal.hidden) { closeModal(viewDetailModal); return; }
     if (wizardModal && !wizardModal.hidden) { closeModal(wizardModal); }
   });
@@ -146,6 +148,8 @@
     el.textContent = statusLabel || (key === 'suspended' ? 'Suspended' : (key === 'active' ? 'Active' : 'Inactive'));
   }
 
+  var currentViewId = '';
+
   document.addEventListener('click', function (e) {
     var closeDetailBtn = e.target.closest('[data-close-detail-modal]');
     if (closeDetailBtn) {
@@ -167,7 +171,12 @@
     var turnChip = document.getElementById('vdTurnChip');
     if (turnChip) {
       var hasTurn = Number(rec.turn_no || 0) > 0;
-      turnChip.textContent = hasTurn ? (rec.turn_code + (rec.turn_name ? ' · ' + rec.turn_name : '')) : 'No Turn';
+      var turnCode = String(rec.turn_code || '').trim();
+      var turnName = String(rec.turn_name || '').trim();
+      var turnLabel = turnName && turnName.toUpperCase() !== turnCode.toUpperCase()
+        ? turnCode + ' · ' + turnName
+        : turnCode;
+      turnChip.textContent = hasTurn ? turnLabel : 'No Turn';
     }
     setStatusChip('vdStatusChip', rec.status_key, rec.status_label);
     setText('vdSub', 'Owner: ' + (owner.name || '—') + ' · Driver: ' + (driver.name || '—'));
@@ -214,12 +223,118 @@
       expEl.classList.toggle('exp-date-bad', Boolean(rec.is_expired));
     }
     setText('vdVehRemark', rec.remark, '—');
+    setText('vdVehRfid', rec.rfid_uid, 'Not Assigned');
+    currentViewId = String(rec.id || '');
 
     var detailBody = viewDetailModal ? viewDetailModal.querySelector('.modal-body') : null;
     if (detailBody) detailBody.scrollTop = 0;
 
     openModal(viewDetailModal);
   });
+
+  // ---------- Edit Registration Pop-up Modal ----------
+  var editForm = document.getElementById('editRegForm');
+  var editError = document.getElementById('editRegError');
+
+  function setVal(id, val) {
+    var el = document.getElementById(id);
+    if (el) el.value = (val === null || val === undefined) ? '' : String(val);
+  }
+
+  // Phone shown in form without the +94 prefix box; strip a leading "+94" for editing.
+  function phoneForEdit(v) {
+    var s = String(v || '').trim();
+    if (s === '' || s === '—') return '';
+    return s.replace(/^\+94\s*/, '');
+  }
+
+  function showEditError(msg, input) {
+    if (!editError) return false;
+    editError.textContent = msg;
+    editError.hidden = false;
+    var body = document.getElementById('editRegBody');
+    if (body) body.scrollTo({ top: 0, behavior: 'smooth' });
+    if (input) input.focus();
+    return false;
+  }
+
+  function openEditModal(id) {
+    var rec = regMap[String(id || '')];
+    if (!rec || !editForm) return;
+    var owner = rec.owner || {};
+    var driver = rec.driver || {};
+
+    if (editError) { editError.hidden = true; editError.textContent = ''; }
+    setText('editRegTitle', 'Edit Registration · ' + (rec.plate || ''), 'Edit Registration');
+    setVal('erVehicleId', rec.id);
+
+    setVal('erOwnerName', owner.name);
+    setVal('erOwnerNic', owner.nic === '—' ? '' : owner.nic);
+    setVal('erOwnerStatus', owner.status_key || 'active');
+    setVal('erOwnerContact', phoneForEdit(owner.contact));
+    setVal('erOwnerContact2', phoneForEdit(owner.contact2));
+    setVal('erOwnerAddress', owner.address === '—' ? '' : owner.address);
+    setVal('erOwnerRemark', owner.remark);
+
+    setVal('erDriverName', driver.name);
+    setVal('erDriverNic', driver.nic === '—' ? '' : driver.nic);
+    setVal('erDriverStatus', driver.status_key || 'active');
+    setVal('erDriverContact', phoneForEdit(driver.contact));
+    setVal('erDriverContact2', phoneForEdit(driver.contact2));
+    setVal('erDriverAddress', driver.address === '—' ? '' : driver.address);
+    setVal('erDriverRemark', driver.remark);
+
+    var hasTurn = Number(rec.turn_no || 0) > 0;
+    setVal('erTurnCode', hasTurn ? rec.turn_code : 'Unassigned');
+    setVal('erTurnName', hasTurn ? rec.turn_name : '');
+    var turnNameEl = document.getElementById('erTurnName');
+    if (turnNameEl) turnNameEl.disabled = !hasTurn;
+    setVal('erPlate', rec.plate);
+    setVal('erRfid', rec.rfid_uid);
+    setVal('erTypeId', rec.vehicle_type_id || '');
+    setVal('erAcType', rec.actype || 'AC');
+    setVal('erArea', rec.area || '');
+    setVal('erVehicleStatus', rec.status_key || 'active');
+    setVal('erRegDate', rec.registration_date_raw);
+    setVal('erExpDate', rec.expiry_date_raw);
+    setVal('erRemark', rec.remark);
+
+    var body = document.getElementById('editRegBody');
+    if (body) body.scrollTop = 0;
+    closeModal(viewDetailModal);
+    openModal(editRegModal);
+  }
+
+  document.addEventListener('click', function (e) {
+    var editBtn = e.target.closest('[data-edit-reg]');
+    if (editBtn) { openEditModal(editBtn.dataset.editReg); return; }
+    if (e.target.closest('#btnViewToEdit')) openEditModal(currentViewId);
+  });
+
+  if (editForm) {
+    editForm.addEventListener('submit', function (e) {
+      var v = function (id) { var el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      var f = function (id) { return document.getElementById(id); };
+      var bad = null;
+      if (!v('erOwnerName') || !isValidName(v('erOwnerName'))) bad = ['Owner: enter a valid Full Name.', f('erOwnerName')];
+      else if (!isValidNic(v('erOwnerNic'))) bad = ['Owner: NIC must be 9 digits + V/X or 12 digits.', f('erOwnerNic')];
+      else if (!isValidPhone(v('erOwnerContact'))) bad = ['Owner: enter a valid Primary Contact.', f('erOwnerContact')];
+      else if (v('erOwnerContact2') && !isValidPhone(v('erOwnerContact2'))) bad = ['Owner: Secondary Contact is not valid.', f('erOwnerContact2')];
+      else if (!v('erOwnerAddress')) bad = ['Owner: enter Address.', f('erOwnerAddress')];
+      else if (v('erOwnerStatus') === 'suspended' && !v('erOwnerRemark')) bad = ['Owner: enter a suspension reason in Remark.', f('erOwnerRemark')];
+      else if (!v('erDriverName') || !isValidName(v('erDriverName'))) bad = ['Driver: enter a valid Full Name.', f('erDriverName')];
+      else if (!isValidNic(v('erDriverNic'))) bad = ['Driver: NIC must be 9 digits + V/X or 12 digits.', f('erDriverNic')];
+      else if (!isValidPhone(v('erDriverContact'))) bad = ['Driver: enter a valid Primary Contact.', f('erDriverContact')];
+      else if (v('erDriverContact2') && !isValidPhone(v('erDriverContact2'))) bad = ['Driver: Secondary Contact is not valid.', f('erDriverContact2')];
+      else if (!v('erDriverAddress')) bad = ['Driver: enter Address.', f('erDriverAddress')];
+      else if (v('erDriverStatus') === 'suspended' && !v('erDriverRemark')) bad = ['Driver: enter a suspension reason in Remark.', f('erDriverRemark')];
+      else if (!v('erPlate')) bad = ['Vehicle: enter Registration Number.', f('erPlate')];
+      else if (!v('erTypeId')) bad = ['Vehicle: select Vehicle Capacity.', f('erTypeId')];
+      else if (!v('erArea')) bad = ['Vehicle: select Area (R / D).', f('erArea')];
+      else if (v('erVehicleStatus') === 'suspended' && !v('erRemark')) bad = ['Vehicle: enter a suspension reason in Remark.', f('erRemark')];
+      if (bad) { e.preventDefault(); showEditError(bad[0], bad[1]); }
+    });
+  }
 
   // ---------- Suspend Reason Pop-up Modal & Confirm Forms ----------
   document.addEventListener('click', function (e) {
@@ -489,6 +604,11 @@
     if (!validateStep1()) { e.preventDefault(); showStep(1); return; }
     if (!validateStep2()) { e.preventDefault(); showStep(2); return; }
     if (!validateStep3()) { e.preventDefault(); showStep(3); return; }
+
+    if (btnSubmitWizard) {
+      btnSubmitWizard.disabled = true;
+      btnSubmitWizard.textContent = 'Submitting...';
+    }
   });
 
   showStep(1);

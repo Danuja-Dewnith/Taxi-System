@@ -23,6 +23,7 @@
 
     const state = {
         step: 1,
+        nic: '',
         driver: null,
         vehicleId: 0,
         quote: null,
@@ -69,11 +70,14 @@
 
     // ---------- Step 1: verify Driver or Owner NIC ----------
 
-    const nicIn = $('#nic'), nicBtn = $('#nicBtn'), nicErr = $('#nicErr'), nicOut = $('#nicResult');
+    const nicIn = $('#nic'), plateIn = $('#plate'), nicBtn = $('#nicBtn'), nicErr = $('#nicErr'), nicOut = $('#nicResult');
+    const isLoggedIn = app.dataset.loggedIn === '1';
 
     async function checkNic(requestedVehicleId = 0) {
         const nic = nicIn.value.replace(/\s+/g, '').toUpperCase();
+        const plate = plateIn ? plateIn.value.trim().toUpperCase() : '';
         nicIn.value = nic;
+        if (plateIn) plateIn.value = plate;
         nicOut.hidden = true;
         nicErr.textContent = '';
 
@@ -81,16 +85,24 @@
             nicErr.textContent = 'Enter a valid NIC: 9 digits + V/X, or 12 digits.';
             return;
         }
+        if (!isLoggedIn && !plate) {
+            nicErr.textContent = 'Enter your vehicle registration number to verify.';
+            if (plateIn) plateIn.focus();
+            return;
+        }
         busy(nicBtn, true, 'Checking…');
         try {
-            const payload = requestedVehicleId > 0 ? { nic, vehicle_id: requestedVehicleId } : { nic };
+            const payload = { nic };
+            if (plate) payload.vehicle_no = plate;
+            if (requestedVehicleId > 0) payload.vehicle_id = requestedVehicleId;
             const { driver } = await api('/verify', payload);
+            state.nic = nic;
             state.driver = driver;
             state.vehicleId = Number(driver.vehicle_id || 0);
             renderDriver(driver);
         } catch (e) {
             if (e.status === 404) {
-                nicOut.innerHTML = `<div class="not-found">No driver or owner found for NIC ${esc(nic)}. Check the number and try again.</div>`;
+                nicOut.innerHTML = `<div class="not-found">${esc(e.message || 'No matching account found. Check your NIC and vehicle registration number.')}</div>`;
                 nicOut.hidden = false;
             } else {
                 nicErr.textContent = e.message;
@@ -132,7 +144,7 @@
                 <div class="d-grid">
                     <div><div class="k">${I.car}Vehicle number</div><div class="v mono" id="cardVehNo">${esc(d.vehicle_no)}</div></div>
                     <div><div class="k">${I.car}Vehicle type</div><div class="v" id="cardVehType">${esc(d.vehicle_type)}</div></div>
-                    <div><div class="k">${I.phone}Phone</div><div class="v mono">${esc(d.phone || '—')}</div></div>
+                    ${d.phone ? `<div><div class="k">${I.phone}Phone</div><div class="v mono">${esc(d.phone)}</div></div>` : ''}
                 </div>
             </div>
             <p class="confirm-q">Are these details correct?</p>
@@ -163,16 +175,17 @@
 
     nicBtn.addEventListener('click', () => checkNic(0));
     nicIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') checkNic(0); });
+    if (plateIn) plateIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') checkNic(0); });
     nicOut.addEventListener('click', async (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (act === 'no') { nicOut.hidden = true; nicIn.value = ''; nicIn.focus(); }
+        if (act === 'no') { nicOut.hidden = true; nicIn.value = ''; if (plateIn) plateIn.value = ''; state.nic = ''; nicIn.focus(); }
         if (act === 'yes') {
             const btn = e.target.closest('[data-act]');
             busy(btn, true, 'Loading…');
             nicErr.textContent = '';
             try {
                 state.quote = await api('/summary', {
-                    nic: state.driver.nic,
+                    nic: state.nic || state.driver.nic,
                     vehicle_id: state.vehicleId,
                 });
                 renderSummary(state.quote);
@@ -228,7 +241,7 @@
         if (heading) heading.textContent = 'Connecting to secure gateway…';
         try {
             const data = await api('/start', {
-                nic: state.driver.nic,
+                nic: state.nic || state.driver.nic,
                 vehicle_id: state.vehicleId,
             });
             const form = document.createElement('form');
@@ -314,7 +327,11 @@
         const prefillVehicleId = Number(app.dataset.prefillVehicleId || params.get('vehicle_id') || 0);
         if (prefillNic && nicIn) {
             nicIn.value = prefillNic;
-            checkNic(prefillVehicleId);
+            if (isLoggedIn) {
+                checkNic(prefillVehicleId);
+            } else if (plateIn) {
+                plateIn.focus();
+            }
         }
     }
 })();

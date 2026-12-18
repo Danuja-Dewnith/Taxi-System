@@ -373,7 +373,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                             <option value="F0"<?= $nextCap === 'F0' ? ' selected' : '' ?>>F0</option>
                             <option value="F1"<?= $nextCap === 'F1' ? ' selected' : '' ?>>F1</option>
                             <option value="F2"<?= $nextCap === 'F2' ? ' selected' : '' ?>>F2</option>
-                            <option value="F3"<?= $nextCap === 'F3' ? ' selected' : '' ?>>F3 (+ LKR <?= $e(number_format($pricing['f3'], 0)) ?>)</option>
+                            <option value="F3"<?= $nextCap === 'F3' ? ' selected' : '' ?>>F3 (+ LKR <?= $e(number_format($pricing['f3'], 0)) ?> on Special Request)</option>
                         </select>
                         <small class="pb-cap-hint" id="pbCapacityHint">Auto-set from next turn vehicle. Tick Special Request to change.</small>
                     </div>

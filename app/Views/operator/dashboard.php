@@ -110,9 +110,9 @@ $activeNav   = 'dashboard';
                 </article>
                 <article class="action-card blue">
                     <header><span class="tile"><?= $icon('reg') ?></span><span class="tag">Operations</span></header>
-                    <h3>Drivers Directory</h3>
-                    <p>View, register, edit, and manage fleet drivers and assignments.</p>
-                    <a href="<?= $e($url('/operator/drivers')) ?>" class="btn btn-blue">Open Drivers <span>→</span></a>
+                    <h3>Vehicle Registration</h3>
+                    <p>Register, view, and edit owners, drivers, and vehicles in one place.</p>
+                    <a href="<?= $e($url('/operator/vehicle-reg')) ?>" class="btn btn-blue">Open Registration <span>→</span></a>
                 </article>
                 <article class="action-card navy">
                     <header><span class="tile"><?= $icon('sale') ?></span><span class="tag">Settlement</span></header>

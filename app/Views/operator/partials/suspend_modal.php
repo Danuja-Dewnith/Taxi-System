@@ -1,6 +1,6 @@
 <?php
 /**
- * Shared Suspend Reason pop-up modal for Owners, Drivers, and Vehicles management pages.
+ * Shared Suspend Reason pop-up modal for the Vehicle Registration page.
  *
  * @var string $csrfToken
  * @var callable $e

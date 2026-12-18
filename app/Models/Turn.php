@@ -186,6 +186,20 @@ class Turn extends Model
     }
 
     /**
+     * @param array<string, mixed> $attributes
+     */
+    public static function updateTurn(int $turnId, array $attributes): int
+    {
+        if ($turnId <= 0) {
+            return 0;
+        }
+        if (array_key_exists('turn_no', $attributes)) {
+            $attributes['turn_no'] = self::formatTurnNo($attributes['turn_no']);
+        }
+        return self::updateWhere(['turn_id' => $turnId], $attributes, 1);
+    }
+
+    /**
      * Mark a turn active (1 = eligible in turn queue) or inactive (0 = out on trip / awaiting RFID).
      */
     public static function setActive(int $turnId, int $active): int

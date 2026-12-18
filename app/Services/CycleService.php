@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\ActivationLog;
+use App\Models\CancelBill;
 use App\Models\Turn;
 use App\Models\Vehicle;
 use App\Models\VehicleRunCycle;
@@ -241,6 +242,162 @@ class CycleService
         }
 
         return $this->activateTurn((int) $turn['turn_id'], $operator, $method);
+    }
+
+    /**
+     * Place a newly registered vehicle at the back of the queue by seeding its initial
+     * `vehicle_run_cycle` row at the current cycle (or highest active non-special vrc).
+     * Must be called inside the caller's registration transaction when history already exists.
+     */
+    public function seedNewVehicle(int $vehicleId): void
+    {
+        if ($vehicleId <= 0) {
+            return;
+        }
+        $db = $this->db();
+        $hasHistory = $db->query('SELECT 1 FROM vehicle_run_cycle LIMIT 1')->fetchColumn();
+        if ($hasHistory === false) {
+            return;
+        }
+
+        $cycle = $this->currentCycle($db);
+        $maxActiveVrc = $db->query(
+            "SELECT MAX(r.vrc)
+             FROM vehicle v
+             JOIN vehicle_run_cycle r ON r.run_cycle_id = (
+                 SELECT MAX(x.run_cycle_id) FROM vehicle_run_cycle x WHERE x.vehicle_id = v.vehicle_id
+             )
+             WHERE v.status = 'active'
+               AND (r.src IS NULL OR r.src <> r.vrc)"
+        )->fetchColumn();
+
+        $seedVrc = max($cycle, (int) ($maxActiveVrc !== false && $maxActiveVrc !== null ? $maxActiveVrc : 0));
+        VehicleRunCycle::recordCycle([
+            'vehicle_id' => $vehicleId,
+            'vrc'        => $seedVrc,
+            'src'        => null,
+            'src_count'  => 0,
+        ]);
+    }
+
+    /**
+     * Cancel a PAX bill, record the `cancelbill` row, and — if the bill's vehicle is still
+     * inactive on this exact trip (no newer active bill for that turn) — reactivate its turn
+     * and restore its previous `vehicle_run_cycle` snapshot so it does not lose its turn.
+     *
+     * @return array{
+     *   refNo: int,
+     *   turn_id: int,
+     *   turn_no: string,
+     *   turn_restored: bool,
+     *   cycle_restored: bool,
+     *   price: float
+     * }
+     */
+    public function cancelBillAndRestoreTurn(int $refNo, string $operator, string $reason, ?string $approvedBy = null): array
+    {
+        if ($refNo <= 0) {
+            throw new DomainException('Invalid bill reference number.');
+        }
+
+        return $this->locked(function (PDO $db) use ($refNo, $operator, $reason, $approvedBy): array {
+            $stmt = $db->prepare('SELECT * FROM billdetail WHERE refNo = ? LIMIT 1');
+            $stmt->execute([$refNo]);
+            $bill = $stmt->fetch();
+            if (!$bill) {
+                throw new DomainException("Bill #{$refNo} was not found.");
+            }
+
+            if (strtoupper(trim((string) ($bill['CancelState'] ?? 'N'))) === 'Y') {
+                throw new DomainException("Bill #{$refNo} is already cancelled.");
+            }
+
+            $turnId = (int) ($bill['turn_id'] ?? 0);
+            $turnNo = '';
+            $turnRestored = false;
+            $cycleRestored = false;
+            $cleanUser = mb_substr(trim($operator) ?: 'operator', 0, 50);
+            $cleanOp = mb_substr(trim($operator) ?: 'operator', 0, 150);
+            $cleanReason = trim($reason);
+            $cleanApproved = $approvedBy !== null && trim($approvedBy) !== ''
+                ? mb_substr(trim($approvedBy), 0, 150)
+                : null;
+
+            $db->beginTransaction();
+            try {
+                $upd = $db->prepare("UPDATE billdetail SET CancelState = 'Y' WHERE refNo = ? LIMIT 1");
+                $upd->execute([$refNo]);
+
+                CancelBill::record([
+                    'refNo'       => $refNo,
+                    'userId'      => $cleanUser,
+                    'reason'      => $cleanReason,
+                    'approved_by' => $cleanApproved,
+                ]);
+
+                if ($turnId > 0) {
+                    $tStmt = $db->prepare('SELECT turn_id, turn_no, is_active FROM turn WHERE turn_id = ? LIMIT 1');
+                    $tStmt->execute([$turnId]);
+                    $turn = $tStmt->fetch();
+                    if ($turn) {
+                        $turnNo = Turn::displayNo($turn, '#' . $turnId);
+                        $newerStmt = $db->prepare(
+                            "SELECT MAX(refNo) FROM billdetail
+                             WHERE turn_id = ? AND refNo <> ? AND COALESCE(CancelState, 'N') <> 'Y'"
+                        );
+                        $newerStmt->execute([$turnId, $refNo]);
+                        $newerRef = $newerStmt->fetchColumn();
+                        $isLatestTrip = ($newerRef === false || $newerRef === null || (int) $newerRef < $refNo);
+
+                        if ($isLatestTrip && (int) ($turn['is_active'] ?? 0) === 0) {
+                            // Restore the vehicle's prior cycle snapshot before reading currentCycle for the log.
+                            $vStmt = $db->prepare('SELECT vehicle_id FROM vehicle WHERE turn_id = ? ORDER BY vehicle_id DESC LIMIT 1');
+                            $vStmt->execute([$turnId]);
+                            $vehicleId = (int) ($vStmt->fetchColumn() ?: 0);
+                            if ($vehicleId > 0) {
+                                $cStmt = $db->prepare(
+                                    'SELECT run_cycle_id FROM vehicle_run_cycle WHERE vehicle_id = ? ORDER BY run_cycle_id DESC LIMIT 1'
+                                );
+                                $cStmt->execute([$vehicleId]);
+                                $latestCycleId = (int) ($cStmt->fetchColumn() ?: 0);
+                                if ($latestCycleId > 0) {
+                                    $delStmt = $db->prepare('DELETE FROM vehicle_run_cycle WHERE run_cycle_id = ? LIMIT 1');
+                                    $delStmt->execute([$latestCycleId]);
+                                    $cycleRestored = $delStmt->rowCount() > 0;
+                                }
+                            }
+
+                            Turn::setActive($turnId, 1);
+                            ActivationLog::create([
+                                'turn_id'         => $turnId,
+                                'activation_date' => date('Y-m-d'),
+                                'activation_time' => date('H:i:s'),
+                                'method'          => 'CANCEL',
+                                'cycle'           => $this->currentCycle($db),
+                                'operator'        => $cleanOp,
+                            ]);
+                            $turnRestored = true;
+                        }
+                    }
+                }
+
+                $db->commit();
+            } catch (Throwable $error) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $error;
+            }
+
+            return [
+                'refNo'          => $refNo,
+                'turn_id'        => $turnId,
+                'turn_no'        => $turnNo,
+                'turn_restored'  => $turnRestored,
+                'cycle_restored' => $cycleRestored,
+                'price'          => (float) ($bill['price'] ?? 0),
+            ];
+        });
     }
 
     /**

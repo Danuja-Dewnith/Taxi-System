@@ -12,6 +12,29 @@
     }
   }
 
+  var cancelModal = document.getElementById('cancelBillModal');
+  var btnOpenCancel = document.getElementById('btnOpenCancelBill');
+  if (cancelModal && btnOpenCancel) {
+    var cancelReason = document.getElementById('cancelBillReason');
+    var closeCancel = function () {
+      cancelModal.hidden = true;
+      cancelModal.classList.remove('open');
+      document.body.style.overflow = '';
+    };
+    btnOpenCancel.addEventListener('click', function () {
+      cancelModal.hidden = false;
+      cancelModal.classList.add('open');
+      document.body.style.overflow = 'hidden';
+      if (cancelReason) setTimeout(function () { cancelReason.focus(); }, 30);
+    });
+    cancelModal.addEventListener('click', function (ev) {
+      if (ev.target === cancelModal || ev.target.closest('[data-close-cancel-bill]')) closeCancel();
+    });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && !cancelModal.hidden) closeCancel();
+    });
+  }
+
   // =========================================================================
   // 1. Bills table: live search
   // =========================================================================
@@ -284,7 +307,8 @@
     var price = parseFloat(opt.dataset.price) || 0;
     var acPrice = parseFloat(opt.dataset.acprice) || 0;
     var base = acType.value === 'AC' ? (acPrice > 0 ? acPrice : price) : price;
-    var f3 = capacity.value === 'F3' ? F3 : 0;
+    var isSpecialReq = Boolean(specialRequest && specialRequest.checked);
+    var f3 = (isSpecialReq && capacity.value === 'F3') ? F3 : 0;
     var d = Math.max(0, parseInt(drops.value, 10) || 0) * DROP;
     var m = Math.max(0, parseFloat(miles.value) || 0) * MILE;
     var total = base + f3 + d + m;

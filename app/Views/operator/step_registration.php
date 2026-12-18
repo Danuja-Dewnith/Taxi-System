@@ -7,8 +7,6 @@
  * @var string $nextTurnCode, $today
  * @var array<int, array<string, mixed>> $registrations
  * @var array{total: int, active: int, inactive: int, suspended: int} $regStats
- * @var array<int, array{id: int, name: string, nic: string, contact: string}> $owners
- * @var array<int, array{id: int, owner_id: int, name: string, nic: string, contact: string}> $drivers
  * @var array<int, array{id: int, type_name: string, capacity: string, label: string}> $vehicleTypeOptions
  * @var bool $openCreate
  * @var array<string, mixed> $old
@@ -30,8 +28,6 @@ $unread = (int) ($unread ?? 0);
 $activeNav = $activeNav ?? 'vehicle_reg';
 $registrations = $registrations ?? [];
 $regStats = $regStats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'suspended' => 0];
-$owners = $owners ?? [];
-$drivers = $drivers ?? [];
 $vehicleTypeOptions = $vehicleTypeOptions ?? [];
 $nextTurnNo = (int) ($nextTurnNo ?? 1);
 $nextTurnCode = $nextTurnCode ?? sprintf('T%04d', $nextTurnNo);
@@ -39,15 +35,6 @@ $today = $today ?? date('Y-m-d');
 $openCreate = !empty($openCreate);
 $old = $old ?? [];
 $dbError = $dbError ?? null;
-
-$ownerMode = (string) ($old['owner_mode'] ?? 'new');
-if ($owners === []) {
-    $ownerMode = 'new';
-}
-$driverMode = (string) ($old['driver_mode'] ?? 'new');
-if ($ownerMode === 'new') {
-    $driverMode = 'new';
-}
 
 // Lookup map keyed by vehicle_id for the View (Eye) details modal
 $regMap = [];
@@ -371,7 +358,7 @@ $icon = static function (string $name) use ($icons): string {
                 <div class="wizard-steps" id="wizardSteps" aria-label="Registration steps">
                     <div class="wizard-step active" data-step-indicator="1">
                         <span class="ws-num">01</span>
-                        <div><strong>Owner Details</strong><small>Register or select owner</small></div>
+                        <div><strong>Owner Details</strong><small>Register new owner</small></div>
                     </div>
                     <div class="wizard-step" data-step-indicator="2">
                         <span class="ws-num">02</span>
@@ -387,63 +374,11 @@ $icon = static function (string $name) use ($icons): string {
 
                 <!-- ==================== STEP 1: OWNER ==================== -->
                 <div data-step-pane="1" style="display:flex;flex-direction:column;gap:14px">
-                    <?php if ($owners !== []): ?>
-                        <section class="form-card">
-                            <header>
-                                <span class="step">01</span>
-                                <div class="grow"><h3>Owner Option</h3><p>Register a brand-new owner or pick an existing owner for this vehicle.</p></div>
-                            </header>
-                            <div class="type-grid">
-                                <label class="type-card<?= $ownerMode === 'new' ? ' on' : '' ?>">
-                                    <input type="radio" name="owner_mode" value="new"<?= $ownerMode === 'new' ? ' checked' : '' ?>>
-                                    <span class="tile"><?= $icon('owner') ?></span>
-                                    <span><strong>Register New Owner</strong><small>Creates Owner + Portal Login</small></span>
-                                    <span class="tick"><?= $icon('tick') ?></span>
-                                </label>
-                                <label class="type-card<?= $ownerMode === 'existing' ? ' on' : '' ?>">
-                                    <input type="radio" name="owner_mode" value="existing"<?= $ownerMode === 'existing' ? ' checked' : '' ?>>
-                                    <span class="tile"><?= $icon('owner') ?></span>
-                                    <span><strong>Use Existing Owner</strong><small>Add driver/vehicle to existing owner</small></span>
-                                    <span class="tick"><?= $icon('tick') ?></span>
-                                </label>
-                            </div>
-                        </section>
-                    <?php else: ?>
-                        <input type="hidden" name="owner_mode" value="new">
-                    <?php endif; ?>
-
-                    <!-- Existing Owner Selector -->
-                    <section class="form-card" id="existingOwnerBox"<?= $ownerMode === 'existing' ? '' : ' hidden' ?>>
+                    <!-- New Owner Form (each owner registers exactly one vehicle and one driver) -->
+                    <section class="form-card" id="newOwnerBox">
                         <header>
                             <span class="step">01</span>
-                            <div class="grow"><h3>Select Existing Owner</h3><p>Choose the registered vehicle owner.</p></div>
-                        </header>
-                        <div class="owner-row">
-                            <label class="field">
-                                <span class="lbl">Registered Owner <span class="req">*</span></span>
-                                <select name="existing_owner_id" id="srExistingOwner">
-                                    <option value="">Select owner name...</option>
-                                    <?php foreach ($owners as $o): ?>
-                                        <option value="<?= $e($o['id']) ?>"
-                                                data-name="<?= $e($o['name']) ?>"
-                                                data-nic="<?= $e($o['nic']) ?>"<?= (string) ($old['existing_owner_id'] ?? '') === (string) $o['id'] ? ' selected' : '' ?>>
-                                            <?= $e($o['name']) ?> (<?= $e($o['nic']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
-                            <div class="owner-card" id="srOwnerCard">
-                                <?= $icon('owner') ?>
-                                <span>Owner ID: —</span>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- New Owner Form -->
-                    <section class="form-card" id="newOwnerBox"<?= $ownerMode === 'existing' ? ' hidden' : '' ?>>
-                        <header>
-                            <span class="step">01</span>
-                            <div class="grow"><h3>New Owner Information</h3><p>Portal login is created automatically using the Owner's NIC as initial username &amp; password.</p></div>
+                            <div class="grow"><h3>New Owner Information</h3><p>Each owner has one vehicle and one driver. Portal login is created automatically using the Owner's NIC as initial username &amp; password.</p></div>
                             <span class="req-note"><span class="req">*</span> Required</span>
                         </header>
                         <div class="grid2">
@@ -484,57 +419,8 @@ $icon = static function (string $name) use ($icons): string {
                         <div><small>Step 1 · Owner</small><strong id="sumOwnerStep2">—</strong></div>
                     </div>
 
-                    <section class="form-card" id="driverModeCard"<?= $ownerMode === 'existing' ? '' : ' hidden' ?>>
-                        <header>
-                            <span class="step">02</span>
-                            <div class="grow"><h3>Driver Option</h3><p>Register a new driver under this owner or select an existing driver.</p></div>
-                        </header>
-                        <div class="type-grid">
-                            <label class="type-card<?= $driverMode === 'new' ? ' on' : '' ?>">
-                                <input type="radio" name="driver_mode" value="new"<?= $driverMode === 'new' ? ' checked' : '' ?>>
-                                <span class="tile"><?= $icon('driver') ?></span>
-                                <span><strong>Register New Driver</strong><small>Creates Driver + Portal Login</small></span>
-                                <span class="tick"><?= $icon('tick') ?></span>
-                            </label>
-                            <label class="type-card<?= $driverMode === 'existing' ? ' on' : '' ?>">
-                                <input type="radio" name="driver_mode" value="existing"<?= $driverMode === 'existing' ? ' checked' : '' ?>>
-                                <span class="tile"><?= $icon('driver') ?></span>
-                                <span><strong>Use Existing Driver</strong><small>Pick driver linked to selected owner</small></span>
-                                <span class="tick"><?= $icon('tick') ?></span>
-                            </label>
-                        </div>
-                    </section>
-
-                    <!-- Existing Driver Selector -->
-                    <section class="form-card" id="existingDriverBox"<?= $driverMode === 'existing' ? '' : ' hidden' ?>>
-                        <header>
-                            <span class="step">02</span>
-                            <div class="grow"><h3>Select Existing Driver</h3><p>Filtered to drivers belonging to the selected owner.</p></div>
-                        </header>
-                        <div class="owner-row">
-                            <label class="field">
-                                <span class="lbl">Assigned Driver <span class="req">*</span></span>
-                                <select name="existing_driver_id" id="srExistingDriver">
-                                    <option value="">Select driver...</option>
-                                    <?php foreach ($drivers as $d): ?>
-                                        <option value="<?= $e($d['id']) ?>"
-                                                data-owner-id="<?= $e($d['owner_id']) ?>"
-                                                data-name="<?= $e($d['name']) ?>"
-                                                data-nic="<?= $e($d['nic']) ?>"<?= (string) ($old['existing_driver_id'] ?? '') === (string) $d['id'] ? ' selected' : '' ?>>
-                                            <?= $e($d['name']) ?> (<?= $e($d['nic']) ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </label>
-                            <div class="owner-card" id="srDriverCard">
-                                <?= $icon('driver') ?>
-                                <span>Driver ID: —</span>
-                            </div>
-                        </div>
-                    </section>
-
                     <!-- New Driver Form -->
-                    <section class="form-card" id="newDriverBox"<?= $driverMode === 'existing' ? ' hidden' : '' ?>>
+                    <section class="form-card" id="newDriverBox">
                         <header>
                             <span class="step">02</span>
                             <div class="grow"><h3>New Driver Information</h3><p>Linked to Step 1 Owner. Same NIC as Owner is allowed for owner-drivers.</p></div>

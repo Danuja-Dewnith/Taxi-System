@@ -94,6 +94,18 @@
         setVal('editContact', btn.dataset.contact);
         setVal('editContact2', btn.dataset.contact2);
         setVal('editAddress', btn.dataset.address || '');
+
+        // One owner = one driver: owners that already have a different driver can't be picked.
+        var editOwnerSel = document.getElementById('editOwnerId');
+        if (editOwnerSel && !isOwner) {
+            Array.prototype.forEach.call(editOwnerSel.options, function (o) {
+                if (!o.value || o.dataset.label === undefined) return;
+                var otherDriver = o.dataset.driverId || '';
+                var taken = otherDriver !== '' && otherDriver !== String(id);
+                o.disabled = taken;
+                o.textContent = o.dataset.label + (taken ? ' — already has driver ' + (o.dataset.driverName || '#' + otherDriver) : '');
+            });
+        }
         setVal('editOwnerId', btn.dataset.ownerId);
 
         openModal('editModal');
@@ -312,6 +324,22 @@
             }
             el.value = val || '';
         };
+
+        // One owner = one vehicle, one turn = one vehicle: owners/turns used by a different
+        // vehicle can't be picked (the server enforces the same rule).
+        var lockTakenOptions = function (elId, phrase) {
+            var sel = document.getElementById(elId);
+            if (!sel) return;
+            Array.prototype.forEach.call(sel.options, function (o) {
+                if (!o.value || o.dataset.label === undefined) return;
+                var takenBy = o.dataset.vehicleId || '';
+                var taken = takenBy !== '' && takenBy !== String(vehicleId);
+                o.disabled = taken;
+                o.textContent = o.dataset.label + (taken ? ' — ' + phrase + ' ' + (o.dataset.vehiclePlate || '#' + takenBy) : '');
+            });
+        };
+        lockTakenOptions('editVehicleOwnerId', 'already has vehicle');
+        lockTakenOptions('editTurnId', 'used by vehicle');
 
         var typeFallback = (btn.dataset.capacity ? btn.dataset.capacity + ' — ' : '') + (btn.dataset.vtype || '');
         setVal('editVehicleId', vehicleId);

@@ -389,10 +389,11 @@ foreach ($vehicles as $v) {
                             <select name="owner_id" id="ownerSelect" required>
                                 <option value="">Select owner name...</option>
                                 <?php foreach ($owners as $o): ?>
+                                    <?php $hasVehicle = (int) ($o['vehicle_id'] ?? 0) > 0; ?>
                                     <option value="<?= $e($o['id']) ?>"
                                             data-name="<?= $e($o['name']) ?>"
-                                            data-nic="<?= $e($o['nic']) ?>"<?= (string) ($old['owner_id'] ?? '') === (string) $o['id'] ? ' selected' : '' ?>>
-                                        <?= $e($o['name']) ?>
+                                            data-nic="<?= $e($o['nic']) ?>"<?= $hasVehicle ? ' disabled' : '' ?><?= !$hasVehicle && (string) ($old['owner_id'] ?? '') === (string) $o['id'] ? ' selected' : '' ?>>
+                                        <?= $e($o['name']) ?><?= $hasVehicle ? ' — already has vehicle ' . $e($o['vehicle_plate']) : '' ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>
@@ -504,7 +505,10 @@ foreach ($vehicles as $v) {
                                 <?php foreach ($owners as $o): ?>
                                     <option value="<?= $e($o['id']) ?>"
                                             data-name="<?= $e($o['name']) ?>"
-                                            data-nic="<?= $e($o['nic']) ?>">
+                                            data-nic="<?= $e($o['nic']) ?>"
+                                            data-label="<?= $e($o['name']) ?>"
+                                            data-vehicle-id="<?= (int) ($o['vehicle_id'] ?? 0) ?: '' ?>"
+                                            data-vehicle-plate="<?= $e($o['vehicle_plate'] ?? '') ?>">
                                         <?= $e($o['name']) ?>
                                     </option>
                                 <?php endforeach; ?>
@@ -580,9 +584,13 @@ foreach ($vehicles as $v) {
                             <select name="turn_id" id="editTurnId">
                                 <option value="">None (Unassigned)</option>
                                 <?php foreach ($turns as $t): ?>
+                                    <?php $turnLabel = (string) ($t['turn_code'] ?? sprintf('T%04d', (int) $t['turn_no'])); ?>
                                     <option value="<?= $e($t['id']) ?>"
-                                            data-turn-name="<?= $e($t['turn_name']) ?>">
-                                        <?= $e($t['turn_code'] ?? sprintf('T%04d', (int) $t['turn_no'])) ?>
+                                            data-turn-name="<?= $e($t['turn_name']) ?>"
+                                            data-label="<?= $e($turnLabel) ?>"
+                                            data-vehicle-id="<?= (int) ($t['vehicle_id'] ?? 0) ?: '' ?>"
+                                            data-vehicle-plate="<?= $e($t['vehicle_plate'] ?? '') ?>">
+                                        <?= $e($turnLabel) ?>
                                     </option>
                                 <?php endforeach; ?>
                             </select>

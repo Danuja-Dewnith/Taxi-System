@@ -27,6 +27,9 @@ $role = $role ?? 'ASA Operator';
 $unread = (int) ($unread ?? 0);
 $records = $records ?? [];
 $ownerOptions = $ownerOptions ?? [];
+// One owner = one driver: the create form only offers owners without a driver yet.
+$freeOwnerOptions = $freeOwnerOptions ?? $ownerOptions;
+$ownerDriverInfo = $ownerDriverInfo ?? [];
 $stats = $stats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'owners' => 0];
 $openCreate = !empty($openCreate);
 $old = $old ?? [];
@@ -292,6 +295,11 @@ $h = $makeHelpers($old, $errors);
                     <div class="flash-bar is-info" role="status">
                         No owners found yet. <a href="<?= $e($url('/operator/owners?modal=create')) ?>" style="font-weight:700;text-decoration:underline">Register an Owner first</a> before creating a driver.
                     </div>
+                <?php elseif ($freeOwnerOptions === []): ?>
+                    <div class="flash-bar is-info" role="status">
+                        Every registered owner already has a driver (each owner can have only one).
+                        <a href="<?= $e($url('/operator/vehicle-reg')) ?>" style="font-weight:700;text-decoration:underline">Use Vehicle Registration</a> to add a new owner, driver and vehicle together.
+                    </div>
                 <?php endif; ?>
 
                 <!-- 01 Personal & Contact -->
@@ -322,7 +330,7 @@ $h = $makeHelpers($old, $errors);
                         <a href="<?= $e($url('/operator/owners?modal=create')) ?>" class="btn-line"><?= $icon('userplus') ?>New Owner</a>
                     </header>
                     <div class="grid2">
-                        <?= $select('Assigned Owner', 'owner_id', $ownerOptions, ['placeholder' => 'Select vehicle owner', 'required' => true, 'span' => true, 'assoc' => true]) ?>
+                        <?= $select('Assigned Owner', 'owner_id', $freeOwnerOptions, ['placeholder' => 'Select vehicle owner (owners without a driver)', 'required' => true, 'span' => true, 'assoc' => true]) ?>
                         <div class="flash-bar is-info span2" role="note" style="margin:0">
                             <strong>Automatic Driver Login:</strong> A Driver Portal account will be created automatically using the driver's <strong>NIC number</strong> as both the initial username and password. On first sign-in, the driver will be required to change their password and can set a new username.
                         </div>
@@ -379,7 +387,11 @@ $h = $makeHelpers($old, $errors);
                             <select name="owner_id" id="editOwnerId" required>
                                 <option value="">Select owner</option>
                                 <?php foreach ($ownerOptions as $oId => $oLabel): ?>
-                                    <option value="<?= $e($oId) ?>"><?= $e($oLabel) ?></option>
+                                    <?php $ownersDriver = $ownerDriverInfo[(string) $oId] ?? null; ?>
+                                    <option value="<?= $e($oId) ?>"
+                                            data-label="<?= $e($oLabel) ?>"
+                                            data-driver-id="<?= $e((string) ($ownersDriver['driver_id'] ?? '')) ?>"
+                                            data-driver-name="<?= $e((string) ($ownersDriver['name'] ?? '')) ?>"><?= $e($oLabel) ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </label>

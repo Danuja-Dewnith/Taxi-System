@@ -222,6 +222,44 @@ class Vehicle extends Model
     }
 
     /**
+     * One owner, one driver and one turn may each have only one vehicle.
+     * Returns the vehicle already using `$column = $id` (ignoring `$exceptVehicleId`), or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    private static function otherVehicleUsing(string $column, int $id, int $exceptVehicleId = 0): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $query = self::query()
+            ->select(['vehicle_id', 'registration_no', 'owner_id', 'driver_id', 'turn_id'])
+            ->where($column, $id);
+        if ($exceptVehicleId > 0) {
+            $query->where('vehicle_id', '!=', $exceptVehicleId);
+        }
+        return $query->first();
+    }
+
+    /** @return array<string, mixed>|null The vehicle this owner already has (other than `$exceptVehicleId`). */
+    public static function otherVehicleForOwner(int $ownerId, int $exceptVehicleId = 0): ?array
+    {
+        return self::otherVehicleUsing('owner_id', $ownerId, $exceptVehicleId);
+    }
+
+    /** @return array<string, mixed>|null The vehicle this driver already drives (other than `$exceptVehicleId`). */
+    public static function otherVehicleForDriver(int $driverId, int $exceptVehicleId = 0): ?array
+    {
+        return self::otherVehicleUsing('driver_id', $driverId, $exceptVehicleId);
+    }
+
+    /** @return array<string, mixed>|null The vehicle already holding this turn (other than `$exceptVehicleId`). */
+    public static function otherVehicleForTurn(int $turnId, int $exceptVehicleId = 0): ?array
+    {
+        return self::otherVehicleUsing('turn_id', $turnId, $exceptVehicleId);
+    }
+
+    /**
      * @return array<int, array<string, mixed>>
      */
     public static function findByOwnerId(int $ownerId): array

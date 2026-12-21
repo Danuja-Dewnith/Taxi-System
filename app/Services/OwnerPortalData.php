@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\BillDetail;
 use App\Models\Driver;
 use App\Models\MonthIncome;
+use App\Models\MonthlyIncomeLimit;
 use App\Models\Pasenger;
 use App\Models\Turn;
 use App\Models\Vehicle;
@@ -329,12 +330,24 @@ final class OwnerPortalData
             ];
         }
 
+        $monthlyCap = null;
+        try {
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
+        } catch (PDOException|RuntimeException $e) {
+            $monthlyCap = null;
+        }
+        $remainingCap = $monthlyCap !== null ? round(max(0.0, $monthlyCap - $currentTotal), 2) : null;
+        $capReached = $monthlyCap !== null && $currentTotal >= $monthlyCap;
+
         return [
             'current_month_label' => $now->format('F Y'),
             'current_total' => $currentTotal,
             'previous_month_label' => $prev->format('F Y'),
             'previous_total' => $previousTotal,
             'all_time_total' => $allTime,
+            'monthly_cap' => $monthlyCap,
+            'remaining_cap' => $remainingCap,
+            'cap_reached' => $capReached,
             'by_vehicle' => $byVehicle,
             'recent_months' => $recentMonths,
             'has_data' => $allTime > 0.0 || $rows !== [],

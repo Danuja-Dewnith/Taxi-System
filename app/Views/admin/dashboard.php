@@ -1,101 +1,123 @@
 <?php
 /**
- * Protected Admin Dashboard view.
+ * Admin dashboard.
  *
  * @var array<string, mixed> $admin
- * @var array<string, int> $stats
- * @var array<int, array<string, mixed>> $recentBills
- * @var string $csrfToken
- * @var callable $e
+ * @var string $accessLevel
+ * @var int $pendingApprovals
+ * @var int $operatorsActive
+ * @var int $operatorsInactive
+ * @var float|null $monthlyCap
+ * @var int $cappedVehicleCount
+ * @var array{count: int, total: float} $today
+ * @var array<int, array<string, mixed>> $waiting
+ * @var array<int, array<string, mixed>> $activity
  * @var callable $url
+ * @var callable $asset
  */
+require_once __DIR__ . '/partials/Helpers.php';
+
+$pageTitle = 'Admin dashboard';
+$active    = 'dashboard';
+$heading   = 'Dashboard';
+$crumb     = 'Admin / Dashboard';
+
+$hour = (int) date('G');
+$greeting = $hour < 12 ? 'Good morning' : ($hour < 17 ? 'Good afternoon' : 'Good evening');
+$firstName = explode(' ', trim((string) ($admin['name'] ?? 'Administrator')))[0];
+$stepInfo = \App\Services\ShiftSaleService::APPROVAL_STEPS[$accessLevel] ?? null;
+$canApproveSomething = $stepInfo !== null;
+$inApprovalCount = (int) ($inApprovalCount ?? count($waiting));
+$stageSubMap = [
+    'closed' => 'Closed shifts',
+    'sup_approved' => 'SUP-approved shifts',
+    'manager_approved' => 'Manager-approved shifts',
+];
+$approvalSub = $canApproveSomething
+    ? ($stageSubMap[$stepInfo['from']] ?? 'Awaiting approval')
+    : 'Pending approval';
+
+$stats = [
+    ['Active operators', (string) $operatorsActive, $operatorsInactive . ' inactive', '#5B6678', '#E4F0FB', '#1B5E9B', 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8'],
+    ['Monthly income benchmark', $monthlyCap !== null ? 'LKR ' . money($monthlyCap) : 'Not set', $monthlyCap !== null ? $cappedVehicleCount . ' vehicle(s) at cap' : 'Cap disabled', '#17703A', '#E3F6EA', '#17703A', 'M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
+    [$canApproveSomething ? 'Waiting for my approval' : 'Shifts in approval', (string) ($canApproveSomething ? $pendingApprovals : $inApprovalCount), $approvalSub, '#7A5600', '#FFF1C2', '#7A5600', 'M9 12l2 2 4-4M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
+    ['Bills today', (string) $today['count'], 'LKR ' . money($today['total']), '#1B5E9B', '#E4F0FB', '#1B5E9B', 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6'],
+];
+
+require __DIR__ . '/partials/LayoutStart.php';
 ?>
-<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-    <div>
-        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-900 text-amber-300 mb-2">
-            Admin Portal · <?= $e($admin['access_level'] ?? $admin['accesslevel'] ?? 'ADMIN') ?>
-        </span>
-        <h1 class="text-2xl font-bold text-slate-900">Welcome, <?= $e($admin['name'] ?? 'Administrator') ?></h1>
-        <p class="text-sm text-slate-600 mt-1">Enterprise fleet operations overview connected to the <code class="font-mono text-xs bg-slate-200 px-1.5 py-0.5 rounded">taxi_f</code> database.</p>
-    </div>
+      <div>
+        <h2 class="page-title"><?= e($greeting) ?>, <?= e($firstName) ?></h2>
+        <p class="page-sub">
+          <?php if ($canApproveSomething): ?>
+            <?= $pendingApprovals === 0 ? 'No shifts are waiting for your approval.' : (int) $pendingApprovals . ' shift' . ($pendingApprovals === 1 ? ' is' : 's are') . ' waiting for your approval.' ?>
+          <?php else: ?>
+            Read-only oversight of shift approvals and operators.
+          <?php endif; ?>
+        </p>
+      </div>
 
-    <div class="flex items-center gap-3">
-        <a href="<?= $e($url('/bookings')) ?>" class="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 transition">
-            Manage Bookings
-        </a>
-        <form method="POST" action="<?= $e($url('/logout')) ?>">
-            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-            <button type="submit" class="px-4 py-2 rounded-lg text-sm font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 transition">
-                Sign Out
-            </button>
-        </form>
-    </div>
-</div>
+      <section class="stats">
+        <?php foreach ($stats as [$label, $value, $sub, $subColor, $tileBg, $tileFg, $icon]): ?>
+          <article class="card stat">
+            <div class="stat-body">
+              <span class="stat-label"><?= e($label) ?></span>
+              <strong class="stat-value"><?= e($value) ?></strong>
+              <span class="stat-sub" style="color:<?= e($subColor) ?>"><?= e($sub) ?></span>
+            </div>
+            <div class="stat-icon" style="background:<?= e($tileBg) ?>">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="<?= e($tileFg) ?>" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="<?= e($icon) ?>"/></svg>
+            </div>
+          </article>
+        <?php endforeach; ?>
+      </section>
 
-<section class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Registered Drivers</p>
-        <p class="text-2xl font-bold text-slate-900 mt-2"><?= $e($stats['drivers']) ?></p>
-    </div>
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Total Vehicles</p>
-        <p class="text-2xl font-bold text-slate-900 mt-2"><?= $e($stats['vehicles']) ?></p>
-    </div>
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Active Vehicles</p>
-        <p class="text-2xl font-bold text-emerald-600 mt-2"><?= $e($stats['active_vehicles']) ?></p>
-    </div>
-    <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
-        <p class="text-xs font-medium uppercase tracking-wide text-slate-500">Total Bills</p>
-        <p class="text-2xl font-bold text-blue-700 mt-2"><?= $e($stats['bills']) ?></p>
-    </div>
-</section>
-
-<section class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-    <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="text-base font-semibold text-slate-900">Recent Airport Bills</h2>
-        <span class="text-xs text-slate-500">Loaded via QueryBuilder (no raw SQL)</span>
-    </div>
-
-    <?php if ($recentBills === []): ?>
-        <div class="p-6 text-sm text-slate-500">No bill records found yet.</div>
-    <?php else: ?>
-        <div class="overflow-x-auto">
-            <table class="min-w-full divide-y divide-slate-200 text-sm">
-                <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <div class="row-wrap">
+        <section class="card table-card" style="flex:2 1 520px;min-width:0">
+          <div class="card-head">
+            <div class="grow">
+              <h3 class="card-title"><?= $canApproveSomething ? 'Waiting for my approval' : 'Shifts in approval' ?></h3>
+              <span class="card-sub"><?= $canApproveSomething ? 'Shifts at your approval step' : 'Latest shifts awaiting sign-off' ?></span>
+            </div>
+            <a href="<?= e($url('/admin/sale-approvals')) ?>" style="font-size:13px;font-weight:700">View all</a>
+          </div>
+          <?php if ($waiting === []): ?>
+            <div class="empty"><?= $canApproveSomething ? 'Nothing is waiting for you right now.' : 'No shifts are currently awaiting approval.' ?></div>
+          <?php else: ?>
+            <div class="scroll-x">
+              <table>
+                <thead><tr><th>Shift</th><th>Date</th><th>Type</th><th>Operators</th><th class="right">Total (LKR)</th><th class="right">Action</th></tr></thead>
+                <tbody>
+                  <?php foreach ($waiting as $r): $manual = strtoupper((string) ($r['sale_type'] ?? '')) === 'MANUAL'; ?>
                     <tr>
-                        <th class="px-5 py-3">Ref #</th>
-                        <th class="px-5 py-3">Date</th>
-                        <th class="px-5 py-3">Destination</th>
-                        <th class="px-5 py-3">Turn</th>
-                        <th class="px-5 py-3">Type</th>
-                        <th class="px-5 py-3">Operator</th>
-                        <th class="px-5 py-3 text-right">Amount (LKR)</th>
-                        <th class="px-5 py-3">Status</th>
+                      <td><strong><?= e(trim(($r['type_code'] ?? '') . ' ' . ($r['type_name'] ?? ''))) ?></strong></td>
+                      <td class="muted"><?= e($r['shift_date'] ?? '') ?></td>
+                      <td><?= chip($manual ? 'Manual' : 'System', $manual ? 'yellow' : 'blue') ?></td>
+                      <td><?= $manual ? e($r['entered_by_name'] ?? '—') : count($r['operators'] ?? []) ?></td>
+                      <td class="right bold"><?= money($r['total_sales'] ?? 0) ?></td>
+                      <td class="right"><a class="btn <?= $canApproveSomething ? 'btn-primary' : 'btn-outline' ?> btn-review" href="<?= e($url('/admin/sale-approvals/' . (int) $r['shift_sale_id'])) ?>"><?= $canApproveSomething ? 'Review' : 'View' ?></a></td>
                     </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    <?php foreach ($recentBills as $bill): ?>
-                        <?php $cancelled = strtoupper((string) ($bill['CancelState'] ?? 'N')) === 'Y'; ?>
-                        <tr class="hover:bg-slate-50">
-                            <td class="px-5 py-3 font-mono font-semibold text-slate-900">#<?= $e($bill['refNo']) ?></td>
-                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['bdate'] ?? '-') ?></td>
-                            <td class="px-5 py-3 font-mono text-slate-700"><?= $e($bill['DesNO'] ?? '-') ?></td>
-                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['turn_label'] ?? $bill['turn_id'] ?? '-') ?></td>
-                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['BillType'] ?? '-') ?></td>
-                            <td class="px-5 py-3 text-slate-600"><?= $e($bill['operator'] ?? '-') ?></td>
-                            <td class="px-5 py-3 text-right font-semibold text-slate-900"><?= number_format((float) ($bill['price'] ?? 0), 2) ?></td>
-                            <td class="px-5 py-3">
-                                <?php if ($cancelled): ?>
-                                    <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700">Cancelled</span>
-                                <?php else: ?>
-                                    <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Issued</span>
-                                <?php endif; ?>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
+                  <?php endforeach; ?>
                 </tbody>
-            </table>
-        </div>
-    <?php endif; ?>
-</section>
+              </table>
+            </div>
+          <?php endif; ?>
+        </section>
+
+        <section class="card" style="flex:1 1 300px;min-width:0">
+          <h3 class="card-title" style="margin-bottom:4px">Recent activity</h3>
+          <span class="card-sub">Latest admin actions</span>
+          <div class="activity">
+            <?php if ($activity === []): ?>
+              <div class="empty">No activity recorded yet.</div>
+            <?php endif; ?>
+            <?php foreach ($activity as $a): ?>
+              <div class="activity-item">
+                <span><?= e($a['description'] ?? $a['action_type'] ?? '') ?></span>
+                <span><?= e(($a['actor_username'] ?? 'system') . ' · ' . fmt_dt($a['created_at'] ?? '')) ?></span>
+              </div>
+            <?php endforeach; ?>
+          </div>
+        </section>
+      </div>
+<?php require __DIR__ . '/partials/LayoutEnd.php'; ?>

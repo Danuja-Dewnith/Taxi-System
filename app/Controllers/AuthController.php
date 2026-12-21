@@ -163,14 +163,104 @@ class AuthController extends Controller
         if ($user !== null) {
             $role = (string) ($user['role'] ?? '');
             if ($role === 'admin') {
-                $this->redirect('/admin/dashboard');
+                $target = !empty($user['must_change_credentials']) ? '/admin/first-login' : '/admin/dashboard';
+                $this->redirect($target);
             }
             if ($role === 'operator') {
-                $this->redirect('/operator/dashboard');
+                $target = !empty($user['must_change_credentials']) ? '/operator/first-login' : '/operator/dashboard';
+                $this->redirect($target);
             }
         }
 
         $this->render('admin_login', [], null);
+    }
+
+    public function adminFirstLogin(): void
+    {
+        $user = $this->requireRole('admin', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/admin/dashboard');
+        }
+
+        $oldUsername = (string) ($_SESSION['_staff_first_login_username'] ?? $user['username'] ?? '');
+        unset($_SESSION['_staff_first_login_username']);
+
+        $this->render('operator/first_login', [
+            'sessionUser' => $user,
+            'oldUsername' => $oldUsername,
+            'formAction' => '/admin/first-login',
+            'portalLabel' => 'Admin Portal',
+        ], null);
+    }
+
+    public function submitAdminFirstLogin(): void
+    {
+        $user = $this->requireRole('admin', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/admin/dashboard');
+        }
+
+        if (!$this->verifyPostCsrf()) {
+            Security::auditLog('csrf_failed', ['portal' => 'admin_first_login']);
+            $this->redirect('/admin/first-login', 'error', 'Session expired. Please try again.');
+        }
+
+        $newUsername = (string) ($_POST['new_username'] ?? '');
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+        $result = $this->authService->completeStaffFirstLogin($user, $newUsername, $newPassword, $confirmPassword);
+        if (!$result['ok'] || $result['user'] === null) {
+            $_SESSION['_staff_first_login_username'] = trim($newUsername);
+            $this->redirect('/admin/first-login', 'error', $result['error'] ?? 'Could not update credentials.');
+        }
+
+        Security::establishAuthSession($result['user']);
+        $this->redirect('/admin/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
+    }
+
+    public function operatorFirstLogin(): void
+    {
+        $user = $this->requireRole('operator', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/operator/dashboard');
+        }
+
+        $oldUsername = (string) ($_SESSION['_operator_first_login_username'] ?? $user['username'] ?? '');
+        unset($_SESSION['_operator_first_login_username']);
+
+        $this->render('operator/first_login', [
+            'sessionUser' => $user,
+            'oldUsername' => $oldUsername,
+            'formAction' => '/operator/first-login',
+            'portalLabel' => 'Operator Portal',
+        ], null);
+    }
+
+    public function submitOperatorFirstLogin(): void
+    {
+        $user = $this->requireRole('operator', true);
+        if (empty($user['must_change_credentials'])) {
+            $this->redirect('/operator/dashboard');
+        }
+
+        if (!$this->verifyPostCsrf()) {
+            Security::auditLog('csrf_failed', ['portal' => 'operator_first_login']);
+            $this->redirect('/operator/first-login', 'error', 'Session expired. Please try again.');
+        }
+
+        $newUsername = (string) ($_POST['new_username'] ?? '');
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmPassword = (string) ($_POST['confirm_password'] ?? '');
+
+        $result = $this->authService->completeOperatorFirstLogin($user, $newUsername, $newPassword, $confirmPassword);
+        if (!$result['ok'] || $result['user'] === null) {
+            $_SESSION['_operator_first_login_username'] = trim($newUsername);
+            $this->redirect('/operator/first-login', 'error', $result['error'] ?? 'Could not update credentials.');
+        }
+
+        Security::establishAuthSession($result['user']);
+        $this->redirect('/operator/dashboard', 'success', 'Your username and password have been updated. Welcome to AASL Taxi Go!');
     }
 
     public function submitDriverLogin(): void
@@ -222,8 +312,8 @@ class AuthController extends Controller
         Security::establishAuthSession($result['user']);
 
         $redirectPath = ($result['user']['role'] ?? '') === 'operator'
-            ? '/operator/dashboard'
-            : '/admin/dashboard';
+            ? (!empty($result['user']['must_change_credentials']) ? '/operator/first-login' : '/operator/dashboard')
+            : (!empty($result['user']['must_change_credentials']) ? '/admin/first-login' : '/admin/dashboard');
 
         $this->json([
             'ok' => true,
@@ -257,7 +347,7 @@ class AuthController extends Controller
         }
 
         Security::destroyAuthSession();
-        $this->redirect('/', 'success', 'You have been signed out safely.');
+        $this->redirect('/');
     }
 
     public function forgotPassword(): void

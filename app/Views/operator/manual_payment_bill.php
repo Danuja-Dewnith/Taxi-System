@@ -40,7 +40,8 @@ $cycleLabel = ($vfTs !== false && $vuTs !== false)
 $paidRaw = (string) ($payment['paid_at'] ?? $payment['created_at'] ?? '');
 $paidTs = $paidRaw !== '' ? strtotime($paidRaw) : false;
 $paidLabel = $paidTs !== false ? date('d M Y, h:i A', $paidTs) : date('d M Y, h:i A');
-$paymentDateLabel = $vfTs !== false ? date('d M Y', $vfTs) : $paidLabel;
+$paymentDateLabel = $paidTs !== false ? date('d M Y', $paidTs) : $paidLabel;
+$monthLabel = $vfTs !== false ? date('F Y', $vfTs) : '—';
 $amount = (float) ($payment['amount'] ?? 0.0);
 $method = (string) ($payment['payment_method'] ?: 'MANUAL');
 ?>
@@ -228,7 +229,8 @@ $method = (string) ($payment['payment_method'] ?: 'MANUAL');
     <div class="row"><span>Assigned Turn</span><strong><?= $e($turnName) ?></strong></div>
 
     <div class="sec-title">Payment Summary</div>
-    <div class="row"><span>Eligibility Cycle (1 Month)</span><strong><?= $e($cycleLabel) ?></strong></div>
+    <div class="row"><span>Paid Month</span><strong><?= $e($monthLabel) ?></strong></div>
+    <div class="row"><span>Eligibility Cycle</span><strong><?= $e($cycleLabel) ?></strong></div>
     <div class="row"><span>Recorded Timestamp</span><strong><?= $e($paidLabel) ?></strong></div>
     <div class="row"><span>Payment Method</span><strong><?= $e($method) ?> (Counter)</strong></div>
     <div class="row"><span>Recorded By</span><strong><?= $e($operatorName) ?><?= $operatorUsername !== '' ? ' (' . $e($operatorUsername) . ')' : '' ?></strong></div>

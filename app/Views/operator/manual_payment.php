@@ -293,7 +293,7 @@ $statusBadge = static function (string $status): array {
         <header class="modal-head">
             <div>
                 <h2 id="manualPayModalTitle">Record Manual Licence Payment</h2>
-                <p>Select date, verify Owner NIC, confirm vehicle details, enter receipt number, and print the bill.</p>
+                <p>Select date, verify Owner NIC, confirm vehicle details, choose the payment month, enter receipt number, and print the bill.</p>
             </div>
             <button type="button" class="modal-close" id="btnCloseManualPayModal" aria-label="Close popup">&times;</button>
         </header>
@@ -314,7 +314,7 @@ $statusBadge = static function (string $status): array {
                     <div class="field">
                         <label class="lbl" for="mpDate">Payment Date <span class="req">*</span></label>
                         <input type="date" id="mpDate" name="payment_date" value="<?= $e($defaultDate) ?>" required>
-                        <span class="cycle-preview-pill" id="cyclePreview">1-Month Cycle: —</span>
+                        <span class="cycle-preview-pill" id="cyclePreview">Collection date — month is chosen in step 03</span>
                     </div>
 
                     <div class="field mono-in">
@@ -406,7 +406,7 @@ $statusBadge = static function (string $status): array {
                             <strong id="vdExpiry">—</strong>
                         </div>
                         <div>
-                            <small>New 1-Month Cycle</small>
+                            <small>Selected Month Cycle</small>
                             <strong id="vdNewCycle" style="color:var(--blue)">—</strong>
                         </div>
                     </div>
@@ -429,6 +429,21 @@ $statusBadge = static function (string $status): array {
                 </header>
 
                 <div class="grid2">
+                    <div class="field">
+                        <label class="lbl" for="mpMonth">Payment Month (one month only) <span class="req">*</span></label>
+                        <select id="mpMonth" name="billing_month" required hidden></select>
+                        <div class="mp-cal" id="mpMonthCal">
+                            <div class="mp-cal-head">
+                                <button type="button" class="mp-cal-nav" id="mpCalPrev" aria-label="Previous year">&lsaquo;</button>
+                                <strong id="mpCalYear">—</strong>
+                                <button type="button" class="mp-cal-nav" id="mpCalNext" aria-label="Next year">&rsaquo;</button>
+                            </div>
+                            <div class="mp-cal-grid" id="mpMonthGrid" role="radiogroup" aria-label="Payment month"></div>
+                            <div class="mp-cal-legend"><span><i class="lg-sel"></i>Selected</span><span><i class="lg-paid"></i>Paid</span><span><i class="lg-off"></i>N/A</span></div>
+                        </div>
+                        <span class="cycle-preview-pill" id="monthCyclePill">—</span>
+                    </div>
+
                     <div class="field mono-in">
                         <label class="lbl" for="mpReceiptNo">Receipt No <span class="req">*</span></label>
                         <input type="text" id="mpReceiptNo" name="receipt_no" placeholder="e.g. RCP-2026-001" maxlength="40" autocomplete="off" required>
@@ -503,7 +518,7 @@ $statusBadge = static function (string $status): array {
                     <strong id="cmTurn">—</strong>
                 </div>
                 <div class="confirm-row">
-                    <span>Eligibility Cycle (1 Month)</span>
+                    <span>Payment Month &amp; Cycle</span>
                     <strong id="cmCycle" style="color:var(--blue)">—</strong>
                 </div>
                 <div class="confirm-row">

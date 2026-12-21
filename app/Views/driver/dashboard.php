@@ -169,9 +169,19 @@ $icon = static function (string $name) use ($icons): string {
 
                 <article class="card stat">
                     <div>
-                        <small>Total Trips</small>
-                        <strong><?= (int) $tripStats['total'] ?></strong>
-                        <span class="sub green"><?= (int) $tripStats['completed'] ?> completed · <?= (int) $tripStats['cancelled'] ?> cancelled</span>
+                        <small>Monthly Income (<?= $e((string) ($monthlyIncome['month_label'] ?? date('F Y'))) ?>)</small>
+                        <strong>LKR <?= number_format((float) ($monthlyIncome['current_total'] ?? 0), 2) ?></strong>
+                        <span class="sub <?= !empty($monthlyIncome['cap_reached']) ? 'muted' : 'green' ?>">
+                            <?php if (!empty($monthlyIncome['monthly_cap'])): ?>
+                                <?php if (!empty($monthlyIncome['cap_reached'])): ?>
+                                    Cap Reached · Limit LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?>
+                                <?php else: ?>
+                                    Limit: LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?> · Rem: LKR <?= number_format((float) ($monthlyIncome['remaining_cap'] ?? 0), 0) ?>
+                                <?php endif; ?>
+                            <?php else: ?>
+                                <?= (int) $tripStats['completed'] ?> completed · <?= (int) $tripStats['cancelled'] ?> cancelled
+                            <?php endif; ?>
+                        </span>
                     </div>
                     <span class="tile tone-yellow"><?= $icon('route') ?></span>
                 </article>

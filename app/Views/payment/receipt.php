@@ -29,7 +29,7 @@ $cycleLabel = (string) ($receipt['period_label'] ?? trim(((string) ($receipt['va
 <body>
 <div class="sheet">
     <h1>AASL Taxi Go · Payment receipt</h1>
-    <div class="muted">Vehicle revenue licence fee (1-month eligibility cycle)</div>
+    <div class="muted">Vehicle revenue licence fee (1 calendar month)</div>
     <div style="height:14px"></div>
 
     <div class="row"><span>Reference</span><b class="mono"><?= $e($receipt['reference']) ?></b></div>
@@ -37,6 +37,7 @@ $cycleLabel = (string) ($receipt['period_label'] ?? trim(((string) ($receipt['va
     <div class="row"><span><?= $e($accountRole) ?></span><span><?= $e($receipt['driver']['name']) ?></span></div>
     <div class="row"><span>NIC</span><span class="mono"><?= $e($receipt['driver']['nic']) ?></span></div>
     <div class="row"><span>Vehicle</span><span class="mono"><?= $e($receipt['driver']['vehicle_no']) ?></span></div>
+    <div class="row"><span>Paid month</span><b><?= $e($receipt['month_label'] ?? '') ?></b></div>
     <div class="row"><span>Eligibility cycle</span><b><?= $e($cycleLabel) ?></b></div>
     <div class="row"><span>Monthly fleet fee</span><span>LKR <?= number_format((float) ($receipt['fee'] ?? $receipt['amount']), 2) ?></span></div>
     <div class="row total"><span>Amount paid</span><span>LKR <?= number_format((float) $receipt['amount'], 2) ?></span></div>

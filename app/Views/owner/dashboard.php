@@ -174,8 +174,14 @@ foreach ($recentMonths as $rm) {
                     <div>
                         <small>Monthly Income (<?= $e($currentMonthLabel) ?>)</small>
                         <strong>LKR <?= number_format($currentTotal, 2) ?></strong>
-                        <span class="sub <?= $currentTotal > 0 ? 'green' : 'muted' ?>">
-                            <?php if ($prevTotal > 0): ?>
+                        <span class="sub <?= !empty($monthlyIncome['cap_reached']) ? 'muted' : ($currentTotal > 0 ? 'green' : 'muted') ?>">
+                            <?php if (!empty($monthlyIncome['monthly_cap'])): ?>
+                                <?php if (!empty($monthlyIncome['cap_reached'])): ?>
+                                    Cap Reached · Limit LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?>
+                                <?php else: ?>
+                                    Limit: LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?> · Rem: LKR <?= number_format((float) ($monthlyIncome['remaining_cap'] ?? 0), 0) ?>
+                                <?php endif; ?>
+                            <?php elseif ($prevTotal > 0): ?>
                                 Prev: LKR <?= number_format($prevTotal, 2) ?>
                             <?php elseif (!empty($monthlyIncome['has_data'])): ?>
                                 All-time: LKR <?= number_format($allTimeTotal, 2) ?>

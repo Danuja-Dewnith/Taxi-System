@@ -55,7 +55,7 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
         </div>
 
         <ol class="stepper" id="stepper">
-            <?php foreach (['Verify', 'Summary', 'Pay'] as $i => $label): ?>
+            <?php foreach (['Verify', 'Month', 'Summary', 'Pay'] as $i => $label): ?>
                 <li class="st<?= $i === 0 ? ' is-active' : '' ?>">
                     <span class="dot"><span class="num"><?= $i + 1 ?></span>
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>
@@ -74,8 +74,8 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
         <div class="card">
             <h1>Verify your identity</h1>
             <p class="sub"><?= $isLoggedInPayer
-                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle. Payment activates a 1-month cycle from today.'
-                : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account. Payment activates a 1-month cycle from today.' ?></p>
+                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle. You will then choose the month to pay for.'
+                : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account. You will then choose the month to pay for.' ?></p>
 
             <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>
             <div class="nic-row">
@@ -103,11 +103,44 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
         </div>
     </section>
 
-    <!-- Step 2: Summary -->
+    <!-- Step 2: Select payment month (one month per payment) -->
     <section class="step" data-step="2">
         <div class="card">
+            <div class="card-head">
+                <div>
+                    <h1 class="h-sm">Select payment month</h1>
+                    <p class="sub">Choose <b>one</b> month to pay for. Each payment covers a single calendar month.</p>
+                </div>
+                <div class="seg" id="yearSeg" role="tablist" aria-label="Year"></div>
+            </div>
+
+            <div class="months" id="monthGrid" role="radiogroup" aria-label="Payment month"></div>
+
+            <ul class="legend">
+                <li><span class="lg lg-sel"></span>Selected</li>
+                <li><span class="lg lg-paid"></span>Already paid</li>
+                <li><span class="lg lg-off"></span>Not available</li>
+            </ul>
+
+            <div class="bar">
+                <div>
+                    <div class="bar-top" id="monthSel">No month selected</div>
+                    <div class="bar-amt" id="monthAmt"></div>
+                </div>
+            </div>
+
+            <p class="err" id="monthErr" role="alert"></p>
+            <div class="row-btns">
+                <button type="button" class="btn btn-o btn-sm" id="monthBack">Back</button>
+                <button type="button" class="btn btn-y" id="monthNext" disabled>Continue to summary</button>
+            </div>
+        </div>
+    </section>
+    <!-- Step 3: Summary -->
+    <section class="step" data-step="3">
+        <div class="card">
             <h1 class="h-sm">Review your payment</h1>
-            <p class="sub">Confirm your account, vehicle, 1-month eligibility cycle, and fee before proceeding.</p>
+            <p class="sub">Confirm your account, vehicle, selected month, and fee before proceeding.</p>
 
             <div class="panel" id="sumDriver"></div>
 
@@ -131,8 +164,8 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
         </div>
     </section>
 
-    <!-- Step 3: Pay -->
-    <section class="step" data-step="3">
+    <!-- Step 4: Pay -->
+    <section class="step" data-step="4">
         <div class="card center">
             <div id="payConnecting">
                 <div class="spin spin-lg"></div>
@@ -147,6 +180,7 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
                 <div class="panel receipt">
                     <div class="r-row"><span>Reference number</span><b class="mono" id="okRef"></b></div>
                     <div class="r-row"><span>Date &amp; time</span><span id="okDate"></span></div>
+                    <div class="r-row"><span>Paid month</span><b id="okMonth"></b></div>
                     <div class="r-row"><span>Eligibility cycle</span><b id="okCycle"></b></div>
                     <div class="r-row paid"><b>Amount paid</b><strong id="okAmt"></strong></div>
                 </div>

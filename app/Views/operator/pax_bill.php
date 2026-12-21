@@ -39,6 +39,9 @@ $destNames = $destNames ?? [];
 $turns = $turns ?? [];
 $turnLabels = $turnLabels ?? [];
 $nextVehicle = is_array($nextVehicle ?? null) ? $nextVehicle : null;
+$openShift = is_array($openShift ?? null) ? $openShift : null;
+$monthlyCap = isset($monthlyCap) && is_numeric($monthlyCap) && (float) $monthlyCap > 0 ? (float) $monthlyCap : null;
+$cappedVehicles = is_array($cappedVehicles ?? null) ? $cappedVehicles : [];
 $nextCap = in_array((string) ($nextVehicle['capacity'] ?? ''), ['F0', 'F1', 'F2', 'F3'], true)
     ? (string) $nextVehicle['capacity']
     : 'F0';
@@ -113,12 +116,27 @@ $money = static fn($v): string => number_format((float) $v, 2);
                 <div class="flash-bar is-error" role="alert"><?= $e($dbError) ?></div>
             <?php endif; ?>
 
+            <?php if ($openShift === null && $dbError === null): ?>
+                <div class="flash-bar is-error" role="alert">
+                    No shift is open yet — PAX billing is disabled until the first shift starts.
+                    <a href="<?= $e($url('/operator/sale-end')) ?>" style="font-weight:800;text-decoration:underline;margin-left:6px">Go to Sale End →</a>
+                </div>
+            <?php endif; ?>
+
             <div class="page-head">
                 <div>
                     <h2>Issue Bill to Passenger</h2>
-                    <p>Create a bill for a trip. One bill can carry several passengers. Today's bills are listed below.</p>
+                    <p>
+                        Create a bill for a trip. One bill can carry several passengers.
+                        <?php if ($openShift !== null): ?>
+                            Active shift: <strong>#<?= (int) ($openShift['shift_sale_id'] ?? 0) ?> (<?= $e((string) ($openShift['type_code'] ?? '')) ?> · <?= $e((string) ($openShift['type_name'] ?? '')) ?>)</strong>.
+                        <?php endif; ?>
+                        <?php if ($monthlyCap !== null): ?>
+                            Monthly vehicle cap: <strong class="mono">LKR <?= $e($money($monthlyCap)) ?></strong><?php if ($cappedVehicles !== []): ?> (<?= count($cappedVehicles) ?> at cap)<?php endif; ?>.
+                        <?php endif; ?>
+                    </p>
                 </div>
-                <button type="button" class="btn-confirm-yellow" id="btnOpenPaxModal">
+                <button type="button" class="btn-confirm-yellow" id="btnOpenPaxModal"<?= $openShift === null ? ' disabled title="Start a shift on Sale End first"' : '' ?>>
                     <?= $icon('plus') ?><span>Create PAX Bill</span>
                 </button>
             </div>
@@ -348,6 +366,9 @@ $money = static fn($v): string => number_format((float) $v, 2);
                                             <?php endif; ?>
                                             <span class="chip pax"><?= $e($nextCap) ?></span>
                                             <span class="chip reg"><?= $e((string) ($nextVehicle['actype'] ?? '')) ?></span>
+                                            <?php if (isset($nextVehicle['remaining_cap']) && $nextVehicle['remaining_cap'] !== null): ?>
+                                                <span class="chip done">Rem: LKR <?= $e(number_format((float) $nextVehicle['remaining_cap'], 0)) ?></span>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     </span>
                                 </div>

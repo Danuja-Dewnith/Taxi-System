@@ -34,8 +34,8 @@ class AuthService
     private const GENERIC_LOGIN_ERROR = 'Invalid credentials. Please check your details and try again.';
 
     /** Staff access levels permitted on /admin/login */
-    private const STAFF_ACCESS_LEVELS = ['ADMIN', 'OPERATOR', 'ASA_USER', 'ASA_SUP', 'DUTY_MANAGER'];
-    private const OPERATOR_ACCESS_LEVELS = ['OPERATOR', 'ASA_USER'];
+    private const STAFF_ACCESS_LEVELS = ['ADMIN', 'ASA_USER', 'ASA_SUP', 'DUTY_MANAGER', 'SYNC'];
+    private const OPERATOR_ACCESS_LEVELS = ['ASA_USER'];
 
     private RateLimiter $rateLimiter;
 
@@ -152,7 +152,7 @@ class AuthService
         }
 
         try {
-            $account = AdminUserAccount::findByUsernameAndRoles($cleanUser, self::STAFF_ACCESS_LEVELS);
+            $account = AdminUserAccount::findByLoginIdentifierAndRoles($cleanUser, self::STAFF_ACCESS_LEVELS);
         } catch (PDOException|RuntimeException $exception) {
             Security::auditLog('db_error', ['portal' => 'admin', 'error' => $exception->getMessage()]);
             return $this->fail(503, 'Authentication service is temporarily unavailable.');
@@ -232,6 +232,9 @@ class AuthService
             'action_status' => 'SUCCESS',
         ]);
 
+        $mustChange = (int) ($account['must_change_credentials'] ?? 0) === 1;
+        $serviceNo = trim((string) ($account['service_no'] ?? ''));
+
         return [
             'ok' => true,
             'status' => 200,
@@ -239,12 +242,136 @@ class AuthService
                 'user_id' => $userId,
                 'role' => $role,
                 'username' => $accountUsername,
+                'service_no' => $serviceNo,
                 'name' => $displayName,
                 'access_level' => $accessLevel,
+                'must_change_credentials' => $mustChange,
                 '_pw_sig' => Security::passwordSignature($effectiveHash),
             ],
             'error' => null,
         ];
+    }
+
+    /**
+     * Complete mandatory first-login / post-reset credential setup for any staff user
+     * (`OPERATOR`, `ASA_USER`, `ASA_SUP`, `DUTY_MANAGER`, `SYNC`, `ADMIN`).
+     *
+     * @param array<string, mixed> $sessionUser
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function completeStaffFirstLogin(
+        array $sessionUser,
+        string $newUsername,
+        string $newPassword,
+        string $confirmPassword
+    ): array {
+        $userId = (int) ($sessionUser['user_id'] ?? 0);
+        if ($userId <= 0) {
+            return $this->fail(401, 'Your session has expired. Please sign in again.');
+        }
+
+        $cleanUsername = trim($newUsername);
+        if (strlen($cleanUsername) < 4 || strlen($cleanUsername) > 50) {
+            return $this->fail(422, 'Username must be between 4 and 50 characters.');
+        }
+        if (preg_match('/^[A-Za-z0-9._-]+$/', $cleanUsername) !== 1) {
+            return $this->fail(422, 'Username may only contain letters, numbers, dots, underscores, and hyphens.');
+        }
+
+        if (strlen($newPassword) < 8 || strlen($newPassword) > self::MAX_PASSWORD_LEN) {
+            return $this->fail(422, 'New password must be between 8 and 72 characters long.');
+        }
+        if (!hash_equals($newPassword, $confirmPassword)) {
+            return $this->fail(422, 'New password and confirmation do not match.');
+        }
+
+        try {
+            $account = AdminUserAccount::findById($userId);
+            $level = strtoupper(trim((string) ($account['access_level'] ?? '')));
+            if ($account === null || !in_array($level, self::STAFF_ACCESS_LEVELS, true)) {
+                return $this->fail(404, 'Staff account not found.');
+            }
+
+            $serviceNo = trim((string) ($account['service_no'] ?? $sessionUser['service_no'] ?? ''));
+            if ($serviceNo !== '' && strcasecmp($newPassword, $serviceNo) === 0) {
+                return $this->fail(422, 'New password must be different from your Service Number.');
+            }
+
+            $sameAsOld = Security::verifyPassword($newPassword, (string) ($account['password'] ?? ''));
+            if ($sameAsOld['valid']) {
+                return $this->fail(422, 'Please choose a new password different from your temporary password.');
+            }
+
+            if (AdminUserAccount::usernameExists($cleanUsername, $userId)) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+            if (AdminUserAccount::serviceNoExists($cleanUsername, $userId)) {
+                return $this->fail(409, 'That username matches another staff member\'s Service Number. Please choose a different username.');
+            }
+
+            $newHash = Security::hashPassword($newPassword);
+            AdminUserAccount::completeFirstLogin($userId, $cleanUsername, $newHash);
+
+            Security::auditLog('staff_first_login_completed', [
+                'user_id' => $userId,
+                'access_level' => $level,
+                'service_no' => $serviceNo,
+                'old_username' => $account['username'] ?? '',
+                'new_username' => $cleanUsername,
+            ]);
+            UserActivityLog::record([
+                'actor_type' => $level,
+                'actor_user_id' => $userId,
+                'actor_username' => $cleanUsername,
+                'actor_name' => (string) ($sessionUser['name'] ?? ''),
+                'action_type' => 'FIRST_LOGIN_UPDATE',
+                'module' => 'auth',
+                'target_table' => 'admin_user_account',
+                'target_record_id' => $userId,
+                'description' => "Staff user ({$level}) completed first-login username and password setup",
+                'old_values' => ['username' => $account['username'] ?? ''],
+                'new_values' => ['username' => $cleanUsername],
+                'action_status' => 'SUCCESS',
+            ]);
+
+            $updatedUser = $sessionUser;
+            $updatedUser['username'] = $cleanUsername;
+            $updatedUser['service_no'] = $serviceNo;
+            $updatedUser['must_change_credentials'] = false;
+            $updatedUser['_pw_sig'] = Security::passwordSignature($newHash);
+
+            return [
+                'ok' => true,
+                'status' => 200,
+                'user' => $updatedUser,
+                'error' => null,
+            ];
+        } catch (PDOException $exception) {
+            $code = (int) ($exception->errorInfo[1] ?? 0);
+            if ($code === 1062) {
+                return $this->fail(409, 'That username is already taken. Please choose a different username.');
+            }
+            Security::auditLog('db_error', ['action' => 'staff_first_login', 'error' => $exception->getMessage()]);
+            return $this->fail(503, 'Could not save your new credentials. Please try again.');
+        } catch (RuntimeException $exception) {
+            Security::auditLog('db_error', ['action' => 'staff_first_login', 'error' => $exception->getMessage()]);
+            return $this->fail(503, 'Could not save your new credentials. Please try again.');
+        }
+    }
+
+    /**
+     * Backwards-compatible alias for operator first-login setup.
+     *
+     * @param array<string, mixed> $sessionUser
+     * @return array{ok: bool, status: int, user: ?array<string, mixed>, error: ?string}
+     */
+    public function completeOperatorFirstLogin(
+        array $sessionUser,
+        string $newUsername,
+        string $newPassword,
+        string $confirmPassword
+    ): array {
+        return $this->completeStaffFirstLogin($sessionUser, $newUsername, $newPassword, $confirmPassword);
     }
 
     /**

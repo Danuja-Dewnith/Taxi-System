@@ -193,4 +193,27 @@ class BillDetail extends Model
         }
         return self::query()->where('refNo', $refNo)->first();
     }
+
+    /**
+     * Issued (non-cancelled) bill count and sales total for a given date (defaults to today).
+     *
+     * @return array{count: int, total: float}
+     */
+    public static function daySummary(?string $date = null): array
+    {
+        $pdo = Database::connection();
+        if ($pdo === null) {
+            throw new RuntimeException('Database connection unavailable.');
+        }
+        $day = $date !== null && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) === 1 ? $date : date('Y-m-d');
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*) AS c, COALESCE(SUM(price), 0) AS t
+             FROM billdetail
+             WHERE bdate = ? AND COALESCE(CancelState, 'N') <> 'Y'"
+        );
+        $stmt->execute([$day]);
+        $row = $stmt->fetch() ?: [];
+
+        return ['count' => (int) ($row['c'] ?? 0), 'total' => round((float) ($row['t'] ?? 0), 2)];
+    }
 }

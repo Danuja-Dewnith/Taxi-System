@@ -169,7 +169,84 @@ class DriverPayment
      * @param array<string, mixed> $payer
      * @return array<string, mixed>
      */
-    public function buildCycleQuote(array $payer, int $requestedVehicleId = 0): array
+    /**
+     * Validate a single calendar month (YYYY-MM) and return its range, or null when invalid
+     * or outside the selectable window (current month up to December of next year).
+     *
+     * @return array<string, string>|null
+     */
+    public function parseMonth(string $monthYm): ?array
+    {
+        $monthYm = trim($monthYm);
+        if (preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $monthYm) !== 1) {
+            return null;
+        }
+        $first = new DateTimeImmutable($monthYm . '-01');
+        $currentFirst = new DateTimeImmutable('first day of this month today');
+        $lastAllowed = new DateTimeImmutable((((int) $currentFirst->format('Y')) + 1) . '-12-01');
+        if ($first < $currentFirst || $first > $lastAllowed) {
+            return null;
+        }
+        $last = $first->modify('last day of this month');
+
+        return [
+            'month'        => $monthYm,
+            'month_label'  => $first->format('F Y'),
+            'valid_from'   => $first->format('Y-m-d'),
+            'valid_until'  => $last->format('Y-m-d'),
+            'period_label' => $first->format('d M Y') . ' – ' . $last->format('d M Y'),
+        ];
+    }
+
+    /**
+     * Selectable month grid (current + next year) with paid / locked flags for a vehicle.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildMonthCalendar(int $vehicleId): array
+    {
+        $paid = [];
+        if ($vehicleId > 0 && VehiclePayments::isAvailable()) {
+            try {
+                $paid = VehiclePayments::paidMonthsForVehicle($vehicleId);
+            } catch (PDOException|RuntimeException $exception) {
+                $paid = [];
+            }
+        }
+
+        $currentFirst = new DateTimeImmutable('first day of this month today');
+        $year = (int) $currentFirst->format('Y');
+        $years = [];
+        $default = '';
+        foreach ([$year, $year + 1] as $y) {
+            $items = [];
+            for ($m = 1; $m <= 12; $m++) {
+                $first = new DateTimeImmutable(sprintf('%04d-%02d-01', $y, $m));
+                $ym = $first->format('Y-m');
+                if (in_array($ym, $paid, true)) {
+                    $state = 'paid';
+                } elseif ($first < $currentFirst) {
+                    $state = 'locked';
+                } else {
+                    $state = 'available';
+                    if ($default === '') {
+                        $default = $ym;
+                    }
+                }
+                $items[] = [
+                    'month' => $ym,
+                    'short' => $first->format('M'),
+                    'label' => $first->format('F Y'),
+                    'state' => $state,
+                ];
+            }
+            $years[] = ['year' => $y, 'months' => $items];
+        }
+
+        return ['years' => $years, 'paid' => $paid, 'default' => $default];
+    }
+
+    public function buildCycleQuote(array $payer, int $requestedVehicleId = 0, string $monthYm = ''): array
     {
         $resolvedPayer = $payer;
         $vehicles = isset($payer['vehicles']) && is_array($payer['vehicles']) ? $payer['vehicles'] : [];
@@ -184,18 +261,29 @@ class DriverPayment
             }
         }
 
-        $start = new DateTimeImmutable('today');
-        $end = $start->modify('+1 month');
+        $month = $this->parseMonth($monthYm);
+        if ($month === null) {
+            return ['error' => 'Please select a valid month to pay for.', 'status' => 422];
+        }
 
-        $validFrom = $start->format('Y-m-d');
-        $validUntil = $end->format('Y-m-d');
-        $periodLabel = $start->format('d M Y') . ' – ' . $end->format('d M Y');
+        $quoteVehicleId = (int) ($resolvedPayer['vehicle_id'] ?? 0);
+        if ($quoteVehicleId > 0 && VehiclePayments::isAvailable()) {
+            try {
+                if (VehiclePayments::isMonthPaidForVehicle($quoteVehicleId, $month['month'])) {
+                    return ['error' => $month['month_label'] . ' is already paid for this vehicle.', 'status' => 409];
+                }
+            } catch (PDOException|RuntimeException $exception) {
+                // DB unavailable: sample mode, skip duplicate check
+            }
+        }
 
         return [
             'driver' => $resolvedPayer,
-            'valid_from' => $validFrom,
-            'valid_until' => $validUntil,
-            'period_label' => $periodLabel,
+            'month' => $month['month'],
+            'month_label' => $month['month_label'],
+            'valid_from' => $month['valid_from'],
+            'valid_until' => $month['valid_until'],
+            'period_label' => $month['period_label'],
             'lines' => [
                 'unit_fee' => self::MONTHLY_FEE,
                 'fee' => self::MONTHLY_FEE,
@@ -232,9 +320,18 @@ class DriverPayment
             }
 
             // 1. Activate vehicle & set 1-month eligibility dates
+            $today = date('Y-m-d');
+            $curActive = (string) ($vehicle['active_date'] ?? '');
+            $curExpiry = (string) ($vehicle['expiry_date'] ?? '');
+            $stillValid = $curExpiry !== '' && $curExpiry >= $today;
+
+            // Keep an earlier, still-valid active_date; never shorten a later expiry.
+            $newActive = ($stillValid && $curActive !== '' && $curActive <= $validFrom) ? $curActive : $validFrom;
+            $newExpiry = ($stillValid && $curExpiry > $validUntil) ? $curExpiry : $validUntil;
+
             Vehicle::updateVehicle($vehicleId, [
-                'expiry_date' => $validUntil,
-                'active_date' => $validFrom,
+                'expiry_date' => $newExpiry,
+                'active_date' => $newActive,
                 'status'      => 'active',
             ]);
         }
@@ -281,6 +378,7 @@ class DriverPayment
                         ],
                         'valid_from'   => $from,
                         'valid_until'  => $until,
+                        'month_label'  => date('F Y', strtotime($from)),
                         'period_label' => date('d M Y', strtotime($from)) . ' – ' . date('d M Y', strtotime($until)),
                         'fee'          => (float) $row['amount'],
                         'amount'       => (float) $row['amount'],

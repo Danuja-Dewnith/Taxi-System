@@ -118,7 +118,10 @@ class PaymentController extends Controller
             'expires' => time() + 900,
         ];
 
-        $this->json(['driver' => $this->publicPayer($payer, $ownAccount)]);
+        $this->json([
+            'driver' => $this->publicPayer($payer, $ownAccount),
+            'months' => $this->paymentModel->buildMonthCalendar((int) ($payer['vehicle_id'] ?? 0)),
+        ]);
     }
 
     public function summary(): void
@@ -141,7 +144,11 @@ class PaymentController extends Controller
             return;
         }
 
-        $quote = $this->paymentModel->buildCycleQuote($payer, $ctx['vehicle_id']);
+        $quote = $this->paymentModel->buildCycleQuote($payer, $ctx['vehicle_id'], $this->requestedMonth($body));
+        if (isset($quote['error'])) {
+            $this->json(['error' => $quote['error']], (int) ($quote['status'] ?? 422));
+            return;
+        }
         $quote['driver'] = $this->publicPayer($quote['driver'], $ctx['own']);
         $this->json($quote);
     }
@@ -174,7 +181,11 @@ class PaymentController extends Controller
             return;
         }
 
-        $quote = $this->paymentModel->buildCycleQuote($payer, $vehicleId);
+        $quote = $this->paymentModel->buildCycleQuote($payer, $vehicleId, $this->requestedMonth($body));
+        if (isset($quote['error'])) {
+            $this->json(['error' => $quote['error']], (int) ($quote['status'] ?? 422));
+            return;
+        }
         $d = $quote['driver'];
         $reference = 'MG-' . date('Ymd') . '-' . random_int(100000, 999999);
 
@@ -306,6 +317,7 @@ class PaymentController extends Controller
             'vehicle_no'    => (string) ($order['vehicle_no'] ?? ''),
             'valid_from'    => $from,
             'valid_until'   => $until,
+            'month_label'   => date('F Y', strtotime($from)),
             'period_label'  => date('d M Y', strtotime($from)) . ' – ' . date('d M Y', strtotime($until)),
             'amount'        => (float) $order['amount'],
             'paid_at_label' => $paidAt !== '' ? date('d M Y, h:i A', strtotime($paidAt)) : date('d M Y, h:i A'),
@@ -330,6 +342,16 @@ class PaymentController extends Controller
     public function redirectToPay(): void
     {
         $this->redirect('/pay');
+    }
+
+    /**
+     * Single calendar month (YYYY-MM) from the request; arrays / non-strings become '' (rejected as 422).
+     *
+     * @param array<string, mixed> $body
+     */
+    private function requestedMonth(array $body): string
+    {
+        return isset($body['month']) && is_string($body['month']) ? trim($body['month']) : '';
     }
 
     private function normalizePlate(string $plate): string

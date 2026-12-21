@@ -1358,3 +1358,24 @@ body.modal-open {
         border-bottom: 0;
     }
 }
+
+/* Manual payment: calendar-style single month picker */
+.mp-cal { margin-top: 6px; border: 1px solid #dfe6ee; border-radius: 12px; padding: 10px; background: #fff; }
+.mp-cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.mp-cal-head strong { font-size: 14px; color: #0b3d6b; }
+.mp-cal-nav { width: 28px; height: 28px; border-radius: 8px; border: 1px solid #d5dde8; background: #fff; cursor: pointer; font-size: 16px; line-height: 1; }
+.mp-cal-nav:disabled { opacity: .35; cursor: not-allowed; }
+.mp-cal-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.mp-mo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid #cfd8e3; border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
+.mp-mo .n { font-size: 12.5px; font-weight: 700; color: #10233a; }
+.mp-mo .s { font-size: 10px; color: #6b7a90; }
+.mp-mo:hover:not(:disabled) { border-color: #0b3d6b; }
+.mp-mo.is-sel { background: #e8f1fb; border: 1.5px solid #0b3d6b; }
+.mp-mo.is-sel .s { color: #0b3d6b; font-weight: 700; }
+.mp-mo.is-paid { background: #e1f6ec; border-color: #b6e3cb; cursor: not-allowed; }
+.mp-mo.is-paid .s { color: #0d7a50; font-weight: 700; }
+.mp-mo.is-off { background: #eef1f5; border-color: #e1e6ec; cursor: not-allowed; }
+.mp-mo.is-off .n, .mp-mo.is-off .s { color: #9aa6b4; }
+.mp-cal-legend { display: flex; gap: 12px; margin-top: 8px; font-size: 10.5px; color: #6b7a90; }
+.mp-cal-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.mp-cal-legend .lg-sel { background: #0b3d6b; } .mp-cal-legend .lg-paid { background: #1fa45a; } .mp-cal-legend .lg-off { background: #fff; border: 1px solid #b8c2cf; }

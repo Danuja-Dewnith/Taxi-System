@@ -26,6 +26,9 @@
         nic: '',
         driver: null,
         vehicleId: 0,
+        months: null,
+        month: '',
+        year: 0,
         quote: null,
         receipt: null,
     };
@@ -95,9 +98,11 @@
             const payload = { nic };
             if (plate) payload.vehicle_no = plate;
             if (requestedVehicleId > 0) payload.vehicle_id = requestedVehicleId;
-            const { driver } = await api('/verify', payload);
+            const { driver, months } = await api('/verify', payload);
             state.nic = nic;
             state.driver = driver;
+            state.months = months || null;
+            state.month = '';
             state.vehicleId = Number(driver.vehicle_id || 0);
             renderDriver(driver);
         } catch (e) {
@@ -160,6 +165,7 @@
                 const chosenId = Number(pick.value || 0);
                 const chosen = vehicles.find((v) => Number(v.vehicle_id) === chosenId);
                 if (chosen) {
+                    state.month = '';
                     state.vehicleId = chosenId;
                     state.driver.vehicle_id = chosenId;
                     state.driver.vehicle_no = chosen.registration_no;
@@ -168,6 +174,10 @@
                     const typeEl = $('#cardVehType');
                     if (noEl) noEl.textContent = chosen.registration_no;
                     if (typeEl) typeEl.textContent = chosen.vehicle_type;
+                    // Paid months differ per vehicle: reload them.
+                    api('/verify', { nic: state.nic, vehicle_id: chosenId })
+                        .then((r) => { state.months = r.months || null; })
+                        .catch((err) => { nicErr.textContent = err.message; });
                 }
             });
         }
@@ -184,21 +194,101 @@
             busy(btn, true, 'Loading…');
             nicErr.textContent = '';
             try {
-                state.quote = await api('/summary', {
-                    nic: state.nic || state.driver.nic,
-                    vehicle_id: state.vehicleId,
-                });
-                renderSummary(state.quote);
+                state.month = '';
+                renderMonths();
                 go(2);
-            } catch (err) {
-                nicErr.textContent = err.message;
             } finally {
                 busy(btn, false);
             }
         }
     });
 
-    // ---------- Step 2: summary ----------
+    // ---------- Step 2: select ONE payment month ----------
+
+    const monthGrid = $('#monthGrid'), yearSeg = $('#yearSeg'), monthNext = $('#monthNext'), monthErr = $('#monthErr');
+    const FEE = 4000;
+
+    function monthLabel(ym) {
+        const [y, m] = ym.split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long', year: 'numeric' });
+    }
+
+    function renderMonths() {
+        const cal = state.months;
+        monthErr.textContent = '';
+        if (!cal || !Array.isArray(cal.years) || !cal.years.length) {
+            monthGrid.innerHTML = '';
+            yearSeg.innerHTML = '';
+            monthErr.textContent = 'Could not load months. Please go back and verify again.';
+            monthNext.disabled = true;
+            return;
+        }
+        if (!state.month && cal.default) state.month = cal.default;
+        if (!state.year || !cal.years.some((y) => y.year === state.year)) {
+            state.year = state.month ? Number(state.month.slice(0, 4)) : cal.years[0].year;
+        }
+        yearSeg.innerHTML = cal.years.map((y) =>
+            `<button type="button" role="tab" data-year="${y.year}" class="${y.year === state.year ? 'on' : ''}">${y.year}</button>`).join('');
+        const yr = cal.years.find((y) => y.year === state.year) || cal.years[0];
+        monthGrid.innerHTML = yr.months.map((m) => {
+            const sel = m.month === state.month && m.state === 'available';
+            const off = m.state !== 'available';
+            const cls = 'mo' + (m.state === 'paid' ? ' m-paid' : '') + (m.state === 'locked' ? ' m-unavailable' : '') + (sel ? ' is-sel' : '');
+            const sub = m.state === 'paid' ? 'Paid' : (m.state === 'locked' ? 'N/A' : (sel ? 'Selected' : 'Available'));
+            const ic = m.state === 'paid' ? `<span class="ic">${I.okCircle}</span>` : '';
+            return `<button type="button" class="${cls}" role="radio" aria-checked="${sel}" data-month="${m.month}" ${off ? 'disabled' : ''}>`
+                + `${ic}<span class="n">${esc(m.short)}</span><span class="s">${esc(sub)}</span></button>`;
+        }).join('');
+        updateMonthBar();
+    }
+
+    function updateMonthBar() {
+        const has = !!state.month;
+        $('#monthSel').textContent = has ? `${monthLabel(state.month)} · 1 month` : 'No month selected';
+        $('#monthAmt').textContent = has ? money(FEE) : '';
+        monthNext.disabled = !has;
+    }
+
+    yearSeg.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-year]');
+        if (!b) return;
+        state.year = Number(b.dataset.year);
+        renderMonths();
+    });
+    monthGrid.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-month]');
+        if (!b || b.disabled) return;
+        state.month = b.dataset.month; // exactly one month; replaces any previous choice
+        renderMonths();
+    });
+    $('#monthBack').addEventListener('click', () => go(1));
+    monthNext.addEventListener('click', async () => {
+        if (!state.month) return;
+        busy(monthNext, true, 'Loading…');
+        monthErr.textContent = '';
+        try {
+            state.quote = await api('/summary', {
+                nic: state.nic || state.driver.nic,
+                vehicle_id: state.vehicleId,
+                month: state.month,
+            });
+            renderSummary(state.quote);
+            go(3);
+        } catch (err) {
+            monthErr.textContent = err.message;
+            if (err.status === 409 && state.driver) {
+                // Month was just paid elsewhere: refresh the paid list.
+                api('/verify', { nic: state.nic, vehicle_id: state.vehicleId })
+                    .then((r) => { state.months = r.months || null; state.month = ''; renderMonths(); monthErr.textContent = err.message; })
+                    .catch(() => {});
+            }
+        } finally {
+            busy(monthNext, false);
+            updateMonthBar();
+        }
+    });
+
+    // ---------- Step 3: summary ----------
 
     function renderSummary(q) {
         const d = q.driver, l = q.lines;
@@ -214,28 +304,28 @@
                 </div>
                 <div class="vh">Vehicle<b class="mono">${esc(d.vehicle_no)}</b></div>
             </div>
-            <div class="chips-l">Eligibility cycle (1 Month from today)</div>
+            <div class="chips-l">Payment month: <b>${esc(q.month_label)}</b> (1 month)</div>
             <div class="chips">
                 <span class="chip">${I.cal}${esc(q.period_label)}</span>
             </div>`;
 
         $('#sumLines').innerHTML =
-            `<div class="line"><span>Monthly fleet fee (1-month cycle)</span><b>${money(l.fee)}</b></div>`;
+            `<div class="line"><span>Monthly fleet fee · ${esc(q.month_label)}</span><b>${money(l.fee)}</b></div>`;
         $('#sumTotal').textContent = money(q.total);
         $('#sumErr').textContent = '';
     }
 
-    $('#sumBack').addEventListener('click', () => go(1));
+    $('#sumBack').addEventListener('click', () => go(2));
     $('#payNow').addEventListener('click', pay);
 
-    // ---------- Step 3: pay ----------
+    // ---------- Step 4: pay ----------
 
     function showPay(which) {
         ['Connecting', 'Success', 'Failed'].forEach((n) => { $('#pay' + n).hidden = n.toLowerCase() !== which; });
     }
 
     async function pay() {
-        go(3);
+        go(4);
         showPay('connecting');
         const heading = $('#payConnecting h2');
         if (heading) heading.textContent = 'Connecting to secure gateway…';
@@ -243,6 +333,7 @@
             const data = await api('/start', {
                 nic: state.nic || state.driver.nic,
                 vehicle_id: state.vehicleId,
+                month: state.month,
             });
             const form = document.createElement('form');
             form.method = 'POST';
@@ -263,7 +354,7 @@
     }
 
     async function pollPaymentStatus(ref) {
-        go(3);
+        go(4);
         showPay('connecting');
         const heading = $('#payConnecting h2');
         if (heading) heading.textContent = 'Confirming your payment…';
@@ -276,6 +367,8 @@
                     $('#okSub').textContent = `Vehicle ${r.vehicle_no} is now eligible for cycles from ${r.valid_from} to ${r.valid_until}.`;
                     $('#okRef').textContent = r.reference;
                     $('#okDate').textContent = r.paid_at_label.replace(/\b(am|pm)\b/i, (x) => x.toUpperCase());
+                    const monthEl = $('#okMonth');
+                    if (monthEl) monthEl.textContent = r.month_label || '';
                     const cycleEl = $('#okCycle');
                     if (cycleEl) cycleEl.textContent = r.period_label;
                     $('#okAmt').textContent = money(r.amount);
@@ -306,7 +399,7 @@
         else window.location.href = BASE;
     });
     $('#failBack').addEventListener('click', () => {
-        if (state.quote) go(2);
+        if (state.quote) go(3);
         else window.location.href = BASE;
     });
     $('#dlReceipt').addEventListener('click', () =>
@@ -319,7 +412,7 @@
     if (params.get('returned') === '1' && returnedRef) {
         pollPaymentStatus(returnedRef);
     } else if (params.get('cancelled') === '1') {
-        go(3);
+        go(4);
         $('#failMsg').textContent = 'Payment was cancelled. You can try again anytime.';
         showPay('failed');
     } else {

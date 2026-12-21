@@ -10,8 +10,11 @@ use App\Models\CancelBill;
 use App\Models\Destination;
 use App\Models\Driver;
 use App\Models\DriverPayment;
+use App\Models\MonthlyIncomeLimit;
 use App\Models\Owner;
 use App\Models\Pasenger;
+use App\Models\ShiftSale;
+use App\Models\ShiftType;
 use App\Models\Turn;
 use App\Models\UserAccount;
 use App\Models\UserActivityLog;
@@ -20,6 +23,7 @@ use App\Models\VehiclePayments;
 use App\Models\VehicleType;
 use App\Services\BillPricing;
 use App\Services\CycleService;
+use App\Services\ShiftSaleService;
 use Core\Controller;
 use Core\Database;
 use Core\Security;
@@ -264,6 +268,9 @@ class OperatorController extends Controller
         $turns = [];
         $onTrip = [];
         $nextVehicle = null;
+        $openShift = null;
+        $monthlyCap = null;
+        $cappedVehicles = [];
         $dbError = null;
 
 
@@ -271,8 +278,11 @@ class OperatorController extends Controller
             $destinations = Destination::allDestinations();
             $turns = Turn::allTurns();
             $cycleService = new CycleService();
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
             $onTrip = $cycleService->onTrip();
-            $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+            $nextVehicle = $this->formatNextVehicle($cycleService->peekNext(), $monthlyCap);
+            $cappedVehicles = $cycleService->cappedVehicles();
+            $openShift = (new ShiftSaleService())->currentOpen();
             $bills = BillDetail::recent(100);
             $passengersByRef = Pasenger::groupByRefNos(array_map(
                 static fn(array $b): int => (int) ($b['refNo'] ?? 0),
@@ -314,8 +324,8 @@ class OperatorController extends Controller
         }
 
         $requestUri = (string) ($_SERVER['REQUEST_URI'] ?? '');
-        $openCreate = strpos($requestUri, '/pax-bill/create') !== false
-            || (isset($_GET['modal']) && $_GET['modal'] === 'create');
+        $openCreate = $openShift !== null && (strpos($requestUri, '/pax-bill/create') !== false
+            || (isset($_GET['modal']) && $_GET['modal'] === 'create'));
 
         $this->render('operator/pax_bill', $this->operatorHeaderMeta($operator) + [
             'title' => 'Issue Bill to PAX',
@@ -328,6 +338,9 @@ class OperatorController extends Controller
             'turnLabels' => $turnLabels,
             'onTrip' => $onTrip,
             'nextVehicle' => $nextVehicle,
+            'openShift' => $openShift,
+            'monthlyCap' => $monthlyCap,
+            'cappedVehicles' => $cappedVehicles,
             'stats' => $stats,
             'dbError' => $dbError,
             'openCreate' => $openCreate,
@@ -351,8 +364,9 @@ class OperatorController extends Controller
         }
 
         try {
-            $vehicle = $this->formatNextVehicle((new CycleService())->peekNext());
-            $this->json(['ok' => true, 'vehicle' => $vehicle]);
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
+            $vehicle = $this->formatNextVehicle((new CycleService())->peekNext(), $monthlyCap);
+            $this->json(['ok' => true, 'vehicle' => $vehicle, 'monthlyCap' => $monthlyCap]);
         } catch (PDOException|RuntimeException $exception) {
             $this->json(['ok' => false, 'error' => 'Could not load the next turn vehicle.'], 500);
         }
@@ -362,11 +376,14 @@ class OperatorController extends Controller
      * @param array<string, mixed>|null $row
      * @return array<string, mixed>|null
      */
-    private function formatNextVehicle(?array $row): ?array
+    private function formatNextVehicle(?array $row, ?float $monthlyCap = null): ?array
     {
         if ($row === null) {
             return null;
         }
+
+        $monthIncome = round((float) ($row['month_income'] ?? 0.0), 2);
+        $remainingCap = $monthlyCap !== null ? round(max(0.0, $monthlyCap - $monthIncome), 2) : null;
 
         return [
             'vehicle_id' => (int) ($row['vehicle_id'] ?? 0),
@@ -376,6 +393,9 @@ class OperatorController extends Controller
             'type_name' => (string) ($row['type_name'] ?? ''),
             'capacity' => strtoupper(trim((string) ($row['capacity'] ?? 'F0'))),
             'actype' => strtoupper(trim((string) ($row['actype'] ?? 'AC'))),
+            'month_income' => $monthIncome,
+            'monthly_cap' => $monthlyCap,
+            'remaining_cap' => $remainingCap,
         ];
     }
 
@@ -493,14 +513,18 @@ class OperatorController extends Controller
                 return;
             }
 
+            $shiftService = new ShiftSaleService();
+            if ($shiftService->currentOpen() === null) {
+                $this->json(['error' => 'No shift is open. Go to Sale End to start the first shift before issuing bills.'], 409);
+                return;
+            }
+
             $billBaseData = [
                 'operator' => mb_substr((string) ($operator['username'] ?? 'operator'), 0, 50),
                 'extMiles' => $extMiles,
                 'extDrops' => $extDrops,
                 'actype' => $actype,
                 'DesNO' => (string) $destination['desNO'],
-                'btime' => date('H:i:s') . '.000000',
-                'bdate' => date('Y-m-d'),
                 'BillType' => $billType,
                 'CancelState' => 'N',
                 'NoOfPassenger' => count($passengers),
@@ -509,13 +533,24 @@ class OperatorController extends Controller
             ];
 
             $cycleService = new CycleService();
+            $operatorUserId = (int) ($operator['user_id'] ?? 0);
             $finalCapacity = $capacity;
-            $finalPricing = $basePricing;
+            $finalPricing = BillPricing::calculate(
+                $destination,
+                $actype,
+                $specialRequest ? $capacity : 'F0',
+                $extDrops,
+                $extMiles,
+                $specialRequest
+            );
+            $fareAmount = (float) $finalPricing['total'];
 
             $result = $cycleService->dispatch(
                 $capacity,
                 $actype,
                 static function (array $vehicle, callable $advanceCycle) use (
+                    $shiftService,
+                    $operatorUserId,
                     $destination,
                     $actype,
                     $capacity,
@@ -527,6 +562,18 @@ class OperatorController extends Controller
                     &$finalCapacity,
                     &$finalPricing
                 ): int {
+                    // Re-verify open shift under the shared taxi_dispatch lock & stamp bdate/btime inside the window.
+                    $openShift = $shiftService->currentOpen();
+                    if ($openShift === null) {
+                        throw new DomainException('No shift is open. Go to Sale End to start the first shift before issuing bills.');
+                    }
+                    $nowTs = date('Y-m-d H:i:s');
+                    $openStart = substr((string) ($openShift['started_at'] ?? ''), 0, 19);
+                    if ($openStart !== '' && $nowTs < $openStart) {
+                        $nowTs = $openStart;
+                    }
+                    $openShiftId = (int) ($openShift['shift_sale_id'] ?? 0);
+
                     $assignedCap = strtoupper(trim((string) ($vehicle['capacity'] ?? '')));
                     $finalCapacity = $specialRequest
                         ? $capacity
@@ -538,18 +585,26 @@ class OperatorController extends Controller
                             'turn_id' => (int) $vehicle['turn_id'],
                             'price' => $finalPricing['total'],
                             'capacity' => $finalCapacity,
+                            'bdate' => substr($nowTs, 0, 10),
+                            'btime' => substr($nowTs, 11, 8) . '.000000',
                         ] + $billBaseData,
                         $passengers,
-                        $advanceCycle
+                        static function () use ($advanceCycle, $shiftService, $openShiftId, $operatorUserId): void {
+                            $advanceCycle();
+                            if ($openShiftId > 0 && $operatorUserId > 0) {
+                                $shiftService->recordOperator($openShiftId, $operatorUserId);
+                            }
+                        }
                     );
                 },
-                $specialRequest
+                $specialRequest,
+                $fareAmount
             );
             $refNo = $result['refNo'];
             $assigned = $result['vehicle']['turn_no'] . ' · ' . $result['vehicle']['registration_no'];
             $nextVehicle = null;
             try {
-                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext(), MonthlyIncomeLimit::currentLimit());
             } catch (PDOException|RuntimeException $peekEx) {
                 $nextVehicle = null;
             }
@@ -617,10 +672,14 @@ class OperatorController extends Controller
 
             $nextVehicle = null;
             try {
-                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext());
+                $nextVehicle = $this->formatNextVehicle($cycleService->peekNext(), MonthlyIncomeLimit::currentLimit());
             } catch (PDOException|RuntimeException $peekEx) {
                 $nextVehicle = null;
             }
+
+            $capNote = !empty($result['cap_reached'])
+                ? ' Note: this vehicle has reached the monthly income limit and will wait until next month.'
+                : '';
 
             if ($result['already_active']) {
                 $this->json([
@@ -630,8 +689,9 @@ class OperatorController extends Controller
                     'turn_no' => $result['turn_no'],
                     'vehicle' => $result['registration_no'],
                     'rfid_uid' => $result['rfid_uid'],
+                    'cap_reached' => !empty($result['cap_reached']),
                     'nextVehicle' => $nextVehicle,
-                    'message' => sprintf('Turn %s (%s) is already active in the cycle.', $result['turn_no'], $result['registration_no']),
+                    'message' => sprintf('Turn %s (%s) is already active in the cycle.', $result['turn_no'], $result['registration_no']) . $capNote,
                 ]);
                 return;
             }
@@ -662,8 +722,9 @@ class OperatorController extends Controller
                 'turn_no' => $result['turn_no'],
                 'vehicle' => $result['registration_no'],
                 'rfid_uid' => $result['rfid_uid'],
+                'cap_reached' => !empty($result['cap_reached']),
                 'nextVehicle' => $nextVehicle,
-                'message' => sprintf('Turn %s (%s) activated via RFID and returned to the cycle.', $result['turn_no'], $result['registration_no']),
+                'message' => sprintf('Turn %s (%s) activated via RFID and returned to the cycle.', $result['turn_no'], $result['registration_no']) . $capNote,
             ]);
         } catch (DomainException $exception) {
             $this->json(['ok' => false, 'error' => $exception->getMessage()], 422);
@@ -732,21 +793,25 @@ class OperatorController extends Controller
 
         $turnId = (int) ($_POST['turn_id'] ?? 0);
         $turn = null;
-        $activationId = null;
+        $actResult = null;
         try {
             $turn = Turn::findById($turnId);
             if ($turn === null) {
                 $this->redirect('/operator/pax-bill', 'error', 'Turn not found.');
             }
-            $activationId = (new CycleService())->checkIn($turnId, (string) ($operator['username'] ?? 'operator'), 'MANUAL');
+            $actResult = (new CycleService())->activateTurn($turnId, (string) ($operator['username'] ?? 'operator'), 'MANUAL');
         } catch (DomainException $exception) {
             $this->redirect('/operator/pax-bill', 'error', $exception->getMessage());
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect('/operator/pax-bill', 'error', 'Check-in could not be saved.');
         }
 
-        if ($activationId === null) {
-            $this->redirect('/operator/pax-bill', 'info', 'Turn is already active in the cycle.');
+        $capNote = !empty($actResult['cap_reached'])
+            ? ' Note: this vehicle has reached the monthly income limit and will wait until next month.'
+            : '';
+
+        if (!empty($actResult['already_active'])) {
+            $this->redirect('/operator/pax-bill', 'info', 'Turn is already active in the cycle.' . $capNote);
         }
 
         $turnLabel = Turn::displayNo($turn, '#' . $turnId);
@@ -755,13 +820,13 @@ class OperatorController extends Controller
             'CHECK_IN',
             'Bills',
             'activation_log',
-            $activationId,
+            $actResult['activation_id'],
             "Activated turn {$turnLabel} back into cycle (manual check-in).",
             null,
             ['turn_id' => $turnId, 'turn_no' => $turnLabel, 'method' => 'MANUAL']
         );
 
-        $this->redirect('/operator/pax-bill', 'success', "Turn {$turnLabel} activated and returned to the cycle.");
+        $this->redirect('/operator/pax-bill', 'success', "Turn {$turnLabel} activated and returned to the cycle." . $capNote);
     }
 
     public function registration(): void
@@ -1658,6 +1723,9 @@ class OperatorController extends Controller
         $code = (int) ($exception->errorInfo[1] ?? 0);
         $msg = (string) $exception->getMessage();
         if ($code === 1062) {
+            if (stripos($msg, 'uq_one_open_shift') !== false) {
+                return 'Another shift is already open. Refresh the Sale End page.';
+            }
             if (stripos($msg, 'uq_driver_owner') !== false) {
                 return 'That owner already has a registered driver. Each owner can have only one driver.';
             }
@@ -1851,6 +1919,7 @@ class OperatorController extends Controller
                     'driver_name' => $drv !== null ? (string) ($drv['name'] ?? 'Unassigned') : 'Unassigned',
                     'driver_nic' => $drv !== null ? (string) ($drv['nic_number'] ?? '') : '',
                     'driver_contact' => $drv !== null ? (string) ($drv['contact'] ?? '') : '',
+                    'months' => $paymentHelper->buildMonthCalendar((int) ($v['vehicle_id'] ?? 0)),
                     'remark' => (string) ($v['remark'] ?? ''),
                 ];
             }
@@ -1898,10 +1967,17 @@ class OperatorController extends Controller
         $receiptNo = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($body['receipt_no'] ?? ''))) ?? '');
         $amountRaw = $body['amount'] ?? DriverPayment::MONTHLY_FEE;
         $amount = is_numeric($amountRaw) ? round((float) $amountRaw, 2) : 0.0;
+        $billingMonthRaw = isset($body['billing_month']) && is_string($body['billing_month']) ? trim($body['billing_month']) : '';
 
         $dt = DateTimeImmutable::createFromFormat('Y-m-d', $paymentDate);
         if ($dt === false || $dt->format('Y-m-d') !== $paymentDate) {
             $this->json(['error' => 'Please select a valid payment date.'], 422);
+            return;
+        }
+
+        $month = $paymentHelper->parseMonth($billingMonthRaw);
+        if ($month === null) {
+            $this->json(['error' => 'Please select one valid payment month.'], 422);
             return;
         }
 
@@ -1943,9 +2019,14 @@ class OperatorController extends Controller
                 return;
             }
 
-            $validFrom = $dt->format('Y-m-d');
-            $validUntil = $dt->modify('+1 month')->format('Y-m-d');
-            $paidAt = $validFrom . ' ' . date('H:i:s');
+            if (VehiclePayments::isMonthPaidForVehicle($vehicleId, $month['month'])) {
+                $this->json(['error' => $month['month_label'] . ' is already paid for this vehicle.'], 409);
+                return;
+            }
+
+            $validFrom = $month['valid_from'];
+            $validUntil = $month['valid_until'];
+            $paidAt = $dt->format('Y-m-d') . ' ' . date('H:i:s');
             $vehicleNo = (string) ($vehicle['registration_no'] ?? '');
 
             $paymentPayload = [
@@ -1983,7 +2064,7 @@ class OperatorController extends Controller
                 try {
                     ActivationLog::create([
                         'turn_id' => $turnId,
-                        'activation_date' => $validFrom,
+                        'activation_date' => $dt->format('Y-m-d'),
                         'activation_time' => date('H:i:s'),
                         'method' => 'PAYMENT',
                         'cycle' => 1,
@@ -2027,6 +2108,7 @@ class OperatorController extends Controller
                 'vehicle_suspended' => $wasSuspended,
                 'valid_from' => $validFrom,
                 'valid_until' => $validUntil,
+                'month_label' => $month['month_label'],
                 'period_label' => date('d M Y', strtotime($validFrom)) . ' – ' . date('d M Y', strtotime($validUntil)),
             ]);
         } catch (PDOException $e) {
@@ -2138,7 +2220,205 @@ class OperatorController extends Controller
 
     public function saleEnd(): void
     {
-        $this->comingSoon('Sale End');
+        $operator = $this->requireRole('operator');
+        $meta = $this->operatorHeaderMeta($operator);
+
+        $svc = new ShiftSaleService();
+        $openShift = null;
+        $liveSummary = null;
+        $hasAnyShift = true;
+        $shiftTypes = [];
+        $suggestedFirstType = null;
+        $suggestedNextType = null;
+        $recentShifts = [];
+        $dbError = null;
+
+        try {
+            $shiftTypes = ShiftType::activeTypes();
+            $hasAnyShift = $svc->hasAnyShift();
+            $openShift = $svc->currentOpen();
+            if ($openShift !== null) {
+                $liveSummary = $svc->liveSummary($openShift);
+                $closingType = ShiftType::findById((int) ($openShift['shift_type_id'] ?? 0));
+                $suggestedNextType = $svc->suggestShiftTypeForTime(date('H:i:s'), $closingType);
+            } elseif (!$hasAnyShift) {
+                $suggestedFirstType = $svc->suggestShiftTypeForTime(date('H:i:s'));
+            }
+            $recentShifts = $svc->enrichShifts(ShiftSale::listRecent(40));
+        } catch (PDOException|RuntimeException $exception) {
+            $dbError = 'Sale End data could not be loaded (verify migration 009_shift_sales.sql has been applied): ' . $exception->getMessage();
+        }
+
+        $this->render('operator/sale_end', array_merge($meta, [
+            'title' => 'Sale End',
+            'activeNav' => 'sale',
+            'openShift' => $openShift,
+            'liveSummary' => $liveSummary,
+            'hasAnyShift' => $hasAnyShift,
+            'shiftTypes' => $shiftTypes,
+            'suggestedFirstType' => $suggestedFirstType,
+            'suggestedNextType' => $suggestedNextType,
+            'recentShifts' => $recentShifts,
+            'today' => date('Y-m-d'),
+            'dbError' => $dbError,
+        ]), null);
+    }
+
+    public function startFirstShift(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/sale-end', 'error', 'Session expired. Please try again.');
+        }
+
+        $typeId = isset($_POST['shift_type_id']) && is_numeric($_POST['shift_type_id'])
+            ? (int) $_POST['shift_type_id']
+            : null;
+
+        try {
+            $opened = (new ShiftSaleService())->startFirst($operator, $typeId);
+            $shiftId = (int) ($opened['shift_sale_id'] ?? 0);
+            $label = trim(((string) ($opened['type_code'] ?? '')) . ' · ' . ((string) ($opened['type_name'] ?? 'Shift')), ' ·');
+
+            Security::auditLog('shift_started_first', [
+                'operator' => $operator['username'] ?? 'operator',
+                'shift_sale_id' => $shiftId,
+                'shift_type' => $label,
+            ]);
+            $this->logActivity(
+                $operator,
+                'CREATE',
+                'shift_sales',
+                'shift_sale',
+                $shiftId,
+                "Started first shift #{$shiftId} ({$label})",
+                null,
+                ['shift_sale_id' => $shiftId, 'shift_type' => $label, 'started_at' => $opened['started_at'] ?? null]
+            );
+
+            $this->redirect('/operator/sale-end', 'success', "First shift #{$shiftId} ({$label}) started. PAX billing is now enabled.");
+        } catch (DomainException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $exception->getMessage());
+        } catch (PDOException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $this->friendlyDbError($exception, 'Could not start the first shift.'));
+        } catch (RuntimeException $exception) {
+            $this->redirect('/operator/sale-end', 'error', 'Could not start the first shift: ' . $exception->getMessage());
+        }
+    }
+
+    public function closeShift(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/sale-end', 'error', 'Session expired. Please try again.');
+        }
+
+        $shiftSaleId = (int) ($_POST['shift_sale_id'] ?? 0);
+        $nextTypeId = isset($_POST['next_shift_type_id']) && is_numeric($_POST['next_shift_type_id'])
+            ? (int) $_POST['next_shift_type_id']
+            : null;
+        $remark = trim((string) ($_POST['remark'] ?? ''));
+
+        if ($shiftSaleId <= 0) {
+            $this->redirect('/operator/sale-end', 'error', 'No active shift selected to close.');
+        }
+
+        try {
+            $res = (new ShiftSaleService())->closeShift($shiftSaleId, $operator, $nextTypeId, $remark);
+            $closed = $res['closed'];
+            $opened = $res['opened'];
+
+            $closedLabel = trim(((string) ($closed['type_code'] ?? '')) . ' ' . ((string) ($closed['type_name'] ?? '')), ' ');
+            $openedLabel = trim(((string) ($opened['type_code'] ?? '')) . ' ' . ((string) ($opened['type_name'] ?? '')), ' ');
+            $openedId = (int) ($opened['shift_sale_id'] ?? 0);
+            $totalFormatted = number_format((float) ($closed['total_sales'] ?? 0), 2);
+
+            Security::auditLog('shift_closed', [
+                'operator' => $operator['username'] ?? 'operator',
+                'closed_shift_id' => $shiftSaleId,
+                'opened_shift_id' => $openedId,
+                'bill_count' => (int) ($closed['bill_count'] ?? 0),
+                'total_sales' => (float) ($closed['total_sales'] ?? 0),
+            ]);
+            $this->logActivity(
+                $operator,
+                'CLOSE',
+                'shift_sales',
+                'shift_sale',
+                $shiftSaleId,
+                "Closed shift #{$shiftSaleId} ({$closedLabel}, LKR {$totalFormatted}) and opened shift #{$openedId} ({$openedLabel})",
+                ['status' => 'open'],
+                [
+                    'status' => 'closed',
+                    'bill_count' => (int) ($closed['bill_count'] ?? 0),
+                    'cancelled_count' => (int) ($closed['cancelled_count'] ?? 0),
+                    'total_sales' => (float) ($closed['total_sales'] ?? 0),
+                    'next_shift_id' => $openedId,
+                ]
+            );
+
+            $this->redirect(
+                '/operator/sale-end',
+                'success',
+                "Shift #{$shiftSaleId} ({$closedLabel}) closed with LKR {$totalFormatted} total sales. Shift #{$openedId} ({$openedLabel}) is now open."
+            );
+        } catch (DomainException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $exception->getMessage());
+        } catch (PDOException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $this->friendlyDbError($exception, 'Could not close shift.'));
+        } catch (RuntimeException $exception) {
+            $this->redirect('/operator/sale-end', 'error', 'Could not close shift: ' . $exception->getMessage());
+        }
+    }
+
+    public function storeManualSale(): void
+    {
+        $operator = $this->requireRole('operator');
+        if (!$this->verifyPostCsrf()) {
+            $this->redirect('/operator/sale-end', 'error', 'Session expired. Please try again.');
+        }
+
+        try {
+            $saved = (new ShiftSaleService())->enterManual($_POST, $operator);
+            $shiftId = (int) ($saved['shift_sale_id'] ?? 0);
+            $label = trim(((string) ($saved['type_code'] ?? '')) . ' ' . ((string) ($saved['type_name'] ?? '')), ' ');
+            $totalFormatted = number_format((float) ($saved['total_sales'] ?? 0), 2);
+
+            Security::auditLog('shift_manual_recorded', [
+                'operator' => $operator['username'] ?? 'operator',
+                'shift_sale_id' => $shiftId,
+                'shift_date' => $saved['shift_date'] ?? '',
+                'total_sales' => (float) ($saved['total_sales'] ?? 0),
+            ]);
+            $this->logActivity(
+                $operator,
+                'CREATE',
+                'shift_sales',
+                'shift_sale',
+                $shiftId,
+                "Recorded manual downtime sales #{$shiftId} ({$label}, {$saved['shift_date']}, LKR {$totalFormatted})",
+                null,
+                [
+                    'sale_type' => 'MANUAL',
+                    'manual_opening_no' => $saved['manual_opening_no'] ?? null,
+                    'manual_closing_no' => $saved['manual_closing_no'] ?? null,
+                    'total_sales' => (float) ($saved['total_sales'] ?? 0),
+                    'manual_reason' => $saved['manual_reason'] ?? null,
+                ]
+            );
+
+            $this->redirect(
+                '/operator/sale-end',
+                'success',
+                "Manual sales record #{$shiftId} (LKR {$totalFormatted}) saved and submitted for ASA Supervisor approval."
+            );
+        } catch (DomainException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $exception->getMessage());
+        } catch (PDOException $exception) {
+            $this->redirect('/operator/sale-end', 'error', $this->friendlyDbError($exception, 'Could not save manual sales record.'));
+        } catch (RuntimeException $exception) {
+            $this->redirect('/operator/sale-end', 'error', 'Could not save manual sales record: ' . $exception->getMessage());
+        }
     }
 
     /**
@@ -2218,6 +2498,7 @@ class OperatorController extends Controller
         $destination = null;
         $turnLabel = '';
         $cancellation = null;
+        $canCancel = false;
 
         try {
             $bill = BillDetail::findByRefNo($refNo);
@@ -2229,8 +2510,11 @@ class OperatorController extends Controller
                     $turn = Turn::findById($turnId);
                     $turnLabel = Turn::displayNo($turn, '');
                 }
-                if (strtoupper(trim((string) ($bill['CancelState'] ?? 'N'))) === 'Y') {
+                $isCancelled = strtoupper(trim((string) ($bill['CancelState'] ?? 'N'))) === 'Y';
+                if ($isCancelled) {
                     $cancellation = CancelBill::findByRefNo($refNo);
+                } else {
+                    $canCancel = (new ShiftSaleService())->isBillInOpenShift($bill);
                 }
             }
         } catch (PDOException|RuntimeException $exception) {
@@ -2249,6 +2533,7 @@ class OperatorController extends Controller
             'destination' => $destination,
             'turnLabel' => $turnLabel,
             'cancellation' => $cancellation,
+            'canCancel' => $canCancel,
             'autoPrint' => isset($_GET['print']),
         ], null);
     }

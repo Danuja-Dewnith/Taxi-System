@@ -49,6 +49,11 @@ $title = isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' — ' . $appNam
                             ? '/operator/dashboard'
                             : ($userRole === 'owner' ? '/owner/dashboard' : '/driver/dashboard'));
                     ?>
+                    <?php if ($userRole === 'admin'): ?>
+                        <a href="<?= $e($url('/admin/sale-approvals')) ?>" class="px-3 py-2 rounded-lg text-sm font-medium text-slate-200 hover:bg-slate-800 hover:text-white transition">
+                            Shift Sales
+                        </a>
+                    <?php endif; ?>
                     <a href="<?= $e($url($dashUrl)) ?>" class="px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-800 text-amber-300 hover:bg-slate-700 transition">
                         <?= $e(($authUser['name'] ?? 'User') . ' · ' . ucfirst((string) ($authUser['role'] ?? ''))) ?>
                     </a>

@@ -134,6 +134,9 @@
       if (nextVehicle.actype) {
         nextChips.appendChild(makeChip(nextVehicle.actype, 'reg'));
       }
+      if (nextVehicle.remaining_cap !== null && nextVehicle.remaining_cap !== undefined) {
+        nextChips.appendChild(makeChip('Rem: LKR ' + Math.round(Number(nextVehicle.remaining_cap)).toLocaleString('en-US'), 'done'));
+      }
     } else {
       nextText.textContent = 'No active vehicle available in queue';
     }

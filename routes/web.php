@@ -6,6 +6,7 @@ use App\Controllers\AdminController;
 use App\Controllers\AuthController;
 use App\Controllers\BookingController;
 use App\Controllers\DriverController;
+use App\Controllers\DutyManagerController;
 use App\Controllers\HomeController;
 use App\Controllers\OperatorController;
 use App\Controllers\OwnerController;
@@ -13,8 +14,8 @@ use App\Controllers\PaymentController;
 use Core\Router;
 
 /** @var Router $router */
-// AASL Taxi Go front / landing page
-$router->get('/', [HomeController::class, 'index']);
+// Administrator sign-in is the public landing page.
+$router->get('/', [AuthController::class, 'adminLogin']);
 $router->get('/index.php', [AuthController::class, 'redirectToHome']);
 $router->get('/health/db', [HomeController::class, 'dbHealth']);
 
@@ -42,6 +43,10 @@ $router->get('/owner/login', [AuthController::class, 'ownerLogin']);
 $router->get('/owner/first-login', [AuthController::class, 'ownerFirstLogin']);
 $router->post('/owner/first-login', [AuthController::class, 'submitOwnerFirstLogin']);
 $router->get('/admin/login', [AuthController::class, 'adminLogin']);
+$router->get('/admin/first-login', [AuthController::class, 'adminFirstLogin']);
+$router->post('/admin/first-login', [AuthController::class, 'submitAdminFirstLogin']);
+$router->get('/operator/first-login', [AuthController::class, 'operatorFirstLogin']);
+$router->post('/operator/first-login', [AuthController::class, 'submitOperatorFirstLogin']);
 $router->post('/auth/driver-login', [AuthController::class, 'submitDriverLogin']);
 $router->post('/auth/owner-login', [AuthController::class, 'submitOwnerLogin']);
 $router->post('/auth/admin-login', [AuthController::class, 'submitAdminLogin']);
@@ -50,6 +55,28 @@ $router->get('/forgot-password', [AuthController::class, 'forgotPassword']);
 
 // Role-protected dashboards
 $router->get('/admin/dashboard', [AdminController::class, 'dashboard']);
+$router->get('/admin/monthly-fee', [AdminController::class, 'monthlyFee']);
+$router->post('/admin/monthly-income', [AdminController::class, 'updateMonthlyIncomeLimit']);
+$router->get('/admin/operators', [AdminController::class, 'operators']);
+$router->get('/admin/operators/create', [AdminController::class, 'createOperator']);
+$router->post('/admin/operators', [AdminController::class, 'storeOperator']);
+$router->post('/admin/operators/action', [AdminController::class, 'operatorAction']);
+$router->get('/admin/password-resets', [AdminController::class, 'passwordResets']);
+$router->post('/admin/password-resets/reset', [AdminController::class, 'resetOperatorPassword']);
+$router->post('/admin/password-resets/service-no', [AdminController::class, 'setOperatorServiceNo']);
+$router->get('/admin/sale-approvals', [AdminController::class, 'saleApprovals']);
+$router->get('/admin/sale-approvals/{id}', [AdminController::class, 'saleDetail']);
+$router->get('/admin/sales', [AdminController::class, 'sales']);
+$router->post('/admin/sales/start', [AdminController::class, 'startFirstShift']);
+$router->post('/admin/sales/{id}/approve', [AdminController::class, 'approveSale']);
+
+// Duty Manager portal
+$router->get('/duty/approvals', [DutyManagerController::class, 'approvals']);
+$router->get('/duty/approvals/show', [DutyManagerController::class, 'show']);
+$router->post('/duty/approvals/approve', [DutyManagerController::class, 'approve']);
+$router->post('/duty/approvals/send-back', [DutyManagerController::class, 'sendBack']);
+$router->get('/duty/reports', [DutyManagerController::class, 'reports']);
+
 $router->get('/driver/dashboard', [DriverController::class, 'dashboard']);
 $router->get('/driver/payments', [DriverController::class, 'payments']);
 $router->get('/driver/trips', [DriverController::class, 'trips']);
@@ -83,6 +110,9 @@ $router->post('/operator/registration/update', [OperatorController::class, 'upda
 $router->post('/operator/vehicle-reg/toggle', [OperatorController::class, 'toggleVehicle']);
 $router->post('/operator/vehicle-reg/suspend', [OperatorController::class, 'suspendVehicle']);
 $router->get('/operator/sale-end', [OperatorController::class, 'saleEnd']);
+$router->post('/operator/sale-end/start', [OperatorController::class, 'startFirstShift']);
+$router->post('/operator/sale-end/close', [OperatorController::class, 'closeShift']);
+$router->post('/operator/sale-end/manual', [OperatorController::class, 'storeManualSale']);
 $router->get('/operator/bills', [OperatorController::class, 'bills']);
 $router->get('/operator/bills/{id}', [OperatorController::class, 'billDetail']);
 $router->post('/operator/bills/{id}/cancel', [OperatorController::class, 'cancelBill']);

@@ -18,6 +18,7 @@ $passengers = $passengers ?? [];
 $destination = $destination ?? null;
 $turnLabel = $turnLabel ?? '';
 $cancellation = is_array($cancellation ?? null) ? $cancellation : null;
+$canCancel = !empty($canCancel);
 $csrfToken = $csrfToken ?? '';
 $flash = is_array($flash ?? null) ? $flash : null;
 $autoPrint = !empty($autoPrint);
@@ -59,8 +60,10 @@ $extDrops = (int) ($bill['extDrops'] ?? 0);
         <button type="button" class="btn-confirm-yellow" id="btnPrintBill"<?= $autoPrint ? ' data-autoprint="1"' : '' ?>><span>Print Bill</span></button>
         <a class="btn-line pill" href="<?= $e($url('/operator/pax-bill')) ?>">Back to bills</a>
         <a class="btn-line pill" href="<?= $e($url('/operator/pax-bill/create')) ?>">Issue another bill</a>
-        <?php if (!$cancelled && $ref > 0): ?>
+        <?php if (!$cancelled && $ref > 0 && $canCancel): ?>
             <button type="button" class="btn-line pill" id="btnOpenCancelBill" style="margin-left:auto;color:#b42318;border-color:#f4c2bd">Cancel Bill</button>
+        <?php elseif (!$cancelled && $ref > 0): ?>
+            <span class="chip off" style="margin-left:auto;align-self:center">Shift closed — cannot cancel</span>
         <?php endif; ?>
     </div>
 
@@ -144,7 +147,7 @@ $extDrops = (int) ($bill['extDrops'] ?? 0);
     </article>
 </div>
 
-<?php if (!$cancelled && $ref > 0): ?>
+<?php if (!$cancelled && $ref > 0 && $canCancel): ?>
 <div class="modal-backdrop" id="cancelBillModal" role="dialog" aria-modal="true" aria-labelledby="cancelBillTitle" hidden>
     <div class="modal modal-md">
         <header class="modal-head">

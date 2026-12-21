@@ -162,13 +162,21 @@ class Controller
             ]);
 
             $roleDashboards = [
-                'admin' => '/admin/dashboard',
-                'operator' => '/operator/dashboard',
+                'admin' => !empty($user['must_change_credentials']) ? '/admin/first-login' : '/admin/dashboard',
+                'operator' => !empty($user['must_change_credentials']) ? '/operator/first-login' : '/operator/dashboard',
                 'driver' => !empty($user['must_change_credentials']) ? '/driver/first-login' : '/driver/dashboard',
                 'owner' => !empty($user['must_change_credentials']) ? '/owner/first-login' : '/owner/dashboard',
             ];
             $target = $roleDashboards[$actualRole] ?? $loginPath;
             $this->redirect($target, 'error', 'You do not have permission to access that portal.');
+        }
+
+        if ($actualRole === 'admin' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+            $this->redirect('/admin/first-login', 'info', 'Please set a new username and password before continuing.');
+        }
+
+        if ($actualRole === 'operator' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
+            $this->redirect('/operator/first-login', 'info', 'Please set a new username and password before continuing.');
         }
 
         if ($actualRole === 'driver' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
@@ -177,6 +185,32 @@ class Controller
 
         if ($actualRole === 'owner' && !$allowFirstLogin && !empty($user['must_change_credentials'])) {
             $this->redirect('/owner/first-login', 'info', 'Please set a new username and password before continuing.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Enforce that the current visitor is an authenticated admin-portal user
+     * with one of the allowed `access_level` values.
+     *
+     * @param array<int, string> $levels
+     * @return array<string, mixed>
+     */
+    protected function requireAccessLevel(array $levels): array
+    {
+        $user = $this->requireRole('admin');
+        $actual = strtoupper(trim((string) ($user['access_level'] ?? '')));
+        $allowed = array_map(static fn(string $level): string => strtoupper(trim($level)), $levels);
+
+        if ($actual === '' || !in_array($actual, $allowed, true)) {
+            Security::auditLog('unauthorized_access', [
+                'required_levels' => $allowed,
+                'actual_level' => $actual !== '' ? $actual : 'none',
+                'username' => $user['username'] ?? 'unknown',
+                'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+            ]);
+            $this->redirect('/admin/dashboard', 'error', 'You do not have permission to open that page.');
         }
 
         return $user;

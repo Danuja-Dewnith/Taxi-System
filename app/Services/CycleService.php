@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Models\ActivationLog;
 use App\Models\CancelBill;
+use App\Models\MonthIncome;
+use App\Models\MonthlyIncomeLimit;
 use App\Models\Turn;
 use App\Models\Vehicle;
 use App\Models\VehicleRunCycle;
@@ -46,6 +48,7 @@ class CycleService
         LEFT JOIN vehicle_run_cycle r ON r.run_cycle_id =
             (SELECT MAX(x.run_cycle_id) FROM vehicle_run_cycle x
              WHERE x.vehicle_id = v.vehicle_id)
+        LEFT JOIN month_income mi ON mi.vehicle_id = v.vehicle_id AND mi.income_month = ?
         WHERE v.status = 'active'
           AND (v.expiry_date IS NULL OR v.expiry_date >= CURDATE())";
 
@@ -58,23 +61,38 @@ class CycleService
     {
         $db = $this->db();
         $cycle = $this->currentCycle($db);
+        $monthlyCap = MonthlyIncomeLimit::currentLimit();
 
-        return $this->pick($db, $cycle);
+        return $this->pick($db, $cycle, null, null, null, $monthlyCap);
     }
 
     /**
-     * Pick the next vehicle, save the bill, advance the cycle, and mark the turn inactive together.
+     * Pick the next vehicle under the monthly income cap, save the bill, advance the cycle,
+     * update `month_income`, and mark the turn inactive together.
      *
      * @param callable(array, callable): int $issueBill receives the vehicle and a
      *        callback that must run inside the bill's database transaction
      * @return array{refNo: int, vehicle: array<string, mixed>, special: bool}
      */
-    public function dispatch(string $capacity, string $actype, callable $issueBill, bool $specialRequest = false): array
-    {
-        return $this->locked(function (PDO $db) use ($capacity, $actype, $issueBill, $specialRequest): array {
+    public function dispatch(
+        string $capacity,
+        string $actype,
+        callable $issueBill,
+        bool $specialRequest = false,
+        float $fareAmount = 0.0
+    ): array {
+        return $this->locked(function (PDO $db) use ($capacity, $actype, $issueBill, $specialRequest, $fareAmount): array {
             $cycle = $this->currentCycle($db);
-            $next = $this->pick($db, $cycle);
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
+            $fareCheck = $fareAmount > 0.0 ? round($fareAmount, 2) : null;
+
+            $next = $this->pick($db, $cycle, null, null, $fareCheck, $monthlyCap);
             if ($next === null) {
+                if ($monthlyCap !== null && $this->pick($db, $cycle, null, null, null, null) !== null) {
+                    throw new DomainException(
+                        'No eligible vehicle is available under the monthly income limit (LKR ' . number_format($monthlyCap, 2) . ').'
+                    );
+                }
                 throw new DomainException('No vehicle is available right now.');
             }
 
@@ -85,22 +103,33 @@ class CycleService
             $special = ($needCapacity !== null && $next['capacity'] !== $needCapacity)
                 || ($needAc !== null && $next['actype'] !== $needAc);
 
-            $vehicle = $special ? $this->pick($db, $cycle, $needCapacity, $needAc) : $next;
+            $vehicle = $special ? $this->pick($db, $cycle, $needCapacity, $needAc, $fareCheck, $monthlyCap) : $next;
             if ($vehicle === null) {
                 $wanted = implode(' ', array_filter([$needAc, $needCapacity]));
+                if ($monthlyCap !== null && $this->pick($db, $cycle, $needCapacity, $needAc, null, null) !== null) {
+                    throw new DomainException(
+                        "No {$wanted} vehicle is available under the monthly income limit (LKR " . number_format($monthlyCap, 2) . ').'
+                    );
+                }
                 throw new DomainException("No {$wanted} vehicle is available right now.");
             }
 
             $vrc = (int) $vehicle['effective_vrc'] + 1;
             $turnId = (int) $vehicle['turn_id'];
-            $refNo = $issueBill($vehicle, static function () use ($vehicle, $turnId, $vrc, $special): void {
+            $vehicleId = (int) $vehicle['vehicle_id'];
+            $billMonth = date('Y-m-01');
+
+            $refNo = $issueBill($vehicle, static function () use ($vehicle, $vehicleId, $turnId, $vrc, $special, $fareAmount, $billMonth): void {
                 VehicleRunCycle::recordCycle([
-                    'vehicle_id' => (int) $vehicle['vehicle_id'],
+                    'vehicle_id' => $vehicleId,
                     'vrc'        => $vrc,
                     'src'        => $special ? $vrc : $vehicle['src'],
                     'src_count'  => (int) $vehicle['src_count'] + ($special ? 1 : 0),
                 ]);
                 Turn::setActive($turnId, 0);
+                if ($fareAmount > 0.0) {
+                    MonthIncome::addAmount($vehicleId, $fareAmount, $billMonth);
+                }
             });
 
             return ['refNo' => $refNo, 'vehicle' => $vehicle, 'special' => $special];
@@ -164,6 +193,11 @@ class CycleService
                 throw new DomainException("Assigned driver for {$plate} ({$turnNo}) is {$drvStatus} and cannot enter the turn cycle.");
             }
 
+            $vehicleId = (int) ($row['vehicle_id'] ?? 0);
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
+            $vehMonthIncome = MonthIncome::currentForVehicle($vehicleId);
+            $capReached = $monthlyCap !== null && $vehMonthIncome >= $monthlyCap;
+
             if ((int) ($row['is_active'] ?? 0) === 1) {
                 return [
                     'already_active'  => true,
@@ -172,6 +206,9 @@ class CycleService
                     'turn_no'         => $turnNo,
                     'registration_no' => $plate,
                     'rfid_uid'        => $rfidUid,
+                    'cap_reached'     => $capReached,
+                    'month_income'    => $vehMonthIncome,
+                    'monthly_cap'     => $monthlyCap,
                 ];
             }
 
@@ -204,6 +241,9 @@ class CycleService
                 'turn_no'         => $turnNo,
                 'registration_no' => $plate,
                 'rfid_uid'        => $rfidUid,
+                'cap_reached'     => $capReached,
+                'month_income'    => $vehMonthIncome,
+                'monthly_cap'     => $monthlyCap,
             ];
         });
     }
@@ -312,6 +352,10 @@ class CycleService
                 throw new DomainException("Bill #{$refNo} is already cancelled.");
             }
 
+            if (!(new ShiftSaleService())->isBillInOpenShift($bill)) {
+                throw new DomainException("Bill #{$refNo} belongs to a closed shift and cannot be cancelled.");
+            }
+
             $turnId = (int) ($bill['turn_id'] ?? 0);
             $turnNo = '';
             $turnRestored = false;
@@ -336,6 +380,15 @@ class CycleService
                 ]);
 
                 if ($turnId > 0) {
+                    $vLookup = $db->prepare('SELECT vehicle_id FROM vehicle WHERE turn_id = ? ORDER BY vehicle_id DESC LIMIT 1');
+                    $vLookup->execute([$turnId]);
+                    $billVehicleId = (int) ($vLookup->fetchColumn() ?: 0);
+                    $billPrice = round((float) ($bill['price'] ?? 0.0), 2);
+                    if ($billVehicleId > 0 && $billPrice > 0.0) {
+                        $billMonth = MonthIncome::normalizeMonth((string) ($bill['bdate'] ?? ''));
+                        MonthIncome::subtractAmount($billVehicleId, $billPrice, $billMonth);
+                    }
+
                     $tStmt = $db->prepare('SELECT turn_id, turn_no, is_active FROM turn WHERE turn_id = ? LIMIT 1');
                     $tStmt->execute([$turnId]);
                     $turn = $tStmt->fetch();
@@ -351,14 +404,11 @@ class CycleService
 
                         if ($isLatestTrip && (int) ($turn['is_active'] ?? 0) === 0) {
                             // Restore the vehicle's prior cycle snapshot before reading currentCycle for the log.
-                            $vStmt = $db->prepare('SELECT vehicle_id FROM vehicle WHERE turn_id = ? ORDER BY vehicle_id DESC LIMIT 1');
-                            $vStmt->execute([$turnId]);
-                            $vehicleId = (int) ($vStmt->fetchColumn() ?: 0);
-                            if ($vehicleId > 0) {
+                            if ($billVehicleId > 0) {
                                 $cStmt = $db->prepare(
                                     'SELECT run_cycle_id FROM vehicle_run_cycle WHERE vehicle_id = ? ORDER BY run_cycle_id DESC LIMIT 1'
                                 );
-                                $cStmt->execute([$vehicleId]);
+                                $cStmt->execute([$billVehicleId]);
                                 $latestCycleId = (int) ($cStmt->fetchColumn() ?: 0);
                                 if ($latestCycleId > 0) {
                                     $delStmt = $db->prepare('DELETE FROM vehicle_run_cycle WHERE run_cycle_id = ? LIMIT 1');
@@ -433,6 +483,30 @@ class CycleService
         )->fetchAll();
     }
 
+    /**
+     * Active vehicles whose current-month income has reached or exceeded the monthly benchmark.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function cappedVehicles(): array
+    {
+        $cap = MonthlyIncomeLimit::currentLimit();
+        if ($cap === null) {
+            return [];
+        }
+        $db = $this->db();
+        $stmt = $db->prepare(
+            "SELECT v.vehicle_id, v.registration_no, t.turn_no, mi.amount AS month_income
+             FROM vehicle v
+             LEFT JOIN turn t ON t.turn_id = v.turn_id
+             JOIN month_income mi ON mi.vehicle_id = v.vehicle_id AND mi.income_month = ?
+             WHERE v.status = 'active' AND mi.amount >= ?
+             ORDER BY mi.amount DESC, v.vehicle_id ASC"
+        );
+        $stmt->execute([date('Y-m-01'), $cap]);
+        return $stmt->fetchAll();
+    }
+
     /** Cycle number of the latest normal (not special) assignment. */
     private function currentCycle(PDO $db): int
     {
@@ -446,15 +520,32 @@ class CycleService
     }
 
     /** @return array<string, mixed>|null */
-    private function pick(PDO $db, int $cycle, ?string $capacity = null, ?string $actype = null): ?array
-    {
+    private function pick(
+        PDO $db,
+        int $cycle,
+        ?string $capacity = null,
+        ?string $actype = null,
+        ?float $fareAmount = null,
+        ?float $monthlyCap = null
+    ): ?array {
         // A vehicle that missed whole cycles is owed only the current one.
         $floor = $cycle - 1;
         $sql = "SELECT v.vehicle_id, v.turn_id, v.registration_no, v.actype, vt.type_name, vt.capacity,
                        t.turn_no, r.src, COALESCE(r.src_count, 0) AS src_count,
+                       COALESCE(mi.amount, 0) AS month_income,
                        GREATEST(COALESCE(r.vrc, 0), {$floor}) AS effective_vrc"
             . self::AVAILABLE;
-        $params = [];
+        $params = [date('Y-m-01')];
+        if ($monthlyCap !== null && $monthlyCap > 0.0) {
+            if ($fareAmount !== null && $fareAmount > 0.0) {
+                $sql .= " AND (COALESCE(mi.amount, 0) + ?) <= ?";
+                $params[] = $fareAmount;
+                $params[] = $monthlyCap;
+            } else {
+                $sql .= " AND COALESCE(mi.amount, 0) < ?";
+                $params[] = $monthlyCap;
+            }
+        }
         if ($capacity !== null) {
             $sql .= " AND vt.capacity = ?";
             $params[] = $capacity;

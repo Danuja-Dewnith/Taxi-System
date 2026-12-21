@@ -53,12 +53,21 @@ require __DIR__ . '/partials/top.php';
 <section class="income-card" aria-label="Monthly income">
     <div class="inc-head">
         <small>Monthly Income · <?= $e($currentMonthLabel) ?></small>
-        <span class="tag <?= $currentTotal > 0 ? 'success' : 'muted' ?>"><?= $currentTotal > 0 ? 'Recorded' : 'No Entries' ?></span>
+        <?php if (!empty($monthlyIncome['cap_reached'])): ?>
+            <span class="tag danger">Cap Reached</span>
+        <?php else: ?>
+            <span class="tag <?= $currentTotal > 0 ? 'success' : 'muted' ?>"><?= $currentTotal > 0 ? 'Recorded' : 'No Entries' ?></span>
+        <?php endif; ?>
     </div>
     <b class="inc-val">LKR <?= number_format($currentTotal, 2) ?></b>
     <div class="inc-meta">
-        <span><?= $e($prevMonthLabel) ?>: <b>LKR <?= number_format($prevTotal, 2) ?></b></span>
-        <span>All-time: <b>LKR <?= number_format($allTimeTotal, 2) ?></b></span>
+        <?php if (!empty($monthlyIncome['monthly_cap'])): ?>
+            <span>Limit: <b>LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?></b></span>
+            <span>Remaining: <b>LKR <?= number_format((float) ($monthlyIncome['remaining_cap'] ?? 0), 0) ?></b></span>
+        <?php else: ?>
+            <span><?= $e($prevMonthLabel) ?>: <b>LKR <?= number_format($prevTotal, 2) ?></b></span>
+            <span>All-time: <b>LKR <?= number_format($allTimeTotal, 2) ?></b></span>
+        <?php endif; ?>
     </div>
 </section>
 

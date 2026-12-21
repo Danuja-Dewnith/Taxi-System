@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Driver;
+use App\Models\MonthIncome;
+use App\Models\MonthlyIncomeLimit;
 use App\Models\Owner;
 use App\Models\Turn;
 use App\Models\Vehicle;
@@ -97,6 +99,23 @@ class DriverController extends Controller
 
         $trips = DriverPortalData::trips($vehicle);
         $tripStats = DriverPortalData::tripStats($trips);
+        $monthIncomeAmount = 0.0;
+        $monthlyCap = null;
+        try {
+            $monthlyCap = MonthlyIncomeLimit::currentLimit();
+            if ($vehicle !== null && (int) ($vehicle['vehicle_id'] ?? 0) > 0) {
+                $monthIncomeAmount = MonthIncome::currentForVehicle((int) $vehicle['vehicle_id']);
+            }
+        } catch (PDOException|RuntimeException $incEx) {
+            $monthlyCap = null;
+        }
+        $monthlyIncome = [
+            'month_label' => date('F Y'),
+            'current_total' => $monthIncomeAmount,
+            'monthly_cap' => $monthlyCap,
+            'remaining_cap' => $monthlyCap !== null ? round(max(0.0, $monthlyCap - $monthIncomeAmount), 2) : null,
+            'cap_reached' => $monthlyCap !== null && $monthIncomeAmount >= $monthlyCap,
+        ];
 
         $now = new DateTimeImmutable('now');
         $driverName = trim((string) ($driver['name'] ?? $sessionUser['name'] ?? $sessionUser['username'] ?? 'Driver'));
@@ -115,6 +134,7 @@ class DriverController extends Controller
             'time' => $now->format('g:i A'),
             'trips' => $trips,
             'tripStats' => $tripStats,
+            'monthlyIncome' => $monthlyIncome,
             'now' => $now,
         ];
     }

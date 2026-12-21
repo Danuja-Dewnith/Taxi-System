@@ -45,8 +45,8 @@ $sidebarNav = [
     ['Vehicle Registration', 'reg',   '/operator/vehicle-reg',    'vehicle_reg'],
     ['Sale End',           'sale',  '/operator/sale-end',      'sale'],
     ['Bill History',       'hist',  '/operator/bills',         'bills'],
-    ['Reports',            'chart', '/operator/reports',       'reports'],
-    ['Notifications',      'bell',  '/operator/notifications', 'notifications'],
+    // ['Reports',            'chart', '/operator/reports',       'reports'],
+    // ['Notifications',      'bell',  '/operator/notifications', 'notifications'],
 ];
 ?>
 <aside class="sidebar" id="sidebar" aria-label="Operator navigation">
@@ -65,12 +65,12 @@ $sidebarNav = [
     </nav>
 
     <div class="nav nav-bottom">
-        <a href="<?= $e($url('/operator/help')) ?>" class="nav-item<?= $activeNav === 'help' ? ' active' : '' ?>">
+        <!-- <a href="<?= $e($url('/operator/help')) ?>" class="nav-item<?= $activeNav === 'help' ? ' active' : '' ?>">
             <?= $sidebarIcon('help') ?><span>Help &amp; Support</span>
-        </a>
-        <a href="<?= $e($url('/operator/profile')) ?>" class="nav-item<?= $activeNav === 'profile' ? ' active' : '' ?>">
+        </a> -->
+        <!-- <a href="<?= $e($url('/operator/profile')) ?>" class="nav-item<?= $activeNav === 'profile' ? ' active' : '' ?>">
             <?= $sidebarIcon('user') ?><span>My Profile</span>
-        </a>
+        </a> -->
         <form method="post" action="<?= $e($url('/logout')) ?>">
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
             <button type="submit" class="nav-item nav-btn"><?= $sidebarIcon('out') ?><span>Logout</span></button>

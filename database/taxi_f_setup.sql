@@ -16,6 +16,7 @@
 --   /admin/login  (Admin portal)   : admin      / admin123  (access_level: ADMIN)
 --   /admin/login  (Admin portal)   : asa_sup01  / admin123  (access_level: ASA_SUP)
 --   /admin/login  (Admin portal)   : manager01  / admin123  (access_level: DUTY_MANAGER)
+--   /admin/login  (Admin portal)   : sync01     / sync123   (access_level: SYNC)
 --   /driver/login (Active driver)  : kamal      / driver123 (or NIC 199421801452)
 --   /driver/login (Active driver)  : nimal      / driver123 (or NIC 881234567V)
 --   /driver/login (First-login)    : 199012345678 / 199012345678 (prompts /driver/first-login)
@@ -40,6 +41,9 @@ USE `taxi_f`;
 SET FOREIGN_KEY_CHECKS = 0;
 
 DROP TABLE IF EXISTS `user_activity_log`;
+DROP TABLE IF EXISTS `shift_operator`;
+DROP TABLE IF EXISTS `shift_sale`;
+DROP TABLE IF EXISTS `shift_type`;
 DROP TABLE IF EXISTS `taxicomplaint_table`;
 DROP TABLE IF EXISTS `monthlyincome`;
 DROP TABLE IF EXISTS `month_income`;
@@ -243,6 +247,7 @@ CREATE TABLE `user_account` (
 
 CREATE TABLE `admin_user_account` (
     `user_id`                 INT          NOT NULL AUTO_INCREMENT,
+    `service_no`              VARCHAR(50)  DEFAULT NULL,
     `name`                    VARCHAR(150) NOT NULL,
     `username`                VARCHAR(100) NOT NULL,
     `password`                VARCHAR(255) NOT NULL,
@@ -253,6 +258,7 @@ CREATE TABLE `admin_user_account` (
     `created_at`              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at`              DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (`user_id`),
+    UNIQUE KEY `uq_admin_account_service_no` (`service_no`),
     UNIQUE KEY `uq_admin_account_username` (`username`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -408,7 +414,7 @@ CREATE TABLE `month_income` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
--- 16. LEGACY MONTHLY INCOME TABLE
+-- 16. MONTHLY INCOME BENCHMARK (Per-vehicle monthly cap)
 -- ============================================================
 
 CREATE TABLE `monthlyincome` (
@@ -466,6 +472,93 @@ CREATE TABLE `user_activity_log` (
     KEY `idx_activity_action` (`action_type`),
     KEY `idx_activity_target` (`target_table`, `target_record_id`),
     KEY `idx_activity_status` (`action_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- 18B. SHIFT TYPES, SHIFT SALES & SHIFT OPERATORS
+-- ============================================================
+
+CREATE TABLE `shift_type` (
+    `shift_type_id`  INT          NOT NULL AUTO_INCREMENT,
+    `code`           VARCHAR(10)  NOT NULL,
+    `name`           VARCHAR(100) NOT NULL,
+    `duration_hours` TINYINT      NOT NULL,
+    `start_time`     TIME         NOT NULL,
+    `end_time`       TIME         NOT NULL,
+    `is_active`      TINYINT(1)   NOT NULL DEFAULT 1,
+    `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`shift_type_id`),
+    UNIQUE KEY `uq_shift_type_code` (`code`),
+    CONSTRAINT `chk_shift_hours` CHECK (`duration_hours` IN (8, 12, 24))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `shift_sale` (
+    `shift_sale_id`     BIGINT        NOT NULL AUTO_INCREMENT,
+    `shift_type_id`     INT           NOT NULL,
+    `sale_type`         ENUM('SYSTEM','MANUAL') NOT NULL DEFAULT 'SYSTEM',
+    `shift_date`        DATE          NOT NULL,
+    `started_at`        DATETIME      NOT NULL,
+    `ended_at`          DATETIME      DEFAULT NULL,
+    `opening_bill_no`   INT           DEFAULT NULL,
+    `closing_bill_no`   INT           DEFAULT NULL,
+    `manual_book_no`    VARCHAR(30)   DEFAULT NULL,
+    `manual_opening_no` VARCHAR(30)   DEFAULT NULL,
+    `manual_closing_no` VARCHAR(30)   DEFAULT NULL,
+    `downtime_from`     DATETIME      DEFAULT NULL,
+    `downtime_to`       DATETIME      DEFAULT NULL,
+    `manual_reason`     VARCHAR(255)  DEFAULT NULL,
+    `bill_count`        INT           NOT NULL DEFAULT 0,
+    `cancelled_count`   INT           NOT NULL DEFAULT 0,
+    `cash_total`        DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `card_total`        DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `voucher_total`     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `total_sales`       DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `status`            ENUM('open','closed','sup_approved','manager_approved','synced') NOT NULL DEFAULT 'open',
+    `closed_by`         INT           DEFAULT NULL,
+    `entered_by`        INT           DEFAULT NULL,
+    `entered_at`        DATETIME      DEFAULT NULL,
+    `sup_approved_by`   INT           DEFAULT NULL,
+    `sup_approved_at`   DATETIME      DEFAULT NULL,
+    `mgr_approved_by`   INT           DEFAULT NULL,
+    `mgr_approved_at`   DATETIME      DEFAULT NULL,
+    `synced_by`         INT           DEFAULT NULL,
+    `synced_at`         DATETIME      DEFAULT NULL,
+    `remark`            TEXT          DEFAULT NULL,
+    -- Only one SYSTEM shift can be open at any time
+    `open_flag`         TINYINT GENERATED ALWAYS AS (IF(`status` = 'open' AND `sale_type` = 'SYSTEM', 1, NULL)) STORED,
+    `created_at`        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at`        DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`shift_sale_id`),
+    UNIQUE KEY `uq_one_open_shift` (`open_flag`),
+    KEY `idx_shift_sale_date` (`shift_date`),
+    KEY `idx_shift_sale_status` (`status`),
+    KEY `idx_shift_sale_type_status` (`sale_type`, `status`),
+    CONSTRAINT `fk_shift_sale_type`   FOREIGN KEY (`shift_type_id`)   REFERENCES `shift_type` (`shift_type_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_open`   FOREIGN KEY (`opening_bill_no`) REFERENCES `billdetail` (`refNo`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_close`  FOREIGN KEY (`closing_bill_no`) REFERENCES `billdetail` (`refNo`) ON UPDATE RESTRICT ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_closer` FOREIGN KEY (`closed_by`)       REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_entry`  FOREIGN KEY (`entered_by`)      REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_sup`    FOREIGN KEY (`sup_approved_by`) REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_mgr`    FOREIGN KEY (`mgr_approved_by`) REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `fk_shift_sale_sync`   FOREIGN KEY (`synced_by`)       REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT,
+    CONSTRAINT `chk_sale_type_cols` CHECK (
+        (`sale_type` = 'SYSTEM' AND `manual_opening_no` IS NULL AND `manual_closing_no` IS NULL)
+     OR (`sale_type` = 'MANUAL' AND `opening_bill_no` IS NULL AND `closing_bill_no` IS NULL
+         AND `manual_opening_no` IS NOT NULL AND `manual_closing_no` IS NOT NULL
+         AND `manual_reason` IS NOT NULL)
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `shift_operator` (
+    `shift_sale_id` BIGINT   NOT NULL,
+    `operator_id`   INT      NOT NULL,
+    `joined_at`     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `left_at`       DATETIME DEFAULT NULL,
+    PRIMARY KEY (`shift_sale_id`, `operator_id`),
+    KEY `idx_shift_operator_user` (`operator_id`),
+    CONSTRAINT `fk_shift_op_sale` FOREIGN KEY (`shift_sale_id`) REFERENCES `shift_sale` (`shift_sale_id`) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT `fk_shift_op_user` FOREIGN KEY (`operator_id`)   REFERENCES `admin_user_account` (`user_id`) ON UPDATE CASCADE ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
@@ -532,11 +625,19 @@ INSERT INTO `destination` (`desNO`, `name`, `price`, `acprice`, `desttype`, `nam
 INSERT INTO `admin_user_account` (
     `user_id`, `name`, `username`, `password`, `access_level`, `is_active`, `must_change_credentials`, `last_login`
 ) VALUES
-    (1, 'ASA Desk Operator', 'operator',  '$6$rounds=100000$B7QOMArFPza5rVBB$VilsVgsdcpuySzdcgawONH3sFibWZdpNQbqAgxOPnPT51aDS2TiuMYEPcBfU8u9hQbo2kg0JSI8jkRSlff.3e0', 'OPERATOR',     1, 0, NULL),
+    (1, 'ASA Desk Operator', 'operator',  '$6$rounds=100000$B7QOMArFPza5rVBB$VilsVgsdcpuySzdcgawONH3sFibWZdpNQbqAgxOPnPT51aDS2TiuMYEPcBfU8u9hQbo2kg0JSI8jkRSlff.3e0', 'ASA_USER',     1, 0, NULL),
     (2, 'ASA Counter Staff', 'asa001',    '$6$rounds=100000$Eqj/t3AEvUOUWoYs$lSuqhATAcMh5nF0h/Diu0o8fu2/nDAqVlGTrUoVb3ytlcxUp/IccDrhczdEuFh/0Nphm2s3CKUwoDVqMpDW.b/', 'ASA_USER',     1, 0, NULL),
     (3, 'ASA Supervisor',    'asa_sup01', '$6$rounds=100000$yp895kqVkEtRhCAa$sSRY74sthzIEu7nanD8k1Jl66KUD8IGEUGYY0K7ZtCODo3S2Olodm9JPOqdf0DzKlpLy1SQvX1zIJaqXD6E2b/', 'ASA_SUP',      1, 0, NULL),
     (4, 'Duty Manager',      'manager01', '$6$rounds=100000$4zkPE/HdfBz6/BLG$FjirJsZAGkqyr33qAl9XGhrwgjpN438WPM5Q37o.rI2l5ME3oWqxPB8iXdFdzKx0vL1KlTFTPu.oD58DQi85l/', 'DUTY_MANAGER', 1, 0, NULL),
-    (5, 'System Admin',      'admin',     '$6$rounds=100000$3hkobXlYMcpcDaRF$XI2rUhSBn6Sm.6ZDKtkGTWxVJ0p18pkAIsx71Y1F.esXjjgiHa7Rhkr11Jnldhn72ql.Y0UTuQTGcIWWBBwrm.', 'ADMIN',        1, 0, NULL);
+    (5, 'ASA SUP',           'Admin',     '$6$rounds=100000$EbVW59DxivCFu67n$fUxahZH2jcrr1QWAXDOy6k6P0egiirDhE.nbvvZDcxMYO/kXEILQcfPXaV4B0Wzs3ZBJIrSjmrKT.hSDNxArc/', 'ADMIN',        1, 0, NULL),
+    (6, 'ERP Sync Officer',  'sync01',    'pbkdf2_sha256$100000$6d5968f3d04356de3b34a0ea873925eb$e1cc519e93e6cec2b2f8a76e4ab8126b100e0c3cc5116eabfe5c7888b19856b8', 'SYNC',         1, 0, NULL);
+
+-- 19.7B Shift Types
+INSERT INTO `shift_type` (`code`, `name`, `duration_hours`, `start_time`, `end_time`) VALUES
+    ('A', 'Morning',   8,  '06:00:00', '14:00:00'),
+    ('B', 'Afternoon', 8,  '14:00:00', '22:00:00'),
+    ('C', 'Night',     8,  '22:00:00', '06:00:00'),
+    ('D', 'Full Day',  24, '06:00:00', '06:00:00');
 
 -- 19.8 Driver & Owner Portal Accounts (`user_account`)
 INSERT INTO `user_account` (
@@ -611,4 +712,7 @@ UNION ALL SELECT 'activation_log', COUNT(*) FROM `activation_log`
 UNION ALL SELECT 'month_income', COUNT(*) FROM `month_income`
 UNION ALL SELECT 'monthlyincome', COUNT(*) FROM `monthlyincome`
 UNION ALL SELECT 'taxicomplaint_table', COUNT(*) FROM `taxicomplaint_table`
+UNION ALL SELECT 'shift_type', COUNT(*) FROM `shift_type`
+UNION ALL SELECT 'shift_sale', COUNT(*) FROM `shift_sale`
+UNION ALL SELECT 'shift_operator', COUNT(*) FROM `shift_operator`
 UNION ALL SELECT 'user_activity_log', COUNT(*) FROM `user_activity_log`;

@@ -1,7 +1,7 @@
 <?php
 /**
  * Mobile Driver & Owner payment view (served on /pay for phones).
- * 3-step rolling 1-month cycle flow sharing payment.js with desktop.
+ * 4-step single-month payment flow sharing payment.js with desktop.
  *
  * @var string $csrf
  * @var string $prefillNic
@@ -44,17 +44,17 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
             <span class="m-logo"><?= $ico($car) ?></span>
             <span class="m-name">AASL Taxi Go</span>
         </a>
-        <span class="m-stepno" id="mStepNo">Step 1 of 3</span>
+        <span class="m-stepno" id="mStepNo">Step 1 of 4</span>
     </div>
-    <div class="m-progress"><i id="mBar" style="width:33%"></i></div>
+    <div class="m-progress"><i id="mBar" style="width:25%"></i></div>
     <div class="m-top-row m-sub">
         <b id="mLabel">Verify</b>
-        <span id="mNext">Next: Summary</span>
+        <span id="mNext">Next: Month</span>
     </div>
 
     <!-- Kept for payment.js (it toggles classes here); hidden on mobile -->
     <ol class="stepper" id="stepper" hidden>
-        <?php foreach (['Verify', 'Summary', 'Pay'] as $i => $label): ?>
+        <?php foreach (['Verify', 'Month', 'Summary', 'Pay'] as $i => $label): ?>
             <li class="st<?= $i === 0 ? ' is-active' : '' ?>"><span class="dot"><span class="num"><?= $i + 1 ?></span></span><span class="lbl"><?= $label ?></span></li>
         <?php endforeach; ?>
     </ol>
@@ -93,11 +93,36 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
         </div>
     </section>
 
-    <!-- Step 2: Summary -->
+    <!-- Step 2: Select payment month (one month per payment) -->
     <section class="step" data-step="2">
         <div class="card">
+            <h1 class="h-sm">Select payment month</h1>
+            <p class="sub">Choose <b>one</b> month to pay for. Each payment covers a single calendar month.</p>
+            <div class="seg" id="yearSeg" role="tablist" aria-label="Year"></div>
+            <div class="months" id="monthGrid" role="radiogroup" aria-label="Payment month"></div>
+            <ul class="legend">
+                <li><span class="lg lg-sel"></span>Selected</li>
+                <li><span class="lg lg-paid"></span>Paid</li>
+                <li><span class="lg lg-off"></span>N/A</li>
+            </ul>
+            <div class="bar">
+                <div>
+                    <div class="bar-top" id="monthSel">No month selected</div>
+                    <div class="bar-amt" id="monthAmt"></div>
+                </div>
+            </div>
+            <p class="err" id="monthErr" role="alert"></p>
+        </div>
+        <div class="row-btns">
+            <button type="button" class="btn btn-o" id="monthBack"><?= $arrowL ?>Back</button>
+            <button type="button" class="btn btn-y" id="monthNext" disabled>Continue</button>
+        </div>
+    </section>
+    <!-- Step 3: Summary -->
+    <section class="step" data-step="3">
+        <div class="card">
             <h1 class="h-sm">Review your payment</h1>
-            <p class="sub">Confirm your account, vehicle, 1-month eligibility cycle, and fee before proceeding.</p>
+            <p class="sub">Confirm your account, vehicle, selected month, and fee before proceeding.</p>
 
             <div class="panel" id="sumDriver"></div>
 
@@ -119,8 +144,8 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
         </div>
     </section>
 
-    <!-- Step 3: Pay -->
-    <section class="step" data-step="3">
+    <!-- Step 4: Pay -->
+    <section class="step" data-step="4">
         <div class="card center">
             <div id="payConnecting">
                 <div class="spin spin-lg"></div>
@@ -135,6 +160,7 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
                 <div class="panel receipt">
                     <div class="r-row"><span>Reference number</span><b class="mono" id="okRef"></b></div>
                     <div class="r-row"><span>Date &amp; time</span><span id="okDate"></span></div>
+                    <div class="r-row"><span>Paid month</span><b id="okMonth"></b></div>
                     <div class="r-row"><span>Eligibility cycle</span><b id="okCycle"></b></div>
                     <div class="r-row paid"><b>Amount paid</b><strong id="okAmt"></strong></div>
                 </div>
@@ -161,16 +187,16 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
 </main>
 
 <script src="<?= $e($asset('assets/js/payment.js')) ?>"></script>
-<script>
+<script nonce="<?= $e($cspNonce ?? '') ?>">
 // Mirror the (hidden) 3-step stepper state into the mobile header.
 (function () {
-    var info = [['Verify', 'Next: Summary'], ['Summary', 'Next: Pay'], ['Pay', 'Final step']];
+    var info = [['Verify', 'Next: Month'], ['Month', 'Next: Summary'], ['Summary', 'Next: Pay'], ['Pay', 'Final step']];
     var items = document.querySelectorAll('#stepper .st');
     function sync() {
         var n = 0;
         items.forEach(function (li, i) { if (li.classList.contains('is-active')) n = i; });
-        document.getElementById('mStepNo').textContent = 'Step ' + (n + 1) + ' of 3';
-        document.getElementById('mBar').style.width = Math.round(((n + 1) / 3) * 100) + '%';
+        document.getElementById('mStepNo').textContent = 'Step ' + (n + 1) + ' of 4';
+        document.getElementById('mBar').style.width = Math.round(((n + 1) / 4) * 100) + '%';
         document.getElementById('mLabel').textContent = info[n][0];
         document.getElementById('mNext').textContent = info[n][1];
         document.body.setAttribute('data-step', n + 1);

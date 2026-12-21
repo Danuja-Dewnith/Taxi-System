@@ -36,6 +36,33 @@ class UserActivityLog extends Model
     ];
 
     /**
+     * Latest log entries, optionally filtered by module, target table, and/or action type.
+     *
+     * @param array<int, string>|null $modules
+     * @return array<int, array<string, mixed>>
+     */
+    public static function recent(
+        int $limit = 5,
+        ?array $modules = null,
+        ?string $targetTable = null,
+        ?string $actionType = null
+    ): array {
+        $q = self::query()
+            ->select(['log_id', 'actor_username', 'action_type', 'module', 'target_table', 'description', 'created_at']);
+        if ($modules !== null && $modules !== []) {
+            $q->whereIn('module', $modules);
+        }
+        if ($targetTable !== null) {
+            $q->where('target_table', $targetTable);
+        }
+        if ($actionType !== null && $actionType !== '') {
+            $q->where('action_type', strtoupper($actionType));
+        }
+
+        return $q->orderBy('log_id', 'DESC')->limit(max(1, $limit))->get();
+    }
+
+    /**
      * Persist an activity log entry safely (non-fatal if DB is offline).
      *
      * @param array{

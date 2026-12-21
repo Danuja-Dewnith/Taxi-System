@@ -36,10 +36,7 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <span class="brand-sub">Enterprise Fleet Operations</span>
         </span>
     </a>
-    <a class="back-home" href="<?= $e($url('/')) ?>">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
-        Back to Home
-    </a>
+   
 </header>
 
 <main class="login-main">
@@ -57,11 +54,11 @@ $flashIsInfo = is_array($flash) && ($flash['type'] ?? '') === 'info';
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
 
             <div class="field">
-                <label for="username">Email / Username</label>
+                <label for="username">Username / Service No</label>
                 <div class="input-wrap">
                     <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
                     <input id="username" name="username" type="text" autocomplete="username"
-                           placeholder="admin@aasltaxigo.lk" required>
+                           placeholder="Username or Service Number" required>
                 </div>
             </div>
 

@@ -74,6 +74,55 @@ class VehiclePayments extends Model
     }
 
     /**
+     * Calendar months (YYYY-MM) already paid (status = success) for a vehicle.
+     * A month counts as paid if a successful payment starts in it or fully covers it.
+     *
+     * @return array<int, string>
+     */
+    public static function paidMonthsForVehicle(int $vehicleId): array
+    {
+        if ($vehicleId <= 0) {
+            return [];
+        }
+
+        $rows = self::query()
+            ->where('vehicle_id', $vehicleId)
+            ->where('status', 'success')
+            ->get();
+
+        $paid = [];
+        foreach ($rows as $row) {
+            $from = strtotime((string) ($row['valid_from'] ?? ''));
+            $until = strtotime((string) ($row['valid_until'] ?? ''));
+            if ($from === false) {
+                continue;
+            }
+            if ($until === false || $until < $from) {
+                $until = $from;
+            }
+            $paid[date('Y-m', $from)] = true;
+            $cursor = strtotime(date('Y-m-01', $from));
+            $guard = 0;
+            while ($cursor !== false && $cursor <= $until && $guard++ < 600) {
+                $monthEnd = strtotime(date('Y-m-t', $cursor));
+                if ($cursor >= $from && $monthEnd <= $until) {
+                    $paid[date('Y-m', $cursor)] = true;
+                }
+                $cursor = strtotime('+1 month', $cursor);
+            }
+        }
+
+        $months = array_keys($paid);
+        sort($months);
+        return $months;
+    }
+
+    public static function isMonthPaidForVehicle(int $vehicleId, string $monthYm): bool
+    {
+        return in_array($monthYm, self::paidMonthsForVehicle($vehicleId), true);
+    }
+
+    /**
      * Load recent manual counter payments recorded by operators.
      *
      * @return array<int, array<string, mixed>>

@@ -117,6 +117,8 @@
   // Form controls
   var dateInput = document.getElementById('mpDate');
   var cyclePreview = document.getElementById('cyclePreview');
+  var monthSelect = document.getElementById('mpMonth');
+  var monthCyclePill = document.getElementById('monthCyclePill');
   var nicInput = document.getElementById('mpNic');
   var btnCheckNic = document.getElementById('btnCheckNic');
   var nicError = document.getElementById('nicError');
@@ -224,16 +226,99 @@
     return ny + '-' + (nm < 10 ? '0' + nm : String(nm)) + '-' + (nd < 10 ? '0' + nd : String(nd));
   }
 
+  var FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  function selectedMonthValue() {
+    var v = monthSelect ? (monthSelect.value || '') : '';
+    return /^\d{4}-(0[1-9]|1[0-2])$/.test(v) ? v : '';
+  }
+
+  function monthName(ym) {
+    var p = ym.split('-');
+    return FULL_MONTHS[parseInt(p[1], 10) - 1] + ' ' + p[0];
+  }
+
   function currentCycleLabel() {
-    var fromIso = dateInput ? dateInput.value : '';
-    if (!fromIso || !/^\d{4}-\d{2}-\d{2}$/.test(fromIso)) return '—';
-    var untilIso = addOneMonthIso(fromIso);
-    return formatNiceDate(fromIso) + ' – ' + formatNiceDate(untilIso);
+    var ym = selectedMonthValue();
+    if (!ym) return '—';
+    var p = ym.split('-');
+    var y = parseInt(p[0], 10);
+    var m = parseInt(p[1], 10);
+    var lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return monthName(ym) + ' (' + formatNiceDate(ym + '-01') + ' – ' + formatNiceDate(ym + '-' + (lastDay < 10 ? '0' + lastDay : lastDay)) + ')';
+  }
+
+  // Fill the single-month dropdown from the selected vehicle's paid / available months.
+  function populateMonths() {
+    if (!monthSelect) return;
+    monthSelect.innerHTML = '';
+    var cal = selectedVehicle && selectedVehicle.months ? selectedVehicle.months : null;
+    var any = false;
+    if (cal && Array.isArray(cal.years)) {
+      cal.years.forEach(function (yr) {
+        yr.months.forEach(function (m) {
+          if (m.state === 'locked') return;
+          var opt = document.createElement('option');
+          opt.value = m.month;
+          opt.textContent = m.label + (m.state === 'paid' ? ' (Paid)' : '');
+          if (m.state === 'paid') opt.disabled = true; else any = true;
+          monthSelect.appendChild(opt);
+        });
+      });
+      if (cal.default) monthSelect.value = cal.default;
+    }
+    if (!any) {
+      var none = document.createElement('option');
+      none.value = '';
+      none.textContent = 'No unpaid month available';
+      monthSelect.insertBefore(none, monthSelect.firstChild);
+      monthSelect.value = '';
+    }
+    calYear = 0;
+    renderMonthCalendar();
+  }
+
+  // Calendar-style month picker (one month at a time) backed by the hidden #mpMonth select.
+  var calYear = 0;
+  var SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function renderMonthCalendar() {
+    var grid = document.getElementById('mpMonthGrid');
+    var yearEl = document.getElementById('mpCalYear');
+    var prev = document.getElementById('mpCalPrev');
+    var next = document.getElementById('mpCalNext');
+    if (!grid || !yearEl) return;
+    grid.innerHTML = '';
+    var cal = selectedVehicle && selectedVehicle.months ? selectedVehicle.months : null;
+    if (!cal || !Array.isArray(cal.years) || !cal.years.length) { yearEl.textContent = '—'; return; }
+    var years = cal.years.map(function (y) { return y.year; });
+    var cur = selectedMonthValue();
+    if (!calYear || years.indexOf(calYear) === -1) calYear = cur ? parseInt(cur.slice(0, 4), 10) : years[0];
+    yearEl.textContent = String(calYear);
+    if (prev) prev.disabled = years.indexOf(calYear - 1) === -1;
+    if (next) next.disabled = years.indexOf(calYear + 1) === -1;
+    var yr = cal.years.filter(function (y) { return y.year === calYear; })[0];
+    yr.months.forEach(function (m) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      var sel = m.month === cur && m.state === 'available';
+      b.className = 'mp-mo' + (m.state === 'paid' ? ' is-paid' : '') + (m.state === 'locked' ? ' is-off' : '') + (sel ? ' is-sel' : '');
+      b.disabled = m.state !== 'available';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', sel ? 'true' : 'false');
+      b.innerHTML = '<span class="n">' + SHORT_MONTHS[parseInt(m.month.slice(5), 10) - 1] + '</span><span class="s">' + (m.state === 'paid' ? 'Paid' : (m.state === 'locked' ? 'N/A' : (sel ? 'Selected' : 'Open'))) + '</span>';
+      b.addEventListener('click', function () {
+        monthSelect.value = m.month;
+        updateCycleDisplay();
+        renderMonthCalendar();
+      });
+      grid.appendChild(b);
+    });
   }
 
   function updateCycleDisplay() {
     var lbl = currentCycleLabel();
-    if (cyclePreview) cyclePreview.textContent = '1-Month Cycle: ' + lbl;
+    if (monthCyclePill) monthCyclePill.textContent = lbl === '—' ? 'Select a month' : lbl;
     if (vdNewCycle) vdNewCycle.textContent = lbl;
   }
 
@@ -299,7 +384,8 @@
     vdDriverContact.textContent = selectedVehicle.driver_contact || '—';
     vdTurn.textContent = selectedVehicle.turn_name || 'Not Assigned';
     vdExpiry.textContent = selectedVehicle.expiry_label || 'Not Set';
-    vdNewCycle.textContent = currentCycleLabel();
+    populateMonths();
+    updateCycleDisplay();
     vdSuspendedWarn.hidden = selectedVehicle.status !== 'suspended';
 
     vehicleDetailBox.hidden = false;
@@ -450,6 +536,12 @@
       return;
     }
 
+    if (!selectedMonthValue()) {
+      showBox(receiptError, 'Please select one unpaid payment month.');
+      if (monthSelect) monthSelect.focus();
+      return;
+    }
+
     var receiptNo = (receiptInput.value || '').trim().replace(/\s+/g, ' ').toUpperCase();
     receiptInput.value = receiptNo;
     if (receiptNo.length < 2 || receiptNo.length > 40 || !/^[A-Z0-9\-\/_. ]+$/.test(receiptNo)) {
@@ -496,6 +588,7 @@
     var payload = {
       _token: csrf,
       payment_date: (dateInput.value || '').trim(),
+      billing_month: selectedMonthValue(),
       owner_id: verifiedOwner.owner_id,
       owner_nic: verifiedOwner.nic_number,
       vehicle_id: selectedVehicle.vehicle_id,
@@ -565,6 +658,11 @@
 
   // Form & confirmation events
   dateInput.addEventListener('change', updateCycleDisplay);
+  if (monthSelect) monthSelect.addEventListener('change', updateCycleDisplay);
+  var calPrev = document.getElementById('mpCalPrev');
+  var calNext = document.getElementById('mpCalNext');
+  if (calPrev) calPrev.addEventListener('click', function () { calYear--; renderMonthCalendar(); });
+  if (calNext) calNext.addEventListener('click', function () { calYear++; renderMonthCalendar(); });
   btnCheckNic.addEventListener('click', checkNic);
   nicInput.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {

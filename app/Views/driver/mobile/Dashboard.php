@@ -57,6 +57,26 @@ require __DIR__ . '/partials/top.php';
     <span class="date-chip"><?= UI::icon('calendar') ?> <?= $e($now->format('d M Y')) ?></span>
 </section>
 
+<?php if (is_array($monthlyIncome ?? null)): ?>
+<section class="income-card" aria-label="Monthly income benchmark">
+    <div class="inc-head">
+        <small>Monthly Income · <?= $e((string) ($monthlyIncome['month_label'] ?? date('F Y'))) ?></small>
+        <?php if (!empty($monthlyIncome['cap_reached'])): ?>
+            <span class="tag danger">Cap Reached</span>
+        <?php elseif (!empty($monthlyIncome['monthly_cap'])): ?>
+            <span class="tag success">Within Limit</span>
+        <?php endif; ?>
+    </div>
+    <b class="inc-val">LKR <?= number_format((float) ($monthlyIncome['current_total'] ?? 0), 2) ?></b>
+    <?php if (!empty($monthlyIncome['monthly_cap'])): ?>
+        <div class="inc-meta">
+            <span>Limit: <b>LKR <?= number_format((float) $monthlyIncome['monthly_cap'], 0) ?></b></span>
+            <span>Remaining: <b>LKR <?= number_format((float) ($monthlyIncome['remaining_cap'] ?? 0), 0) ?></b></span>
+        </div>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
+
 <section class="panel vehicle">
     <div class="v-top">
         <span class="plate"><?= $e($plate) ?></span>

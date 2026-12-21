@@ -41,6 +41,8 @@ $icons = [
     'check'  => '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
     'clock'  => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     'card'   => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',
+    'cash'   => '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/>',
+    'ccard'  => '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
     'bill'   => '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
     'print'  => '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="7"/>',
 ];
@@ -446,15 +448,20 @@ $statusBadge = static function (string $status): array {
                         <span class="cycle-preview-pill" id="monthCyclePill">—</span>
                     </div>
 
-                    <div class="field">
-                        <label class="lbl" for="mpMethod">Payment Method <span class="req">*</span></label>
-                        <select id="mpMethod" name="payment_method" required>
-                            <option value="">Select cash or card...</option>
+                    <div class="mp-pay-col">
+                    <fieldset class="mp-method" id="mpMethodGroup">
+                        <legend>Payment Method <span class="req">*</span></legend>
+                        <div class="mp-method-grid">
                             <?php foreach (\App\Models\VehiclePayments::MANUAL_METHODS as $mCode => $mLabel): ?>
-                                <option value="<?= $e($mCode) ?>"><?= $e($mLabel) ?></option>
+                                <label class="mp-method-card">
+                                    <input type="radio" name="payment_method" value="<?= $e($mCode) ?>" data-label="<?= $e($mLabel) ?>" required>
+                                    <span class="mp-method-ico"><?= $icon($mCode === 'MANUAL_CASH' ? 'cash' : 'ccard') ?></span>
+                                    <span class="mp-method-name"><?= $e($mLabel) ?></span>
+                                    <span class="mp-method-dot" aria-hidden="true"></span>
+                                </label>
                             <?php endforeach; ?>
-                        </select>
-                    </div>
+                        </div>
+                    </fieldset>
 
                     <div class="field mono-in">
                         <label class="lbl" for="mpReceiptNo">Receipt No <span class="req">*</span></label>
@@ -464,6 +471,7 @@ $statusBadge = static function (string $status): array {
                     <div class="field mono-in">
                         <label class="lbl" for="mpAmount">Payment Amount (LKR) <span class="req">*</span></label>
                         <input type="number" id="mpAmount" name="amount" step="0.01" min="0.01" value="<?= $e(number_format($defaultAmount, 2, '.', '')) ?>" required>
+                    </div>
                     </div>
                 </div>
 

@@ -211,7 +211,7 @@
     box-shadow: 0 0 0 3px rgba(11, 120, 193, 0.15);
 }
 
-.pb-pax-row.invalid input.bad {
+.pb-pax-row input.bad {
     border-color: #e0584a;
     background: #fff7f6;
 }

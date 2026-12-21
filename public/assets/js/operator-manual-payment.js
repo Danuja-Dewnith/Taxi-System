@@ -153,6 +153,7 @@
   var stepReceipt = document.getElementById('stepReceipt');
   var receiptInput = document.getElementById('mpReceiptNo');
   var amountInput = document.getElementById('mpAmount');
+  var methodSelect = document.getElementById('mpMethod');
   var receiptError = document.getElementById('receiptError');
   var btnResetForm = document.getElementById('btnResetForm');
   var btnOpenConfirm = document.getElementById('btnOpenConfirm');
@@ -173,6 +174,7 @@
   var cmTurn = document.getElementById('cmTurn');
   var cmCycle = document.getElementById('cmCycle');
   var cmAmount = document.getElementById('cmAmount');
+  var cmMethod = document.getElementById('cmMethod');
   var cmSuspendedWarn = document.getElementById('cmSuspendedWarn');
 
   // State
@@ -542,6 +544,12 @@
       return;
     }
 
+    if (!methodSelect.value) {
+      showBox(receiptError, 'Please select the payment method (Manual Cash or Manual Card).');
+      methodSelect.focus();
+      return;
+    }
+
     var receiptNo = (receiptInput.value || '').trim().replace(/\s+/g, ' ').toUpperCase();
     receiptInput.value = receiptNo;
     if (receiptNo.length < 2 || receiptNo.length > 40 || !/^[A-Z0-9\-\/_. ]+$/.test(receiptNo)) {
@@ -566,6 +574,7 @@
     cmDriver.textContent = selectedVehicle.driver_name;
     cmTurn.textContent = selectedVehicle.turn_name || 'Not Assigned';
     cmCycle.textContent = currentCycleLabel();
+    cmMethod.textContent = methodSelect.options[methodSelect.selectedIndex].text;
     cmAmount.textContent = formatLkr(amount);
     cmSuspendedWarn.hidden = selectedVehicle.status !== 'suspended';
 
@@ -592,6 +601,7 @@
       owner_id: verifiedOwner.owner_id,
       owner_nic: verifiedOwner.nic_number,
       vehicle_id: selectedVehicle.vehicle_id,
+      payment_method: methodSelect.value,
       receipt_no: (receiptInput.value || '').trim().toUpperCase(),
       amount: parseFloat(amountInput.value || defaultAmount)
     };
@@ -641,6 +651,7 @@
     dateInput.value = defaultDate;
     nicInput.value = '';
     receiptInput.value = '';
+    methodSelect.value = '';
     amountInput.value = defaultAmount;
     showBox(nicError, '');
     clearLookupResults();

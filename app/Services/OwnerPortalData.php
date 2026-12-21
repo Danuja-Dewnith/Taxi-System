@@ -419,7 +419,7 @@ final class OwnerPortalData
                         'driver_nic' => $pNic,
                         'valid_from' => $validFrom,
                         'valid_until' => $validUntil,
-                        'channel' => (string) ($dbPay['payment_method'] ?: 'PayHere'),
+                        'channel' => VehiclePayments::methodLabel($dbPay['payment_method'] ?? null),
                         'total_amount' => (float) ($dbPay['amount'] ?? 0),
                         'created_at' => (string) ($dbPay['paid_at'] ?? $dbPay['created_at'] ?? date('Y-m-d H:i:s')),
                         'receipt' => $st === 'success',

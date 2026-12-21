@@ -389,7 +389,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     </div>
 
                     <div class="field">
-                        <label class="lbl" for="pbCapacity">Capacity <span class="req">*</span></label>
+                        <label class="lbl" for="pbCapacity">Category <span class="req">*</span></label>
                         <select id="pbCapacity" disabled>
                             <option value="F0"<?= $nextCap === 'F0' ? ' selected' : '' ?>>F0</option>
                             <option value="F1"<?= $nextCap === 'F1' ? ' selected' : '' ?>>F1</option>
@@ -404,7 +404,6 @@ $money = static fn($v): string => number_format((float) $v, 2);
                         <select id="pbBillType">
                             <option value="CASH">Cash</option>
                             <option value="CARD">Card</option>
-                            <option value="VOUCHER">Voucher</option>
                         </select>
                     </div>
 
@@ -414,7 +413,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     </div>
 
                     <div class="field">
-                        <label class="lbl" for="pbMiles">Extra Miles <span class="opt">(LKR <?= $e(number_format($pricing['mile'], 0)) ?> per mile)</span></label>
+                        <label class="lbl" for="pbMiles">Extra KM <span class="opt">(LKR <?= $e(number_format($pricing['mile'], 0)) ?> per km)</span></label>
                         <input type="number" id="pbMiles" min="0" max="500" step="0.5" value="0" inputmode="decimal">
                     </div>
 
@@ -435,7 +434,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     <span class="step">02</span>
                     <div class="grow">
                         <h3>Passengers</h3>
-                        <p>Add every passenger travelling on this bill (up to <?= (int) $pricing['maxPassengers'] ?>). NIC or passport number is optional.</p>
+                        <p>Add every passenger travelling on this bill (up to <?= (int) $pricing['maxPassengers'] ?>). Sri Lankan NIC or any passport number can be entered in the same box (optional).</p>
                     </div>
                     <span class="pill-tag" id="pbPaxCount">1 Passenger</span>
                 </header>

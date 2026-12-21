@@ -345,7 +345,7 @@ $icon = static function (string $name) use ($icons): string {
         <header class="modal-head">
             <div>
                 <h2 id="wizardModalTitle">Register New Vehicle</h2>
-                <p>3-step registration: <strong>1. Owner → 2. Driver → 3. Vehicle &amp; Auto Turn (<?= $e($nextTurnCode) ?>)</strong></p>
+                <p>3-step registration: <strong>1. Owner → 2. Driver → 3. Vehicle &amp; Turn</strong></p>
             </div>
             <button type="button" class="modal-close" id="btnCloseWizardModal" aria-label="Close registration popup">&times;</button>
         </header>
@@ -370,7 +370,7 @@ $icon = static function (string $name) use ($icons): string {
                     </div>
                     <div class="wizard-step" data-step-indicator="3">
                         <span class="ws-num">03</span>
-                        <div><strong>Vehicle &amp; Turn</strong><small>Auto Turn <?= $e($nextTurnCode) ?></small></div>
+                        <div><strong>Vehicle &amp; Turn</strong><small>Existing or next auto turn</small></div>
                     </div>
                 </div>
 
@@ -472,20 +472,21 @@ $icon = static function (string $name) use ($icons): string {
                     <section class="form-card">
                         <header>
                             <span class="step">03</span>
-                            <div class="grow"><h3>Vehicle Details &amp; Auto Turn Assignment</h3><p>The next sequential Turn Number is automatically assigned and saved with this vehicle.</p></div>
+                            <div class="grow"><h3>Vehicle Details &amp; Turn Assignment</h3><p>Enter the owner's existing Turn Number, or leave it blank to assign the next one automatically.</p></div>
                             <span class="req-note"><span class="req">*</span> Required</span>
                         </header>
 
-                        <!-- Auto-Assigned Turn Number + Editable Turn Name -->
+                        <!-- Turn Number (existing one, or blank for the next auto number) + Turn Name -->
                         <div class="auto-turn-box">
                             <div class="auto-turn-head">
-                                <strong>Turn Assignment (Auto-Generated Turn No)</strong>
-                                <span class="pill-tag">Auto: Current + 1</span>
+                                <strong>Turn Assignment</strong>
+                                <span class="pill-tag">Next auto: <?= $e($nextTurnCode) ?></span>
                             </div>
                             <div class="grid2">
                                 <label class="field mono-in">
-                                    <span class="lbl">Turn Number (Auto-Assigned)</span>
-                                    <input type="text" id="srAutoTurnCode" class="turn-code-display" value="<?= $e($nextTurnCode) ?>" readonly>
+                                    <span class="lbl">Existing Turn No <span class="opt">(Optional)</span></span>
+                                    <input type="text" name="turn_no" id="srTurnNo" maxlength="5" autocomplete="off" placeholder="Leave blank for <?= $e($nextTurnCode) ?>" value="<?= $e((string) ($old['turn_no'] ?? '')) ?>">
+                                    <small class="muted">If the owner already has a turn number, enter it here (e.g. T0012 or 12).</small>
                                 </label>
                                 <label class="field">
                                     <span class="lbl">Turn Name <span class="req">*</span></span>
@@ -504,9 +505,9 @@ $icon = static function (string $name) use ($icons): string {
                                 <input type="text" name="rfid_uid" id="srRfidUid" maxlength="64" placeholder="Tap RFID card or enter tag UID" value="<?= $e((string) ($old['rfid_uid'] ?? '')) ?>">
                             </label>
                             <label class="field">
-                                <span class="lbl">Vehicle Capacity <span class="req">*</span></span>
+                                <span class="lbl">Vehicle Category <span class="req">*</span></span>
                                 <select name="vehicle_type_id" id="srVehicleTypeId" required>
-                                    <option value="">Select vehicle capacity...</option>
+                                    <option value="">Select vehicle category...</option>
                                     <?php foreach ($vehicleTypeOptions as $vto): ?>
                                         <option value="<?= $e($vto['id']) ?>"<?= (string) ($old['vehicle_type_id'] ?? '') === (string) $vto['id'] ? ' selected' : '' ?>>
                                             <?= $e($vto['label']) ?>
@@ -676,7 +677,7 @@ $icon = static function (string $name) use ($icons): string {
                                 <td class="mono" id="vdVehPlate">—</td>
                             </tr>
                             <tr>
-                                <th>Vehicle Capacity</th>
+                                <th>Vehicle Category</th>
                                 <td class="mono" id="vdVehCapacity">—</td>
                                 <th>Vehicle Type</th>
                                 <td id="vdVehType">—</td>
@@ -811,9 +812,9 @@ $icon = static function (string $name) use ($icons): string {
                             <input type="text" name="registration_no" id="erPlate" maxlength="50"></label>
                         <label class="field mono-in"><span class="lbl">RFID Tag UID <span class="opt">(Optional)</span></span>
                             <input type="text" name="rfid_uid" id="erRfid" maxlength="64"></label>
-                        <label class="field"><span class="lbl">Vehicle Capacity <span class="req">*</span></span>
+                        <label class="field"><span class="lbl">Vehicle Category <span class="req">*</span></span>
                             <select name="vehicle_type_id" id="erTypeId">
-                                <option value="">Select vehicle capacity...</option>
+                                <option value="">Select vehicle category...</option>
                                 <?php foreach ($vehicleTypeOptions as $vto): ?>
                                     <option value="<?= $e($vto['id']) ?>"><?= $e($vto['label']) ?></option>
                                 <?php endforeach; ?>

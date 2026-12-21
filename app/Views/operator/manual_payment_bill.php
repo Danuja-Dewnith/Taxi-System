@@ -43,7 +43,7 @@ $paidLabel = $paidTs !== false ? date('d M Y, h:i A', $paidTs) : date('d M Y, h:
 $paymentDateLabel = $paidTs !== false ? date('d M Y', $paidTs) : $paidLabel;
 $monthLabel = $vfTs !== false ? date('F Y', $vfTs) : '—';
 $amount = (float) ($payment['amount'] ?? 0.0);
-$method = (string) ($payment['payment_method'] ?: 'MANUAL');
+$method = \App\Models\VehiclePayments::methodLabel($payment['payment_method'] ?? null);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -223,7 +223,7 @@ $method = (string) ($payment['payment_method'] ?: 'MANUAL');
 
     <div class="sec-title">Vehicle &amp; Allocation Details</div>
     <div class="row"><span>Vehicle Registration No</span><strong class="mono"><?= $e($vehicleNo) ?></strong></div>
-    <div class="row"><span>Vehicle Type &amp; Capacity</span><strong><?= $e($vehicleType) ?><?= $capacity !== '' ? ' · ' . $e($capacity) : '' ?></strong></div>
+    <div class="row"><span>Vehicle Type &amp; Category</span><strong><?= $e($vehicleType) ?><?= $capacity !== '' ? ' · ' . $e($capacity) : '' ?></strong></div>
     <div class="row"><span>A/C &amp; Area</span><strong><?= $e($acType !== '' ? $acType : '—') ?><?= $area !== '' ? ' · Area ' . $e($area) : '' ?></strong></div>
     <div class="row"><span>Assigned Driver</span><strong><?= $e($driverName) ?></strong></div>
     <div class="row"><span>Assigned Turn</span><strong><?= $e($turnName) ?></strong></div>
@@ -232,7 +232,7 @@ $method = (string) ($payment['payment_method'] ?: 'MANUAL');
     <div class="row"><span>Paid Month</span><strong><?= $e($monthLabel) ?></strong></div>
     <div class="row"><span>Eligibility Cycle</span><strong><?= $e($cycleLabel) ?></strong></div>
     <div class="row"><span>Recorded Timestamp</span><strong><?= $e($paidLabel) ?></strong></div>
-    <div class="row"><span>Payment Method</span><strong><?= $e($method) ?> (Counter)</strong></div>
+    <div class="row"><span>Payment Method</span><strong><?= $e($method) ?></strong></div>
     <div class="row"><span>Recorded By</span><strong><?= $e($operatorName) ?><?= $operatorUsername !== '' ? ' (' . $e($operatorUsername) . ')' : '' ?></strong></div>
     <div class="row total"><span>Total Amount Paid</span><strong>LKR <?= number_format($amount, 2) ?></strong></div>
 

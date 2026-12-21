@@ -329,7 +329,7 @@
       else if (!v('erDriverAddress')) bad = ['Driver: enter Address.', f('erDriverAddress')];
       else if (v('erDriverStatus') === 'suspended' && !v('erDriverRemark')) bad = ['Driver: enter a suspension reason in Remark.', f('erDriverRemark')];
       else if (!v('erPlate')) bad = ['Vehicle: enter Registration Number.', f('erPlate')];
-      else if (!v('erTypeId')) bad = ['Vehicle: select Vehicle Capacity.', f('erTypeId')];
+      else if (!v('erTypeId')) bad = ['Vehicle: select Vehicle Category.', f('erTypeId')];
       else if (!v('erArea')) bad = ['Vehicle: select Area (R / D).', f('erArea')];
       else if (v('erVehicleStatus') === 'suspended' && !v('erRemark')) bad = ['Vehicle: enter a suspension reason in Remark.', f('erRemark')];
       if (bad) { e.preventDefault(); showEditError(bad[0], bad[1]); }
@@ -420,6 +420,7 @@
   var vehicleTypeSel = document.getElementById('srVehicleTypeId');
   var areaSel = document.getElementById('srArea');
   var regDateIn = document.getElementById('srRegDate');
+  var turnNoIn = document.getElementById('srTurnNo');
   var turnNameIn = document.getElementById('srTurnName');
 
   // Summaries & footer navigation buttons
@@ -520,11 +521,28 @@
     return true;
   }
 
+  // Existing turn number is optional: blank means the server assigns the next one.
+  function turnNoProblem() {
+    var raw = turnNoIn ? turnNoIn.value.trim().toUpperCase() : '';
+    if (raw === '') return '';
+    var m = /^T?(\d{1,4})$/.exec(raw);
+    var num = m ? parseInt(m[1], 10) : 0;
+    if (num < 1) return 'Existing Turn No must be a number from 1 to 9999 (e.g. T0012 or 12).';
+    var holder = Object.keys(regMap).map(function (k) { return regMap[k]; }).filter(function (r) {
+      return Number(r.turn_no || 0) === num;
+    })[0];
+    return holder
+      ? 'Turn ' + holder.turn_code + ' is already assigned to vehicle ' + holder.plate + '.'
+      : '';
+  }
+
   function validateStep3() {
     showError('');
-    if (!turnNameIn.value.trim()) { showError('Step 3: Enter a Turn Name for the auto-assigned Turn Number.'); turnNameIn.focus(); return false; }
+    var turnProblem = turnNoProblem();
+    if (turnProblem) { showError('Step 3: ' + turnProblem); turnNoIn.focus(); return false; }
+    if (!turnNameIn.value.trim()) { showError('Step 3: Enter a Turn Name.'); turnNameIn.focus(); return false; }
     if (!plateIn.value.trim()) { showError('Step 3: Enter Vehicle Registration Number.'); plateIn.focus(); return false; }
-    if (!vehicleTypeSel.value) { showError('Step 3: Select Vehicle Capacity.'); vehicleTypeSel.focus(); return false; }
+    if (!vehicleTypeSel.value) { showError('Step 3: Select Vehicle Category.'); vehicleTypeSel.focus(); return false; }
     if (!areaSel.value) { showError('Step 3: Select Area (R / D).'); areaSel.focus(); return false; }
     if (!regDateIn.value) { showError('Step 3: Select Registration Date.'); regDateIn.focus(); return false; }
     return true;

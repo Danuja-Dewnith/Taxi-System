@@ -153,7 +153,8 @@
   var stepReceipt = document.getElementById('stepReceipt');
   var receiptInput = document.getElementById('mpReceiptNo');
   var amountInput = document.getElementById('mpAmount');
-  var methodSelect = document.getElementById('mpMethod');
+  var methodGroup = document.getElementById('mpMethodGroup');
+  var methodRadios = Array.prototype.slice.call(methodGroup.querySelectorAll('input[name="payment_method"]'));
   var receiptError = document.getElementById('receiptError');
   var btnResetForm = document.getElementById('btnResetForm');
   var btnOpenConfirm = document.getElementById('btnOpenConfirm');
@@ -521,6 +522,17 @@
       });
   }
 
+  function selectedMethod() {
+    return methodRadios.filter(function (r) { return r.checked; })[0] || null;
+  }
+
+  methodRadios.forEach(function (r) {
+    r.addEventListener('change', function () {
+      methodGroup.classList.remove('is-bad');
+      showBox(receiptError, '');
+    });
+  });
+
   function openConfirmModal() {
     showBox(receiptError, '');
     showBox(modalError, '');
@@ -544,9 +556,11 @@
       return;
     }
 
-    if (!methodSelect.value) {
+    var method = selectedMethod();
+    if (!method) {
+      methodGroup.classList.add('is-bad');
       showBox(receiptError, 'Please select the payment method (Manual Cash or Manual Card).');
-      methodSelect.focus();
+      methodRadios[0].focus();
       return;
     }
 
@@ -574,7 +588,7 @@
     cmDriver.textContent = selectedVehicle.driver_name;
     cmTurn.textContent = selectedVehicle.turn_name || 'Not Assigned';
     cmCycle.textContent = currentCycleLabel();
-    cmMethod.textContent = methodSelect.options[methodSelect.selectedIndex].text;
+    cmMethod.textContent = method.dataset.label;
     cmAmount.textContent = formatLkr(amount);
     cmSuspendedWarn.hidden = selectedVehicle.status !== 'suspended';
 
@@ -594,6 +608,7 @@
     if (isSubmitting || !verifiedOwner || !selectedVehicle) return;
     showBox(modalError, '');
 
+    var method = selectedMethod();
     var payload = {
       _token: csrf,
       payment_date: (dateInput.value || '').trim(),
@@ -601,7 +616,7 @@
       owner_id: verifiedOwner.owner_id,
       owner_nic: verifiedOwner.nic_number,
       vehicle_id: selectedVehicle.vehicle_id,
-      payment_method: methodSelect.value,
+      payment_method: method ? method.value : '',
       receipt_no: (receiptInput.value || '').trim().toUpperCase(),
       amount: parseFloat(amountInput.value || defaultAmount)
     };
@@ -651,7 +666,8 @@
     dateInput.value = defaultDate;
     nicInput.value = '';
     receiptInput.value = '';
-    methodSelect.value = '';
+    methodRadios.forEach(function (r) { r.checked = false; });
+    methodGroup.classList.remove('is-bad');
     amountInput.value = defaultAmount;
     showBox(nicError, '');
     clearLookupResults();

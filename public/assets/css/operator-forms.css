@@ -1379,3 +1379,22 @@ body.modal-open {
 .mp-cal-legend { display: flex; gap: 12px; margin-top: 8px; font-size: 10.5px; color: #6b7a90; }
 .mp-cal-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .mp-cal-legend .lg-sel { background: #0b3d6b; } .mp-cal-legend .lg-paid { background: #1fa45a; } .mp-cal-legend .lg-off { background: #fff; border: 1px solid #b8c2cf; }
+
+/* Payment method cards (radio buttons) beside the month calendar */
+.mp-pay-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mp-method { border: 0; margin: 0; padding: 0; min-width: 0; }
+.mp-method legend { padding: 0; margin-bottom: 6px; font-size: 11.5px; font-weight: 700; color: var(--ink); }
+.mp-method .req { color: #e5484d; }
+.mp-method-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mp-method-card { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px; border: 1.5px solid #d7dfe9; border-radius: 12px; background: #fff; cursor: pointer; transition: border-color .15s, background .15s; }
+.mp-method-card input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.mp-method-ico { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: #eef2f7; color: #55657a; }
+.mp-method-ico svg { width: 20px; height: 20px; }
+.mp-method-name { font-size: 13px; font-weight: 700; color: var(--navy); }
+.mp-method-dot { position: absolute; top: 14px; right: 14px; width: 18px; height: 18px; border: 1.5px solid #b8c2cf; border-radius: 50%; background: #fff; }
+.mp-method-card:hover { border-color: #0b3d6b; }
+.mp-method-card:has(input:checked) { border-color: #0b3d6b; background: #e8f1fb; }
+.mp-method-card input:checked ~ .mp-method-ico { background: #0b3d6b; color: #fff; }
+.mp-method-card input:checked ~ .mp-method-dot { border: 5.5px solid #0b3d6b; }
+.mp-method-card:has(input:focus-visible) { box-shadow: 0 0 0 3px rgba(11, 120, 193, 0.25); }
+.mp-method.is-bad .mp-method-card { border-color: #e0584a; background: #fff7f6; }

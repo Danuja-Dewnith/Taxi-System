@@ -488,7 +488,7 @@ class OperatorController extends Controller
                 return;
             }
             if ($nic !== '' && !$this->isValidNicOrPassport($nic)) {
-                $this->json(['error' => 'Passenger ' . $row . ': NIC / passport number is not valid. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.'], 422);
+                $this->json(['error' => 'Passenger ' . $row . ': NIC / passport number is not valid. Check it against the document. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.'], 422);
                 return;
             }
             $key = mb_strtolower($name) . '|' . $nic;
@@ -1663,13 +1663,18 @@ class OperatorController extends Controller
     }
 
     /**
-     * Passenger ID: a Sri Lankan NIC, or a passport number of 6-9 letters/digits with at least one digit,
-     * but not digits + V/X, which is a mistyped NIC (9 is the ICAO 9303 maximum). Keep in step with isValidId() in operator-pax-bill.js.
+     * Passenger ID, either type in the same box. Keep in step with isValidId() in operator-pax-bill.js.
+     *  - Sri Lankan NIC: birth year + day of year (001-366, or 501-866 for women) + serial, old (V/X) or 12-digit format.
+     *  - Passport of any country: 6-9 letters/digits (ICAO Doc 9303 allows at most 9). Digits + V/X is refused
+     *    because it is a mistyped NIC; German numbers may have no digits at all.
      */
     private function isValidNicOrPassport(string $id): bool
     {
-        return $this->nicError($id) === null
-            || preg_match('/^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/D', $id) === 1;
+        $day = '(?!000|500)(?:[0-2]\d\d|3[0-5]\d|36[0-6]|[5-7]\d\d|8[0-5]\d|86[0-6])';
+        return preg_match('/^\d{2}' . $day . '\d{4}[VX]$/D', $id) === 1
+            || preg_match('/^(?:19\d\d|20[0-2]\d)' . $day . '\d{5}$/D', $id) === 1
+            || preg_match('/^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/D', $id) === 1
+            || preg_match('/^[CFGHJKLMNPRTVWXYZ]{9}$/D', $id) === 1;
     }
 
     /**

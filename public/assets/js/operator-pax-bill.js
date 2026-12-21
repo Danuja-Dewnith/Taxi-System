@@ -235,15 +235,18 @@
     return input;
   }
 
-  var ID_HINT = 'NIC / passport number is not valid. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.';
+  var ID_HINT = 'NIC / passport number is not valid. Check it against the document. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.';
 
   function cleanId(value) {
     return value.replace(/[\s-]+/g, '').toUpperCase();
   }
 
-  // Sri Lankan NIC or passport number (the server applies the same rule)
+  // Sri Lankan NIC or passport of any country; same rule as isValidNicOrPassport() on the server
   function isValidId(id) {
-    return /^(\d{9}[VX]|\d{12})$/.test(id) || /^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/.test(id);
+    return /^\d{2}(?!000|500)(?:[0-2]\d\d|3[0-5]\d|36[0-6]|[5-7]\d\d|8[0-5]\d|86[0-6])\d{4}[VX]$/.test(id) ||
+      /^(?:19\d\d|20[0-2]\d)(?!000|500)(?:[0-2]\d\d|3[0-5]\d|36[0-6]|[5-7]\d\d|8[0-5]\d|86[0-6])\d{5}$/.test(id) ||
+      /^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/.test(id) ||
+      /^[CFGHJKLMNPRTVWXYZ]{9}$/.test(id);
   }
 
   function addPassenger(focus) {

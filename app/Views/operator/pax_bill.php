@@ -434,7 +434,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     <span class="step">02</span>
                     <div class="grow">
                         <h3>Passengers</h3>
-                        <p>Add every passenger travelling on this bill (up to <?= (int) $pricing['maxPassengers'] ?>). NIC or passport number is optional.</p>
+                        <p>Add every passenger travelling on this bill (up to <?= (int) $pricing['maxPassengers'] ?>). Sri Lankan NIC or any passport number can be entered in the same box (optional).</p>
                     </div>
                     <span class="pill-tag" id="pbPaxCount">1 Passenger</span>
                 </header>

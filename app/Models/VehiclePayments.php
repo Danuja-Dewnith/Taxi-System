@@ -14,6 +14,15 @@ class VehiclePayments extends Model
     protected static string $table = 'payments';
     protected static string $primaryKey = 'payment_id';
 
+    /** Counter payment methods an operator can record (stored value => label). */
+    public const MANUAL_METHODS = [
+        'MANUAL_CASH' => 'Manual Cash',
+        'MANUAL_CARD' => 'Manual Card',
+    ];
+
+    /** Value saved for counter payments before cash and card were separated. */
+    private const LEGACY_MANUAL = 'MANUAL';
+
     /** @var array<int, string> */
     protected static array $fillable = [
         'reference',
@@ -33,6 +42,28 @@ class VehiclePayments extends Model
         'payment_method',
         'paid_at',
     ];
+
+    /**
+     * Payment category: `online`, `manual_cash`, `manual_card`, or `manual` for old
+     * counter payments whose cash/card split was never recorded.
+     */
+    public static function methodKey(?string $method): string
+    {
+        $code = strtoupper(trim((string) $method));
+        if ($code === self::LEGACY_MANUAL || isset(self::MANUAL_METHODS[$code])) {
+            return strtolower($code);
+        }
+        return 'online';
+    }
+
+    public static function methodLabel(?string $method): string
+    {
+        $key = self::methodKey($method);
+        if ($key === 'online') {
+            return 'Online';
+        }
+        return self::MANUAL_METHODS[strtoupper($key)] ?? 'Manual';
+    }
 
     /**
      * @return array<string, mixed>|null
@@ -130,7 +161,7 @@ class VehiclePayments extends Model
     public static function recentManual(int $limit = 30): array
     {
         return self::query()
-            ->where('payment_method', 'MANUAL')
+            ->whereIn('payment_method', array_merge([self::LEGACY_MANUAL], array_keys(self::MANUAL_METHODS)))
             ->orderBy('payment_id', 'DESC')
             ->limit($limit)
             ->get();

@@ -436,7 +436,7 @@ class OperatorController extends Controller
         }
         if ($specialRequest) {
             if (!in_array($capacity, BillPricing::CAPACITIES, true)) {
-                $this->json(['error' => 'Please select a capacity (F0 - F3) for this special request.'], 422);
+                $this->json(['error' => 'Please select a category (F0 - F3) for this special request.'], 422);
                 return;
             }
         } elseif (!in_array($capacity, BillPricing::CAPACITIES, true)) {
@@ -451,7 +451,7 @@ class OperatorController extends Controller
             return;
         }
         if (!is_numeric($extMilesRaw) || (float) $extMilesRaw < 0 || (float) $extMilesRaw > BillPricing::MAX_EXTRA_MILES) {
-            $this->json(['error' => 'Extra miles must be a number from 0 to ' . (int) BillPricing::MAX_EXTRA_MILES . '.'], 422);
+            $this->json(['error' => 'Extra KM must be a number from 0 to ' . (int) BillPricing::MAX_EXTRA_MILES . '.'], 422);
             return;
         }
         if (!is_numeric($bagsRaw) || (int) $bagsRaw != $bagsRaw || (int) $bagsRaw < 0 || (int) $bagsRaw > BillPricing::MAX_BAGS) {
@@ -481,14 +481,14 @@ class OperatorController extends Controller
                 return;
             }
             $name = trim((string) preg_replace('/\s+/u', ' ', (string) ($p['name'] ?? '')));
-            $nic = strtoupper(trim((string) ($p['nic'] ?? '')));
+            $nic = strtoupper((string) preg_replace('/[\s\-]+/', '', (string) ($p['nic'] ?? '')));
 
             if ($name === '' || mb_strlen($name) < 2 || mb_strlen($name) > 100 || preg_match("/^[\\p{L}][\\p{L} .'\\-]*$/u", $name) !== 1) {
                 $this->json(['error' => 'Passenger ' . $row . ': enter a valid name (2-100 letters).'], 422);
                 return;
             }
-            if ($nic !== '' && preg_match('/^[A-Z0-9\-]{4,20}$/', $nic) !== 1) {
-                $this->json(['error' => 'Passenger ' . $row . ': NIC / passport must be 4-20 letters or digits.'], 422);
+            if ($nic !== '' && !$this->isValidNicOrPassport($nic)) {
+                $this->json(['error' => 'Passenger ' . $row . ': NIC / passport number is not valid. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.'], 422);
                 return;
             }
             $key = mb_strtolower($name) . '|' . $nic;
@@ -1062,13 +1062,14 @@ class OperatorController extends Controller
         $driverAddress = trim((string) ($_POST['driver_address'] ?? ''));
         $driverStatus = $this->parseEntityStatus((string) ($_POST['driver_status'] ?? 'active'));
 
-        // Step 3: Vehicle + Auto Turn inputs
+        // Step 3: Vehicle + Turn inputs (blank turn_no = assign the next number)
         $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? '')));
         $rfidUid = strtoupper(trim((string) ($_POST['rfid_uid'] ?? '')));
         $postedTypeId = (int) ($_POST['vehicle_type_id'] ?? 0);
         $acType = strtoupper(trim((string) ($_POST['actype'] ?? '')));
         $area = strtoupper(trim((string) ($_POST['area'] ?? '')));
         $regDate = trim((string) ($_POST['registration_date'] ?? ''));
+        $turnNoInput = is_string($_POST['turn_no'] ?? null) ? strtoupper(trim($_POST['turn_no'])) : '';
         $turnName = trim((string) ($_POST['turn_name'] ?? ''));
         $remark = trim((string) ($_POST['remark'] ?? ''));
         $activeRaw = strtolower(trim((string) ($_POST['is_active'] ?? '1')));
@@ -1094,6 +1095,7 @@ class OperatorController extends Controller
             'area' => $area,
             'registration_date' => $regDate,
             'is_active' => $vehicleStatus === 'active' ? '1' : '0',
+            'turn_no' => $turnNoInput,
             'turn_name' => $turnName,
             'remark' => $remark,
         ];
@@ -1124,7 +1126,10 @@ class OperatorController extends Controller
 
         // Validate Step 3 (Vehicle & Turn)
         if ($plate === '' || $postedTypeId <= 0 || $regDate === '' || $turnName === '') {
-            $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Registration Number, Vehicle Capacity, Registration Date, and Turn Name are required.');
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Registration Number, Vehicle Category, Registration Date, and Turn Name are required.');
+        }
+        if ($turnNoInput !== '' && (preg_match('/^T?\d{1,4}$/', $turnNoInput) !== 1 || Turn::parseTurnNumber($turnNoInput) < 1)) {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Existing Turn No must be a number from 1 to 9999 (e.g. T0012 or 12).');
         }
         if (strlen($turnName) > 150) {
             $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Turn Name must be 150 characters or fewer.');
@@ -1153,9 +1158,18 @@ class OperatorController extends Controller
 
             $vehicleType = VehicleType::findById($postedTypeId);
             if ($vehicleType === null || (int) ($vehicleType['is_active'] ?? 0) !== 1) {
-                $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Please select a valid Vehicle Capacity from the master list.');
+                $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Please select a valid Vehicle Category from the master list.');
             }
             $vehicleTypeId = (int) $vehicleType['vehicle_type_id'];
+
+            // An existing turn number may be reused only while no other vehicle holds it
+            $existingTurn = $turnNoInput !== '' ? Turn::findByTurnNo($turnNoInput) : null;
+            if ($existingTurn !== null) {
+                $holder = Vehicle::otherVehicleForTurn((int) $existingTurn['turn_id']);
+                if ($holder !== null) {
+                    $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Turn ' . Turn::formatTurnNo($turnNoInput) . ' is already assigned to vehicle ' . (string) ($holder['registration_no'] ?? '') . '.');
+                }
+            }
 
             $pdo = Database::connection();
             if ($pdo === null) {
@@ -1218,16 +1232,22 @@ class OperatorController extends Controller
                     'last_login' => null,
                 ]);
 
-                // 3. Auto-assign Turn Number (current max turn_no + 1, stored as T0001)
-                $assignedTurnNo = Turn::nextTurnNo();
+                // 3. Turn Number: the owner's existing one, or the next number (max + 1), stored as T0001
+                $assignedTurnNo = $turnNoInput !== '' ? Turn::parseTurnNumber($turnNoInput) : Turn::nextTurnNo();
                 $assignedTurnCode = Turn::formatTurnNo($assignedTurnNo);
-                $turnId = Turn::createTurn([
+                $turnPayload = [
                     'turn_no' => $assignedTurnCode,
                     'turn_name' => substr($turnName, 0, 150),
                     'is_active' => 1,
-                ]);
+                ];
+                if ($existingTurn !== null) {
+                    $turnId = (int) $existingTurn['turn_id'];
+                    Turn::updateTurn($turnId, $turnPayload);
+                } else {
+                    $turnId = Turn::createTurn($turnPayload);
+                }
 
-                // 4. Vehicle linked to Owner, Driver, and newly created Turn
+                // 4. Vehicle linked to Owner, Driver, and Turn
                 $vehiclePayload = [
                     'owner_id' => $ownerId,
                     'driver_id' => $driverId,
@@ -1368,7 +1388,7 @@ class OperatorController extends Controller
             $this->redirect($back, 'error', 'Driver: ' . $err);
         }
         if ($plate === '' || $typeId <= 0) {
-            $this->redirect($back, 'error', 'Vehicle: Registration Number and Vehicle Capacity are required.');
+            $this->redirect($back, 'error', 'Vehicle: Registration Number and Vehicle Category are required.');
         }
         if (!in_array($acType, ['AC', 'NON-AC'], true)) {
             $this->redirect($back, 'error', 'Vehicle: AC Type must be AC or NON-AC.');
@@ -1643,6 +1663,16 @@ class OperatorController extends Controller
     }
 
     /**
+     * Passenger ID: a Sri Lankan NIC, or a passport number of 6-9 letters/digits with at least one digit,
+     * but not digits + V/X, which is a mistyped NIC (9 is the ICAO 9303 maximum). Keep in step with isValidId() in operator-pax-bill.js.
+     */
+    private function isValidNicOrPassport(string $id): bool
+    {
+        return $this->nicError($id) === null
+            || preg_match('/^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/D', $id) === 1;
+    }
+
+    /**
      * Validates a number already passed through formatSriLankaPhone(): "+" followed by digits (spaces allowed).
      * Sri Lankan numbers (+94) must have exactly 9 digits after the country code; other countries 8-15 digits.
      */
@@ -1748,7 +1778,7 @@ class OperatorController extends Controller
                 return 'That turn number already exists. Pick it from the list or use a new number.';
             }
             if (stripos($msg, 'uq_vehicle_type') !== false) {
-                return 'That vehicle type and capacity combination already exists.';
+                return 'That vehicle type and category combination already exists.';
             }
             return 'A duplicate unique value (NIC, username, or registration number) already exists.';
         }
@@ -1800,7 +1830,10 @@ class OperatorController extends Controller
             'pending' => 0,
             'failed' => 0,
             'collected' => 0.0,
-            'manual_count' => 0,
+            'online' => 0,
+            'manual_cash' => 0,
+            'manual_card' => 0,
+            'manual' => 0,
         ];
         try {
             if (VehiclePayments::isAvailable()) {
@@ -1816,9 +1849,7 @@ class OperatorController extends Controller
                     } else {
                         $stats['failed']++;
                     }
-                    if (strtoupper(trim((string) ($p['payment_method'] ?? ''))) === 'MANUAL') {
-                        $stats['manual_count']++;
-                    }
+                    $stats[VehiclePayments::methodKey($p['payment_method'] ?? null)]++;
                 }
             }
         } catch (PDOException|RuntimeException $e) {
@@ -1965,6 +1996,7 @@ class OperatorController extends Controller
         $ownerNic = $paymentHelper->normalizeNic((string) ($body['owner_nic'] ?? ''));
         $vehicleId = isset($body['vehicle_id']) && is_numeric($body['vehicle_id']) ? (int) $body['vehicle_id'] : 0;
         $receiptNo = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($body['receipt_no'] ?? ''))) ?? '');
+        $paymentMethod = is_string($body['payment_method'] ?? null) ? strtoupper(trim($body['payment_method'])) : '';
         $amountRaw = $body['amount'] ?? DriverPayment::MONTHLY_FEE;
         $amount = is_numeric($amountRaw) ? round((float) $amountRaw, 2) : 0.0;
         $billingMonthRaw = isset($body['billing_month']) && is_string($body['billing_month']) ? trim($body['billing_month']) : '';
@@ -1988,6 +2020,11 @@ class OperatorController extends Controller
 
         if ($vehicleId <= 0) {
             $this->json(['error' => 'Please select a vehicle for this payment.'], 422);
+            return;
+        }
+
+        if (!isset(VehiclePayments::MANUAL_METHODS[$paymentMethod])) {
+            $this->json(['error' => 'Please select the payment method (Manual Cash or Manual Card).'], 422);
             return;
         }
 
@@ -2042,7 +2079,7 @@ class OperatorController extends Controller
                 'amount' => $amount,
                 'currency' => 'LKR',
                 'status' => 'success',
-                'payment_method' => 'MANUAL',
+                'payment_method' => $paymentMethod,
                 'paid_at' => $paidAt,
             ];
 
@@ -2092,7 +2129,7 @@ class OperatorController extends Controller
                     'valid_from' => $validFrom,
                     'valid_until' => $validUntil,
                     'amount' => $amount,
-                    'payment_method' => 'MANUAL',
+                    'payment_method' => $paymentMethod,
                 ]
             );
 

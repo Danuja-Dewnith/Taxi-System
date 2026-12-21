@@ -109,7 +109,7 @@ $extDrops = (int) ($bill['extDrops'] ?? 0);
             <div><small>Payment type</small><strong><?= $e((string) ($bill['BillType'] ?? '')) ?></strong></div>
             <div><small>Turn</small><strong><?= $e($turnLabel !== '' ? $turnLabel : 'Not assigned') ?></strong></div>
             <div><small>Extra drops</small><strong><?= $e($extDrops) ?></strong></div>
-            <div><small>Extra miles</small><strong><?= $e(rtrim(rtrim(number_format($extMiles, 2, '.', ''), '0'), '.') ?: '0') ?></strong></div>
+            <div><small>Extra KM</small><strong><?= $e(rtrim(rtrim(number_format($extMiles, 2, '.', ''), '0'), '.') ?: '0') ?></strong></div>
             <div><small>Bags</small><strong><?= $e((int) ($bill['NoOfBages'] ?? 0)) ?></strong></div>
             <div><small>Passengers</small><strong><?= $e((int) ($bill['NoOfPassenger'] ?? count($passengers))) ?></strong></div>
         </div>

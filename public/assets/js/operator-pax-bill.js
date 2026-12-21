@@ -153,11 +153,11 @@
     }
     if (capacityHint) {
       if (isSpecial) {
-        capacityHint.textContent = 'Special request enabled — choose the required vehicle capacity.';
+        capacityHint.textContent = 'Special request enabled — choose the required vehicle category.';
       } else if (nextVehicle) {
         capacityHint.textContent = 'Auto-set from ' + (nextVehicle.turn_no || 'next turn') + ' (' + validCap(nextVehicle.capacity) + '). Tick Special Request to change.';
       } else {
-        capacityHint.textContent = 'No active vehicle in queue. Tick Special Request to choose a capacity.';
+        capacityHint.textContent = 'No active vehicle in queue. Tick Special Request to choose a category.';
       }
     }
     recalc();
@@ -235,6 +235,17 @@
     return input;
   }
 
+  var ID_HINT = 'NIC / passport number is not valid. NIC: 9 digits + V or X, or 12 digits. Passport: 6-9 letters and digits.';
+
+  function cleanId(value) {
+    return value.replace(/[\s-]+/g, '').toUpperCase();
+  }
+
+  // Sri Lankan NIC or passport number (the server applies the same rule)
+  function isValidId(id) {
+    return /^(\d{9}[VX]|\d{12})$/.test(id) || /^(?!\d+[VX]$)(?=.*\d)[A-Z0-9]{6,9}$/.test(id);
+  }
+
   function addPassenger(focus) {
     var rowsNow = paxList.children.length;
     if (rowsNow >= MAX_PAX) return;
@@ -248,6 +259,13 @@
     var nameInput = makeInput('name', 'e.g. John Smith', 'Passenger full name', 100);
     var nicInput = makeInput('nic', 'e.g. 956123456V or P8812341', 'NIC or passport number', 20);
     nicInput.addEventListener('input', function () { nicInput.value = nicInput.value.toUpperCase(); });
+    nicInput.addEventListener('change', function () {
+      nicInput.value = cleanId(nicInput.value);
+      var bad = nicInput.value !== '' && !isValidId(nicInput.value);
+      nicInput.classList.toggle('bad', bad);
+      if (bad) showError('Passenger ' + row.querySelector('.pb-no').textContent + ': ' + ID_HINT);
+      else hideError();
+    });
 
     [nameInput, nicInput].forEach(function (input) {
       input.addEventListener('input', function () { input.classList.remove('bad'); });
@@ -319,7 +337,7 @@
     var parts = ['Fare ' + base.toLocaleString('en-US')];
     if (f3) parts.push('F3 +' + f3.toLocaleString('en-US'));
     if (d) parts.push('drops +' + d.toLocaleString('en-US'));
-    if (m) parts.push('miles +' + m.toLocaleString('en-US'));
+    if (m) parts.push('km +' + m.toLocaleString('en-US'));
     totalEl.textContent = money(total);
     breakdownEl.textContent = parts.join('  ·  ');
     return total;
@@ -366,16 +384,17 @@
   function collect() {
     var passengers = [];
     var firstBad = null;
-    Array.prototype.forEach.call(paxList.children, function (row) {
+    var badMessage = '';
+    Array.prototype.forEach.call(paxList.children, function (row, i) {
       var nameInput = row.querySelector('input[name="name"]');
       var nicInput = row.querySelector('input[name="nic"]');
       var name = nameInput.value.replace(/\s+/g, ' ').trim();
-      var nic = nicInput.value.trim().toUpperCase();
-      if (name.length < 2 && !firstBad) { firstBad = nameInput; }
-      if (nic && !/^[A-Z0-9-]{4,20}$/.test(nic) && !firstBad) { firstBad = nicInput; }
+      var nic = cleanId(nicInput.value);
+      if (name.length < 2 && !firstBad) { firstBad = nameInput; badMessage = 'Passenger ' + (i + 1) + ': enter a name (2+ letters).'; }
+      if (nic && !isValidId(nic) && !firstBad) { firstBad = nicInput; badMessage = 'Passenger ' + (i + 1) + ': ' + ID_HINT; }
       passengers.push({ name: name, nic: nic });
     });
-    return { passengers: passengers, firstBad: firstBad };
+    return { passengers: passengers, firstBad: firstBad, badMessage: badMessage };
   }
 
   // ---- submit ---------------------------------------------------------------
@@ -387,7 +406,7 @@
     if (data.firstBad) {
       data.firstBad.classList.add('bad');
       data.firstBad.focus();
-      showError('Check the highlighted passenger: a name (2+ letters) is required, and NIC / passport must be 4-20 letters or digits.');
+      showError(data.badMessage);
       return;
     }
 

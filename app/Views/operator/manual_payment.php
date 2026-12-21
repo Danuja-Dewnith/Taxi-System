@@ -10,7 +10,7 @@
  * @var string $defaultDate
  * @var float $defaultAmount
  * @var array<int, array<string, mixed>> $allPayments
- * @var array{total: int, success: int, pending: int, failed: int, collected: float, manual_count: int} $paymentStats
+ * @var array{total: int, success: int, pending: int, failed: int, collected: float, online: int, manual_cash: int, manual_card: int, manual: int} $paymentStats
  * @var bool $openCreate
  * @var string $csrfToken
  * @var array{type: string, message: string}|null $flash
@@ -30,7 +30,7 @@ $activeNav = $activeNav ?? 'manual_payment';
 $defaultDate = $defaultDate ?? date('Y-m-d');
 $defaultAmount = (float) ($defaultAmount ?? 4000.00);
 $allPayments = $allPayments ?? [];
-$paymentStats = $paymentStats ?? ['total' => 0, 'success' => 0, 'pending' => 0, 'failed' => 0, 'collected' => 0.0, 'manual_count' => 0];
+$paymentStats = $paymentStats ?? ['total' => 0, 'success' => 0, 'pending' => 0, 'failed' => 0, 'collected' => 0.0, 'online' => 0, 'manual_cash' => 0, 'manual_card' => 0, 'manual' => 0];
 $openCreate = !empty($openCreate);
 
 $icons = [
@@ -127,7 +127,7 @@ $statusBadge = static function (string $status): array {
                     <div>
                         <small>Total Payments</small>
                         <strong><?= (int) $paymentStats['total'] ?></strong>
-                        <span class="sub blue"><?= (int) $paymentStats['manual_count'] ?> manual counter</span>
+                        <span class="sub blue"><?= (int) $paymentStats['online'] ?> online · <?= (int) $paymentStats['manual_cash'] ?> cash · <?= (int) $paymentStats['manual_card'] ?> card<?= $paymentStats['manual'] > 0 ? ' · ' . (int) $paymentStats['manual'] . ' manual' : '' ?></span>
                     </div>
                     <span class="tile tone-blue"><?= $icon('bill') ?></span>
                 </article>
@@ -183,8 +183,12 @@ $statusBadge = static function (string $status): array {
                         </select>
                         <select id="filterMethod" aria-label="Filter by payment method">
                             <option value="">All Methods</option>
-                            <option value="manual">Manual</option>
-                            <option value="online">Online / PayHere</option>
+                            <option value="online">Online</option>
+                            <option value="manual_cash">Manual Cash</option>
+                            <option value="manual_card">Manual Card</option>
+                            <?php if ($paymentStats['manual'] > 0): ?>
+                                <option value="manual">Manual (cash/card not recorded)</option>
+                            <?php endif; ?>
                         </select>
                         <button type="button" class="btn-line" id="btnClearFilters" style="height:32px;padding:0 12px;font-size:11.5px">Clear</button>
                     </div>
@@ -227,10 +231,8 @@ $statusBadge = static function (string $status): array {
                                         : '—';
                                     $paidRaw = (string) ($p['paid_at'] ?? $p['created_at'] ?? '');
                                     $paidTs = $paidRaw !== '' ? strtotime($paidRaw) : false;
-                                    $rawMethod = trim((string) ($p['payment_method'] ?? ''));
-                                    $isManual = strtoupper($rawMethod) === 'MANUAL';
-                                    $methodKey = $isManual ? 'manual' : 'online';
-                                    $methodLabel = $isManual ? 'MANUAL' : ($rawMethod !== '' ? $rawMethod : 'Online');
+                                    $methodKey = \App\Models\VehiclePayments::methodKey($p['payment_method'] ?? null);
+                                    $methodLabel = \App\Models\VehiclePayments::methodLabel($p['payment_method'] ?? null);
                                     $stKey = strtolower(trim((string) ($p['status'] ?? 'pending')));
                                     [$chipCls, $chipLabel] = $statusBadge($stKey);
                                     ?>
@@ -248,7 +250,7 @@ $statusBadge = static function (string $status): array {
                                         <td><span class="plate-pill"><?= $e($vehNo) ?></span></td>
                                         <td class="muted"><?= $e($cycle) ?></td>
                                         <td class="muted"><?= $e($paidTs !== false ? date('d M Y, g:i A', $paidTs) : $paidRaw) ?></td>
-                                        <td><span class="chip <?= $isManual ? 'pax' : 'reg' ?>"><?= $e($methodLabel) ?></span></td>
+                                        <td><span class="chip <?= $methodKey === 'online' ? 'reg' : 'pax' ?>"><?= $e($methodLabel) ?></span></td>
                                         <td class="r amount">LKR <?= number_format((float) ($p['amount'] ?? 0), 2) ?></td>
                                         <td><span class="chip <?= $chipCls ?>"><?= $e($chipLabel) ?></span></td>
                                         <td class="r">
@@ -444,6 +446,16 @@ $statusBadge = static function (string $status): array {
                         <span class="cycle-preview-pill" id="monthCyclePill">—</span>
                     </div>
 
+                    <div class="field">
+                        <label class="lbl" for="mpMethod">Payment Method <span class="req">*</span></label>
+                        <select id="mpMethod" name="payment_method" required>
+                            <option value="">Select cash or card...</option>
+                            <?php foreach (\App\Models\VehiclePayments::MANUAL_METHODS as $mCode => $mLabel): ?>
+                                <option value="<?= $e($mCode) ?>"><?= $e($mLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+
                     <div class="field mono-in">
                         <label class="lbl" for="mpReceiptNo">Receipt No <span class="req">*</span></label>
                         <input type="text" id="mpReceiptNo" name="receipt_no" placeholder="e.g. RCP-2026-001" maxlength="40" autocomplete="off" required>
@@ -506,7 +518,7 @@ $statusBadge = static function (string $status): array {
                     <strong class="mono" id="cmOwnerNic">—</strong>
                 </div>
                 <div class="confirm-row">
-                    <span>Vehicle Type &amp; Capacity</span>
+                    <span>Vehicle Type &amp; Category</span>
                     <strong id="cmVehicleType">—</strong>
                 </div>
                 <div class="confirm-row">
@@ -523,7 +535,7 @@ $statusBadge = static function (string $status): array {
                 </div>
                 <div class="confirm-row">
                     <span>Payment Method</span>
-                    <strong>MANUAL (Counter)</strong>
+                    <strong id="cmMethod">—</strong>
                 </div>
                 <div class="confirm-row">
                     <span>Recorded By</span>

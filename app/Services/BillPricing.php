@@ -8,7 +8,7 @@ namespace App\Services;
  * Passenger bill price calculation (server side is the single source of truth;
  * the pop-up only shows a live preview using the same numbers).
  *
- *   total = base fare + F3 capacity surcharge + extra drops x rate + extra miles x rate
+ *   total = base fare + F3 capacity surcharge + extra drops x rate + extra km x rate
  *
  * Base fare is the destination's `acprice` for an AC taxi, or `price` for a non-AC taxi.
  * The three constants below come from the price-calculation flowchart; if the supervisor
@@ -22,7 +22,7 @@ final class BillPricing
 
     public const CAPACITIES = ['F0', 'F1', 'F2', 'F3'];
     public const AC_TYPES = ['AC', 'NON-AC'];
-    public const BILL_TYPES = ['CASH', 'CARD', 'VOUCHER'];
+    public const BILL_TYPES = ['CASH', 'CARD'];
 
     public const MAX_PASSENGERS = 8;
     public const MAX_EXTRA_DROPS = 20;

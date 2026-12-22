@@ -40,6 +40,7 @@ USE `taxi_f`;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS `settings`;
 DROP TABLE IF EXISTS `user_activity_log`;
 DROP TABLE IF EXISTS `shift_operator`;
 DROP TABLE IF EXISTS `shift_sale`;
@@ -72,11 +73,12 @@ SET FOREIGN_KEY_CHECKS = 1;
 CREATE TABLE `owner` (
     `owner_id`   INT                                 NOT NULL AUTO_INCREMENT,
     `name`       VARCHAR(150)                        NOT NULL,
-    `nic_number` VARCHAR(20)                         NOT NULL,
+    `nic_number` VARCHAR(160)                        NOT NULL,
     `address`    VARCHAR(255)                        NOT NULL,
     `contact`    VARCHAR(20)                         NOT NULL,
-    `contact2`   VARCHAR(20)                         DEFAULT NULL,
-    `status`     ENUM('active','inactive','suspended') NOT NULL DEFAULT 'active',
+    `contact2`    VARCHAR(20)                         DEFAULT NULL,
+    `monthly_fee` DECIMAL(10,2)                       DEFAULT NULL,
+    `status`      ENUM('active','inactive','suspended') NOT NULL DEFAULT 'active',
     `remark`     TEXT                                DEFAULT NULL,
     `created_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` DATETIME                            NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -94,7 +96,7 @@ CREATE TABLE `driver` (
     `driver_id`  INT                                 NOT NULL AUTO_INCREMENT,
     `owner_id`   INT                                 NOT NULL,
     `name`       VARCHAR(150)                        NOT NULL,
-    `nic_number` VARCHAR(20)                         NOT NULL,
+    `nic_number` VARCHAR(160)                        NOT NULL,
     `address`    VARCHAR(255)                        NOT NULL,
     `contact`    VARCHAR(20)                         NOT NULL,
     `contact2`   VARCHAR(20)                         DEFAULT NULL,
@@ -213,8 +215,9 @@ CREATE TABLE `vehicle_run_cycle` (
 -- ============================================================
 -- 8. USER ACCOUNT (Drivers & Owners)
 -- Stores portal login credentials for Drivers and Owners.
--- Same NIC is permitted in both `owner` and `driver` (owner-drivers
--- receive a distinct username prefix such as DRV-<NIC> / OWN-<NIC>).
+-- Initial usernames use non-sensitive IDs (`OWN-00001` / `DRV-00001`) so
+-- plaintext NICs are never stored in `user_account.username`. Drivers and
+-- owners can still sign in using their NIC (verified via HMAC-SHA-512).
 -- ============================================================
 
 CREATE TABLE `user_account` (
@@ -314,7 +317,7 @@ CREATE TABLE `billdetail` (
 CREATE TABLE `passenger` (
     `passenger_id`   INT          NOT NULL AUTO_INCREMENT,
     `passenger_name` VARCHAR(100) NOT NULL,
-    `nic_number`     VARCHAR(20)  DEFAULT NULL,
+    `nic_number`     VARCHAR(160) DEFAULT NULL,
     `refNo`          INT          NOT NULL,
     PRIMARY KEY (`passenger_id`),
     KEY `idx_passenger_refno` (`refNo`),
@@ -349,7 +352,7 @@ CREATE TABLE `payments` (
     `account_role`        VARCHAR(20)   NOT NULL DEFAULT 'driver',
     `owner_id`            INT           DEFAULT NULL,
     `vehicle_id`          INT           DEFAULT NULL,
-    `payer_nic`           VARCHAR(20)   NOT NULL,
+    `payer_nic`           VARCHAR(160)  NOT NULL,
     `payer_name`          VARCHAR(150)  NOT NULL,
     `vehicle_no`          VARCHAR(50)   DEFAULT NULL,
     `valid_from`          DATE          NOT NULL,
@@ -562,7 +565,23 @@ CREATE TABLE `shift_operator` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
+-- 18B. SYSTEM SETTINGS (PAX Billing Rates & Limits)
+-- ============================================================
+
+CREATE TABLE `settings` (
+    `id`        INT          NOT NULL AUTO_INCREMENT,
+    `parameter` VARCHAR(100) NOT NULL,
+    `value`     VARCHAR(255) NOT NULL,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_settings_parameter` (`parameter`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
 -- 19. SEED DATA
+-- NOTE: After importing this file on a fresh environment, run
+--       `php scripts/migrate-nics.php`
+-- so all seeded NIC/Passport rows are hashed with this server's
+-- unique `.env` `NIC_HASH_KEY` (HMAC-SHA-512).
 -- ============================================================
 
 -- 19.1 Owners
@@ -645,11 +664,11 @@ INSERT INTO `user_account` (
 ) VALUES
     (1, 'kamal',        '$6$rounds=100000$ZtMFB2k8YT.rVyAD$gjSAq9uduEylYbmf3v9wuuDnoiOzN63Dq8nWvfXHn/3.BYjPcWn9QyT9h2YwgyfzmKRiw.ljySeU/.YTyI/x/1', 'DRIVER', 1,    NULL, 1, 0, '2026-12-10 08:00:00'),
     (2, 'nimal',        '$6$rounds=100000$4qLNYzJxPsoapEpv$C608OkoRToIpEm8HasOnT21DC1Ef8hUugWxcKCmofcabDuJXVosEBfX2KjigU7rcCOJUUnTa9AX.JSH9h9MKA1', 'DRIVER', 2,    NULL, 1, 0, '2026-12-10 08:15:00'),
-    (3, '199012345678', '$6$rounds=100000$DsB/.R0L1Pl3NFQK$MA1wVPvIx6pSqL.hlxopj3dd.A2V9OFKkcaKDluHH1ZFnRN0oHhVx/BWsLCyfPygj2viPLNCd0WZ2xUMMcLq9.', 'DRIVER', 3,    NULL, 1, 1, NULL),
+    (3, 'DRV-00003',    '$6$rounds=100000$DsB/.R0L1Pl3NFQK$MA1wVPvIx6pSqL.hlxopj3dd.A2V9OFKkcaKDluHH1ZFnRN0oHhVx/BWsLCyfPygj2viPLNCd0WZ2xUMMcLq9.', 'DRIVER', 3,    NULL, 1, 1, NULL),
     (4, 'dinesh',       '$6$rounds=100000$bfizLmdOT.fgP3r5$WTpYJuEHl0H1OVCWzUZly5xkiWXW0AqJsDGSat54J6oaRmxICvCb7RfBAon/Ly1PJa8KlZPLa12Vr9NxRbkPd0', 'DRIVER', 4,    NULL, 1, 0, NULL),
     (5, 'sunil',        '$6$rounds=100000$kyYG3hncVCLpTc5t$MHtVfmZi4EHol3p4KC6pxrz8PXz/QVeWyKwytPn8mzEzzLMwGaeOByI.J8Rurrai7GVv/ufNG0KkoBWt6iKuH/', 'OWNER',  NULL, 1,    1, 0, '2026-12-10 08:30:00'),
     (6, 'rohan',        '$6$rounds=100000$ufGowQ91YE9bGBFt$xYQmBikfJTpDROx6mpBU6Pdt0l8dIyDspsDG1DODF58extjvTE1LBgFpMmO4VnqEWb/BqW4wf1XTUFyXLFAOu0', 'OWNER',  NULL, 2,    1, 0, '2026-12-10 08:45:00'),
-    (7, '198109803344', '$6$rounds=100000$I/BNabyKypaFa468$BNk3DtY8AfvoTXLG4wBI5wshbsyah7G6koE1857bwgMdjAM0LJ1KIWuoplEzqjNnvDQejN9bHfkIiZ8/Pk2z4.', 'OWNER',  NULL, 3,    1, 1, NULL),
+    (7, 'OWN-00003',    '$6$rounds=100000$I/BNabyKypaFa468$BNk3DtY8AfvoTXLG4wBI5wshbsyah7G6koE1857bwgMdjAM0LJ1KIWuoplEzqjNnvDQejN9bHfkIiZ8/Pk2z4.', 'OWNER',  NULL, 3,    1, 1, NULL),
     (8, 'mahesh',       '$6$rounds=100000$s7BFabIlpULIy9rm$TrQGFxLZMJUmMGYMCBjQExVzmbAkViOhTSHXX9tBpHN6bxRyi6d7pH7CIFCeW.f/4vNHyBmjkuDb34/LW8C22.', 'OWNER',  NULL, 4,    1, 0, NULL);
 
 -- 19.9 Sample Operational & Billing Rows
@@ -689,6 +708,15 @@ INSERT INTO `month_income` (`vehicle_id`, `amount`, `income_month`) VALUES
 INSERT INTO `monthlyincome` (`value`) VALUES
     (572000.00);
 
+INSERT INTO `settings` (`parameter`, `value`) VALUES
+    ('extra_drop_rate', '300.00'),
+    ('extra_km_rate',   '130.00'),
+    ('f3_surcharge',    '1000.00'),
+    ('max_passengers',  '8'),
+    ('max_extra_drops', '20'),
+    ('max_extra_km',    '500'),
+    ('max_bags',        '20');
+
 -- ============================================================
 -- 20. VERIFY TABLES & ROW COUNTS
 -- ============================================================
@@ -715,4 +743,5 @@ UNION ALL SELECT 'taxicomplaint_table', COUNT(*) FROM `taxicomplaint_table`
 UNION ALL SELECT 'shift_type', COUNT(*) FROM `shift_type`
 UNION ALL SELECT 'shift_sale', COUNT(*) FROM `shift_sale`
 UNION ALL SELECT 'shift_operator', COUNT(*) FROM `shift_operator`
-UNION ALL SELECT 'user_activity_log', COUNT(*) FROM `user_activity_log`;
+UNION ALL SELECT 'user_activity_log', COUNT(*) FROM `user_activity_log`
+UNION ALL SELECT 'settings', COUNT(*) FROM `settings`;

@@ -422,11 +422,9 @@ class AuthService
                         }
                     }
                     if ($account === null) {
-                        $nicStr = (string) ($driver['nic_number'] ?? '');
                         $candidates = array_values(array_unique(array_filter([
-                            $nicStr,
-                            $nicStr !== '' ? 'DRV-' . $nicStr : '',
                             $dId > 0 ? (string) $dId : '',
+                            $dId > 0 ? 'DRV-' . str_pad((string) $dId, 5, '0', STR_PAD_LEFT) : '',
                             $dId > 0 ? 'DRV' . str_pad((string) $dId, 3, '0', STR_PAD_LEFT) : '',
                         ])));
                         foreach ($candidates as $candidate) {
@@ -579,7 +577,8 @@ class AuthService
                 'username' => $accountUsername,
                 'driver_id' => $driverId,
                 'name' => $driverName,
-                'nic' => (string) ($driver['nic_number'] ?? ''),
+                'nic' => Security::displayNic($driver['nic_number'] ?? null, ''),
+                'nic_hash' => (string) ($driver['nic_number'] ?? ''),
                 'phone' => (string) ($driver['contact'] ?? ''),
                 'vehicle_no' => $vehicle !== null ? (string) ($vehicle['registration_no'] ?? '') : '',
                 'vehicle_type' => $vehicle !== null ? (string) ($vehicle['vehicle_type'] ?? '') : '',
@@ -624,9 +623,12 @@ class AuthService
             return $this->fail(422, 'New password and confirmation do not match.');
         }
 
-        $nic = strtoupper(trim((string) ($sessionUser['nic'] ?? '')));
-        if ($nic !== '' && strcasecmp($newPassword, $nic) === 0) {
+        $storedNic = (string) ($sessionUser['nic_hash'] ?? '');
+        if ($storedNic !== '' && Security::verifyNic($newPassword, $storedNic)) {
             return $this->fail(422, 'New password must be different from your NIC number.');
+        }
+        if ($storedNic !== '' && Security::verifyNic($cleanUsername, $storedNic)) {
+            return $this->fail(422, 'For your privacy, choose a username different from your NIC number (you can still sign in using your NIC).');
         }
 
         try {
@@ -650,7 +652,7 @@ class AuthService
             Security::auditLog('driver_first_login_completed', [
                 'user_id' => $userId,
                 'driver_id' => $sessionUser['driver_id'] ?? '',
-                'old_username' => $account['username'] ?? '',
+                'old_username' => Security::redactIfNic((string) ($account['username'] ?? '')),
                 'new_username' => $cleanUsername,
             ]);
             UserActivityLog::record([
@@ -739,11 +741,9 @@ class AuthService
                         }
                     }
                     if ($account === null) {
-                        $nicStr = (string) ($owner['nic_number'] ?? '');
                         $candidates = array_values(array_unique(array_filter([
-                            $nicStr,
-                            $nicStr !== '' ? 'OWN-' . $nicStr : '',
                             $oId > 0 ? (string) $oId : '',
+                            $oId > 0 ? 'OWN-' . str_pad((string) $oId, 5, '0', STR_PAD_LEFT) : '',
                             $oId > 0 ? 'OWN' . str_pad((string) $oId, 3, '0', STR_PAD_LEFT) : '',
                         ])));
                         foreach ($candidates as $candidate) {
@@ -863,7 +863,8 @@ class AuthService
                 'username' => $accountUsername,
                 'owner_id' => $ownerId,
                 'name' => $ownerName,
-                'nic' => (string) ($owner['nic_number'] ?? ''),
+                'nic' => Security::displayNic($owner['nic_number'] ?? null, ''),
+                'nic_hash' => (string) ($owner['nic_number'] ?? ''),
                 'phone' => (string) ($owner['contact'] ?? ''),
                 'access_level' => 'OWNER',
                 'must_change_credentials' => $mustChange,
@@ -905,9 +906,12 @@ class AuthService
             return $this->fail(422, 'New password and confirmation do not match.');
         }
 
-        $nic = strtoupper(trim((string) ($sessionUser['nic'] ?? '')));
-        if ($nic !== '' && strcasecmp($newPassword, $nic) === 0) {
+        $storedNic = (string) ($sessionUser['nic_hash'] ?? '');
+        if ($storedNic !== '' && Security::verifyNic($newPassword, $storedNic)) {
             return $this->fail(422, 'New password must be different from your NIC number.');
+        }
+        if ($storedNic !== '' && Security::verifyNic($cleanUsername, $storedNic)) {
+            return $this->fail(422, 'For your privacy, choose a username different from your NIC number (you can still sign in using your NIC).');
         }
 
         try {
@@ -931,7 +935,7 @@ class AuthService
             Security::auditLog('owner_first_login_completed', [
                 'user_id' => $userId,
                 'owner_id' => $sessionUser['owner_id'] ?? '',
-                'old_username' => $account['username'] ?? '',
+                'old_username' => Security::redactIfNic((string) ($account['username'] ?? '')),
                 'new_username' => $cleanUsername,
             ]);
             UserActivityLog::record([
@@ -978,8 +982,9 @@ class AuthService
     private function checkRateLimits(string $portal, string $identifier): ?array
     {
         $ip = Security::clientIp();
+        $rateId = hash('sha256', strtolower($identifier));
         $ipKey = 'login_ip:' . $portal . ':' . $ip;
-        $userKey = 'login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier);
+        $userKey = 'login_user:' . $portal . ':' . $ip . ':' . $rateId;
 
         $ipStatus = $this->rateLimiter->check($ipKey, self::IP_MAX_ATTEMPTS, self::WINDOW_SECONDS);
         $userStatus = $this->rateLimiter->check($userKey, self::USER_MAX_ATTEMPTS, self::WINDOW_SECONDS);
@@ -987,10 +992,11 @@ class AuthService
         if (!$ipStatus['allowed'] || !$userStatus['allowed']) {
             $retryAfter = max($ipStatus['retryAfter'], $userStatus['retryAfter']);
             $minutes = (int) ceil($retryAfter / 60);
+            $safeId = Security::redactIfNic($identifier);
 
             Security::auditLog('login_locked', [
                 'portal' => $portal,
-                'identifier' => strtolower($identifier),
+                'identifier' => strpos($safeId, '*') !== false ? $safeId : strtolower($safeId),
                 'retry_after' => $retryAfter,
             ]);
 
@@ -1006,17 +1012,21 @@ class AuthService
     private function recordFailure(string $portal, string $identifier, string $reason): void
     {
         $ip = Security::clientIp();
+        $rateId = hash('sha256', strtolower($identifier));
+        $safeId = Security::redactIfNic($identifier);
+        $logId = strpos($safeId, '*') !== false ? $safeId : strtolower($safeId);
+
         $this->rateLimiter->hit('login_ip:' . $portal . ':' . $ip, self::WINDOW_SECONDS);
-        $this->rateLimiter->hit('login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier), self::WINDOW_SECONDS);
+        $this->rateLimiter->hit('login_user:' . $portal . ':' . $ip . ':' . $rateId, self::WINDOW_SECONDS);
 
         Security::auditLog('login_failed', [
             'portal' => $portal,
-            'identifier' => strtolower($identifier),
+            'identifier' => $logId,
             'reason' => $reason,
         ]);
         UserActivityLog::record([
             'actor_type' => strtoupper($portal),
-            'actor_username' => strtolower($identifier),
+            'actor_username' => $logId,
             'action_type' => 'LOGIN',
             'module' => 'auth',
             'target_table' => $portal === 'admin' ? 'admin_user_account' : 'user_account',
@@ -1028,7 +1038,8 @@ class AuthService
     private function clearRateLimits(string $portal, string $identifier): void
     {
         $ip = Security::clientIp();
-        $this->rateLimiter->clear('login_user:' . $portal . ':' . $ip . ':' . strtolower($identifier));
+        $rateId = hash('sha256', strtolower($identifier));
+        $this->rateLimiter->clear('login_user:' . $portal . ':' . $ip . ':' . $rateId);
     }
 
     private function upgradeAccountPassword(

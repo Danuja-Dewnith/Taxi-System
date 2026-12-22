@@ -24,7 +24,7 @@ final class DriverPortalData
     public static function payments(array $user, ?array $vehicle): array
     {
         $plate = (string) ($vehicle['registration_no'] ?? $user['vehicle_no'] ?? '');
-        $nic = strtoupper((string) ($user['nic'] ?? ''));
+        $nicHash = strtolower(trim((string) ($user['nic_hash'] ?? '')));
         $vehicleId = (int) ($vehicle['vehicle_id'] ?? 0);
 
         $rows = [];
@@ -33,11 +33,11 @@ final class DriverPortalData
         if (VehiclePayments::isAvailable()) {
             try {
                 foreach (VehiclePayments::recentAll(100) as $dbPay) {
-                    $pNic = strtoupper(preg_replace('/\s+/', '', (string) ($dbPay['payer_nic'] ?? '')) ?? '');
+                    $pNic = strtolower(trim((string) ($dbPay['payer_nic'] ?? '')));
                     $pVehicleId = (int) ($dbPay['vehicle_id'] ?? 0);
                     $pPlate = strtoupper(trim((string) ($dbPay['vehicle_no'] ?? '')));
 
-                    $matches = ($nic !== '' && $pNic === $nic)
+                    $matches = ($nicHash !== '' && $pNic === $nicHash)
                         || ($vehicleId > 0 && $pVehicleId === $vehicleId)
                         || ($plate !== '' && $pPlate === strtoupper($plate));
 

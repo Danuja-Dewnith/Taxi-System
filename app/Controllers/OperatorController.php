@@ -53,6 +53,15 @@ class OperatorController extends Controller
         $totalVehicles = 0;
         $totalDrivers = 0;
         $totalBillsCount = 0;
+        // [Live Turn Status Card - removable]
+        $liveTurnStatus = [
+            'currentCycle' => 1,
+            'currentVehicle' => null,
+            'specialNext' => [],
+            'lastSpecialTurn' => null,
+            'onTripCount' => 0,
+            'monthlyCap' => null,
+        ];
 
         try {
             $recentBills = BillDetail::recent(25);
@@ -60,6 +69,26 @@ class OperatorController extends Controller
             $activeVehicles = Vehicle::countActive();
             $totalVehicles = Vehicle::countAll();
             $totalDrivers = Driver::countAll();
+
+            // [Live Turn Status Card - removable]
+            $cycleService = new CycleService();
+            $dashMonthlyCap = MonthlyIncomeLimit::currentLimit();
+            $specialSlots = [];
+            foreach ($cycleService->peekSpecialByCategory() as $slot) {
+                $specialSlots[] = [
+                    'key' => $slot['key'],
+                    'label' => $slot['label'],
+                    'vehicle' => $this->formatNextVehicle($slot['vehicle'], $dashMonthlyCap),
+                ];
+            }
+            $liveTurnStatus = [
+                'currentCycle' => $cycleService->currentCycleNumber(),
+                'currentVehicle' => $this->formatNextVehicle($cycleService->peekNext(), $dashMonthlyCap),
+                'specialNext' => $specialSlots,
+                'lastSpecialTurn' => $cycleService->latestSpecialTurn(),
+                'onTripCount' => count($cycleService->onTrip()),
+                'monthlyCap' => $dashMonthlyCap,
+            ];
 
             foreach (Turn::allTurns() as $t) {
                 $tId = (int) ($t['turn_id'] ?? 0);
@@ -252,6 +281,7 @@ class OperatorController extends Controller
             'revenue' => $revenue,
             'chart' => $chart,
             'activity' => $activity,
+            'liveTurnStatus' => $liveTurnStatus,
         ], null);
     }
 
@@ -344,12 +374,7 @@ class OperatorController extends Controller
             'stats' => $stats,
             'dbError' => $dbError,
             'openCreate' => $openCreate,
-            'pricing' => [
-                'f3' => BillPricing::F3_SURCHARGE,
-                'drop' => BillPricing::EXTRA_DROP_RATE,
-                'mile' => BillPricing::EXTRA_MILE_RATE,
-                'maxPassengers' => BillPricing::MAX_PASSENGERS,
-            ],
+            'pricing' => BillPricing::config(),
         ], null);
     }
 
@@ -393,6 +418,8 @@ class OperatorController extends Controller
             'type_name' => (string) ($row['type_name'] ?? ''),
             'capacity' => strtoupper(trim((string) ($row['capacity'] ?? 'F0'))),
             'actype' => strtoupper(trim((string) ($row['actype'] ?? 'AC'))),
+            'driver_name' => (string) ($row['driver_name'] ?? ''),
+            'effective_vrc' => (int) ($row['effective_vrc'] ?? 0),
             'month_income' => $monthIncome,
             'monthly_cap' => $monthlyCap,
             'remaining_cap' => $remainingCap,
@@ -446,16 +473,21 @@ class OperatorController extends Controller
             $this->json(['error' => 'Please select a valid payment type.'], 422);
             return;
         }
-        if (!is_numeric($extDropsRaw) || (int) $extDropsRaw != $extDropsRaw || (int) $extDropsRaw < 0 || (int) $extDropsRaw > BillPricing::MAX_EXTRA_DROPS) {
-            $this->json(['error' => 'Extra drops must be a whole number from 0 to ' . BillPricing::MAX_EXTRA_DROPS . '.'], 422);
+        $maxExtraDrops = BillPricing::maxExtraDrops();
+        $maxExtraKm = BillPricing::maxExtraKm();
+        $maxBags = BillPricing::maxBags();
+        $maxPassengers = BillPricing::maxPassengers();
+
+        if (!is_numeric($extDropsRaw) || (int) $extDropsRaw != $extDropsRaw || (int) $extDropsRaw < 0 || (int) $extDropsRaw > $maxExtraDrops) {
+            $this->json(['error' => 'Extra drops must be a whole number from 0 to ' . $maxExtraDrops . '.'], 422);
             return;
         }
-        if (!is_numeric($extMilesRaw) || (float) $extMilesRaw < 0 || (float) $extMilesRaw > BillPricing::MAX_EXTRA_MILES) {
-            $this->json(['error' => 'Extra KM must be a number from 0 to ' . (int) BillPricing::MAX_EXTRA_MILES . '.'], 422);
+        if (!is_numeric($extMilesRaw) || (float) $extMilesRaw < 0 || (float) $extMilesRaw > $maxExtraKm) {
+            $this->json(['error' => 'Extra KM must be a number from 0 to ' . rtrim(rtrim(number_format($maxExtraKm, 2, '.', ''), '0'), '.') . '.'], 422);
             return;
         }
-        if (!is_numeric($bagsRaw) || (int) $bagsRaw != $bagsRaw || (int) $bagsRaw < 0 || (int) $bagsRaw > BillPricing::MAX_BAGS) {
-            $this->json(['error' => 'Number of bags must be a whole number from 0 to ' . BillPricing::MAX_BAGS . '.'], 422);
+        if (!is_numeric($bagsRaw) || (int) $bagsRaw != $bagsRaw || (int) $bagsRaw < 0 || (int) $bagsRaw > $maxBags) {
+            $this->json(['error' => 'Number of bags must be a whole number from 0 to ' . $maxBags . '.'], 422);
             return;
         }
         if (strlen($remarks) > 500) {
@@ -467,8 +499,8 @@ class OperatorController extends Controller
         $extMiles = round((float) $extMilesRaw, 2);
         $bags = (int) $bagsRaw;
 
-        if ($rawPassengers === [] || count($rawPassengers) > BillPricing::MAX_PASSENGERS) {
-            $this->json(['error' => 'Add between 1 and ' . BillPricing::MAX_PASSENGERS . ' passengers.'], 422);
+        if ($rawPassengers === [] || count($rawPassengers) > $maxPassengers) {
+            $this->json(['error' => 'Add between 1 and ' . $maxPassengers . ' passengers.'], 422);
             return;
         }
 
@@ -497,7 +529,10 @@ class OperatorController extends Controller
                 return;
             }
             $seen[$key] = true;
-            $passengers[] = ['passenger_name' => $name, 'nic_number' => $nic !== '' ? $nic : null];
+            $passengers[] = [
+                'passenger_name' => $name,
+                'nic_number' => $nic !== '' ? Security::hashNic($nic) : null,
+            ];
         }
 
         try {
@@ -848,7 +883,7 @@ class OperatorController extends Controller
             $driversRaw = Driver::allDrivers();
             $turnsRaw = Turn::allTurns();
             $vehicleTypesRaw = VehicleType::allTypes();
-            $nextTurnNo = Turn::nextTurnNo();
+            $nextTurnNo = Turn::nextNewTurnNo();
         } catch (PDOException|RuntimeException $exception) {
             $dbError = 'Database is unavailable or schema mismatch detected: ' . $exception->getMessage();
         }
@@ -870,7 +905,7 @@ class OperatorController extends Controller
             $ownerMap[$oId] = [
                 'id' => $oId,
                 'name' => (string) ($o['name'] ?? '—'),
-                'nic' => (string) ($o['nic_number'] ?? '—'),
+                'nic' => Security::displayNic($o['nic_number'] ?? null, '—'),
                 'contact' => (string) ($o['contact'] ?? '—'),
                 'contact2' => (string) ($o['contact2'] ?? ''),
                 'address' => (string) ($o['address'] ?? '—'),
@@ -891,7 +926,7 @@ class OperatorController extends Controller
                 'id' => $dId,
                 'owner_id' => (int) ($d['owner_id'] ?? 0),
                 'name' => (string) ($d['name'] ?? '—'),
-                'nic' => (string) ($d['nic_number'] ?? '—'),
+                'nic' => Security::displayNic($d['nic_number'] ?? null, '—'),
                 'contact' => (string) ($d['contact'] ?? '—'),
                 'contact2' => (string) ($d['contact2'] ?? ''),
                 'address' => (string) ($d['address'] ?? '—'),
@@ -918,6 +953,7 @@ class OperatorController extends Controller
                 'turn_no' => $tNo,
                 'turn_code' => $tCode,
                 'turn_name' => $tName,
+                'is_new_turn' => Turn::isNewSeries($t['turn_no'] ?? ''),
             ];
         }
 
@@ -965,8 +1001,8 @@ class OperatorController extends Controller
                 'label' => trim(((string) ($v['capacity'] ?? '')) . ' — ' . ((string) ($v['vehicle_type'] ?? 'Taxi')), ' —'),
             ];
             $tInfo = $tId > 0
-                ? ($turnMap[$tId] ?? ['id' => $tId, 'turn_no' => $tId, 'turn_code' => Turn::formatTurnNo($tId), 'turn_name' => 'Turn #' . $tId])
-                : ['id' => 0, 'turn_no' => 0, 'turn_code' => '—', 'turn_name' => 'Unassigned'];
+                ? ($turnMap[$tId] ?? ['id' => $tId, 'turn_no' => $tId, 'turn_code' => Turn::formatTurnNo($tId), 'turn_name' => 'Turn #' . $tId, 'is_new_turn' => false])
+                : ['id' => 0, 'turn_no' => 0, 'turn_code' => '—', 'turn_name' => 'Unassigned', 'is_new_turn' => false];
 
             $areaCode = strtoupper(trim((string) ($v['area'] ?? '')));
             $areaLabel = $areaCode === 'R' ? 'R (Regular)' : ($areaCode === 'D' ? 'D (Domestic)' : '—');
@@ -1013,6 +1049,7 @@ class OperatorController extends Controller
                 'turn_no' => $tInfo['turn_no'],
                 'turn_code' => $tInfo['turn_code'],
                 'turn_name' => $tInfo['turn_name'],
+                'is_new_turn' => !empty($tInfo['is_new_turn']),
                 'owner' => $ownerData,
                 'driver' => $driverData,
             ];
@@ -1031,7 +1068,7 @@ class OperatorController extends Controller
             'regStats' => $stats,
             'vehicleTypeOptions' => $vehicleTypeOptions,
             'nextTurnNo' => $nextTurnNo,
-            'nextTurnCode' => Turn::formatTurnNo($nextTurnNo),
+            'nextTurnCode' => Turn::formatNewTurnNo($nextTurnNo),
             'today' => date('Y-m-d'),
             'openCreate' => (isset($_GET['modal']) && $_GET['modal'] === 'create') || $old !== [],
             'old' => $old,
@@ -1046,7 +1083,14 @@ class OperatorController extends Controller
             $this->redirect('/operator/vehicle-reg', 'error', 'Session expired. Please try again.');
         }
 
-        // Step 1: Owner inputs (always a new owner: one owner = one vehicle + one driver)
+        // Step 1: Owner Registration Type (existing old-system owner vs new owner) + Owner inputs
+        $ownerRegType = strtolower(trim((string) ($_POST['owner_reg_type'] ?? '')));
+        $turnNoInput = is_string($_POST['turn_no'] ?? null) ? Turn::normalizeOldTurnNo($_POST['turn_no']) : '';
+        if ($ownerRegType === 'new') {
+            $turnNoInput = '';
+        }
+
+        // Step 1: Owner inputs (each owner registers one vehicle and one driver)
         $ownerName = trim((string) ($_POST['owner_name'] ?? ''));
         $ownerNic = strtoupper(preg_replace('/\s+/', '', trim((string) ($_POST['owner_nic'] ?? ''))) ?? '');
         $ownerContact = $this->formatSriLankaPhone((string) ($_POST['owner_contact'] ?? ''));
@@ -1062,20 +1106,20 @@ class OperatorController extends Controller
         $driverAddress = trim((string) ($_POST['driver_address'] ?? ''));
         $driverStatus = $this->parseEntityStatus((string) ($_POST['driver_status'] ?? 'active'));
 
-        // Step 3: Vehicle + Turn inputs (blank turn_no = assign the next number)
+        // Step 3: Vehicle + Turn Name inputs
         $plate = strtoupper(trim((string) ($_POST['registration_no'] ?? '')));
         $rfidUid = strtoupper(trim((string) ($_POST['rfid_uid'] ?? '')));
         $postedTypeId = (int) ($_POST['vehicle_type_id'] ?? 0);
         $acType = strtoupper(trim((string) ($_POST['actype'] ?? '')));
         $area = strtoupper(trim((string) ($_POST['area'] ?? '')));
         $regDate = trim((string) ($_POST['registration_date'] ?? ''));
-        $turnNoInput = is_string($_POST['turn_no'] ?? null) ? strtoupper(trim($_POST['turn_no'])) : '';
         $turnName = trim((string) ($_POST['turn_name'] ?? ''));
         $remark = trim((string) ($_POST['remark'] ?? ''));
         $activeRaw = strtolower(trim((string) ($_POST['is_active'] ?? '1')));
         $vehicleStatus = ($activeRaw === '1' || $activeRaw === 'yes' || $activeRaw === 'active') ? 'active' : 'inactive';
 
         $_SESSION['_old_step_reg'] = [
+            'owner_reg_type' => $ownerRegType,
             'owner_name' => $ownerName,
             'owner_nic' => $ownerNic,
             'owner_contact' => trim((string) ($_POST['owner_contact'] ?? '')),
@@ -1100,7 +1144,21 @@ class OperatorController extends Controller
             'remark' => $remark,
         ];
 
-        // Validate Step 1 (Owner)
+        // Validate Step 1 (Owner Type, Old Turn No if existing, and Owner Details)
+        if (!in_array($ownerRegType, ['existing', 'new'], true)) {
+            $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Please select whether this is an Existing Owner (Old System) or a New Owner.');
+        }
+        if ($ownerRegType === 'existing') {
+            if ($turnNoInput === '') {
+                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Enter the Existing Owner\'s Old Turn Number.');
+            }
+            if (Turn::isNewSeries($turnNoInput)) {
+                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: TN numbers (e.g. TN0001) are reserved for New Owners. Enter the old system turn number.');
+            }
+            if (!Turn::isValidOldTurnNo($turnNoInput)) {
+                $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Old Turn Number must be 1–20 characters (letters, numbers, -, /, _, ., or space).');
+            }
+        }
         if ($ownerName === '' || $ownerNic === '' || $ownerContact === '' || $ownerAddress === '') {
             $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Please fill in Owner Full Name, NIC Number, Primary Contact, and Address.');
         }
@@ -1128,9 +1186,6 @@ class OperatorController extends Controller
         if ($plate === '' || $postedTypeId <= 0 || $regDate === '' || $turnName === '') {
             $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Registration Number, Vehicle Category, Registration Date, and Turn Name are required.');
         }
-        if ($turnNoInput !== '' && (preg_match('/^T?\d{1,4}$/', $turnNoInput) !== 1 || Turn::parseTurnNumber($turnNoInput) < 1)) {
-            $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Existing Turn No must be a number from 1 to 9999 (e.g. T0012 or 12).');
-        }
         if (strlen($turnName) > 150) {
             $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Turn Name must be 150 characters or fewer.');
         }
@@ -1143,10 +1198,12 @@ class OperatorController extends Controller
 
         try {
             if (Owner::findByNic($ownerNic) !== null) {
-                $this->redirect('/operator/vehicle-reg', 'error', "Step 1: An owner with NIC {$ownerNic} is already registered. Each owner can have only one vehicle and one driver.");
+                $masked = Security::maskNic($ownerNic);
+                $this->redirect('/operator/vehicle-reg', 'error', "Step 1: An owner with NIC {$masked} is already registered. Each owner can have only one vehicle and one driver.");
             }
             if (Driver::findByNic($driverNic) !== null) {
-                $this->redirect('/operator/vehicle-reg', 'error', "Step 2: A driver with NIC {$driverNic} is already registered. Each driver can drive only one vehicle.");
+                $masked = Security::maskNic($driverNic);
+                $this->redirect('/operator/vehicle-reg', 'error', "Step 2: A driver with NIC {$masked} is already registered. Each driver can drive only one vehicle.");
             }
 
             if (Vehicle::findByRegistrationNo($plate) !== null) {
@@ -1162,12 +1219,16 @@ class OperatorController extends Controller
             }
             $vehicleTypeId = (int) $vehicleType['vehicle_type_id'];
 
-            // An existing turn number may be reused only while no other vehicle holds it
-            $existingTurn = $turnNoInput !== '' ? Turn::findByTurnNo($turnNoInput) : null;
-            if ($existingTurn !== null) {
-                $holder = Vehicle::otherVehicleForTurn((int) $existingTurn['turn_id']);
-                if ($holder !== null) {
-                    $this->redirect('/operator/vehicle-reg', 'error', 'Step 3: Turn ' . Turn::formatTurnNo($turnNoInput) . ' is already assigned to vehicle ' . (string) ($holder['registration_no'] ?? '') . '.');
+            // Existing old-system turn number may be reused only while no other vehicle holds it
+            $existingTurn = null;
+            if ($ownerRegType === 'existing') {
+                $oldTurnCode = Turn::formatOldTurnNo($turnNoInput);
+                $existingTurn = Turn::findByTurnNo($oldTurnCode);
+                if ($existingTurn !== null) {
+                    $holder = Vehicle::otherVehicleForTurn((int) $existingTurn['turn_id']);
+                    if ($holder !== null) {
+                        $this->redirect('/operator/vehicle-reg', 'error', 'Step 1: Old Turn ' . $oldTurnCode . ' is already assigned to vehicle ' . (string) ($holder['registration_no'] ?? '') . '.');
+                    }
                 }
             }
 
@@ -1187,101 +1248,134 @@ class OperatorController extends Controller
             $turnId = 0;
             $vehicleId = 0;
 
-            $pdo->beginTransaction();
+            $gotTurnLock = false;
+            if ($ownerRegType === 'new') {
+                $gotTurnLock = (int) $pdo->query("SELECT GET_LOCK('taxi_turn_alloc', 5)")->fetchColumn() === 1;
+                if (!$gotTurnLock) {
+                    $this->redirect('/operator/vehicle-reg', 'error', 'Another counter is assigning a new turn number. Please try again.');
+                }
+            }
+
             try {
-                // 1. Owner (always new)
-                $ownerInitialUsername = UserAccount::resolveInitialUsername($ownerNic, 'OWN');
-                $ownerId = Owner::createOwner([
-                    'name' => substr($ownerName, 0, 150),
-                    'nic_number' => substr($ownerNic, 0, 20),
-                    'address' => substr($ownerAddress, 0, 255),
-                    'contact' => substr($ownerContact, 0, 20),
-                    'contact2' => $ownerContact2 !== '' ? substr($ownerContact2, 0, 20) : null,
-                    'status' => $ownerStatus,
-                ]);
-                $ownerUserId = UserAccount::create([
-                    'username' => $ownerInitialUsername,
-                    'password' => Security::hashPassword($ownerNic),
-                    'access_level' => 'OWNER',
-                    'driver_id' => null,
-                    'owner_id' => $ownerId,
-                    'is_active' => $ownerStatus === 'active' ? 1 : 0,
-                    'must_change_credentials' => 1,
-                    'last_login' => null,
-                ]);
+                $pdo->beginTransaction();
+                try {
+                    // 1. Owner (always new in this database; NIC is stored as <mask>$<HMAC-SHA-512> in nic_number)
+                    $defaultOwnerMonthlyFee = Owner::currentMonthlyFee();
+                    $ownerId = Owner::createOwner([
+                        'name' => substr($ownerName, 0, 150),
+                        'nic_number' => $ownerNic,
+                        'address' => substr($ownerAddress, 0, 255),
+                        'contact' => substr($ownerContact, 0, 20),
+                        'contact2' => $ownerContact2 !== '' ? substr($ownerContact2, 0, 20) : null,
+                        'monthly_fee' => $defaultOwnerMonthlyFee ?? 0.00,
+                        'status' => $ownerStatus,
+                    ]);
+                    $ownerInitialUsername = UserAccount::resolveInitialUsernameById($ownerId, 'OWN');
+                    $ownerUserId = UserAccount::create([
+                        'username' => $ownerInitialUsername,
+                        'password' => Security::hashPassword($ownerNic),
+                        'access_level' => 'OWNER',
+                        'driver_id' => null,
+                        'owner_id' => $ownerId,
+                        'is_active' => $ownerStatus === 'active' ? 1 : 0,
+                        'must_change_credentials' => 1,
+                        'last_login' => null,
+                    ]);
 
-                // 2. Driver (always new, linked to the owner above)
-                $driverInitialUsername = UserAccount::resolveInitialUsername($driverNic, 'DRV');
-                $driverId = Driver::createDriver([
-                    'owner_id' => $ownerId,
-                    'name' => substr($driverName, 0, 150),
-                    'nic_number' => substr($driverNic, 0, 20),
-                    'address' => substr($driverAddress, 0, 255),
-                    'contact' => substr($driverContact, 0, 20),
-                    'contact2' => $driverContact2 !== '' ? substr($driverContact2, 0, 20) : null,
-                    'status' => $driverStatus,
-                ]);
-                $driverUserId = UserAccount::create([
-                    'username' => $driverInitialUsername,
-                    'password' => Security::hashPassword($driverNic),
-                    'access_level' => 'DRIVER',
-                    'driver_id' => $driverId,
-                    'owner_id' => null,
-                    'is_active' => $driverStatus === 'active' ? 1 : 0,
-                    'must_change_credentials' => 1,
-                    'last_login' => null,
-                ]);
+                    // 2. Driver (always new, linked to the owner above; NIC stored as <mask>$<HMAC-SHA-512> in nic_number)
+                    $driverId = Driver::createDriver([
+                        'owner_id' => $ownerId,
+                        'name' => substr($driverName, 0, 150),
+                        'nic_number' => $driverNic,
+                        'address' => substr($driverAddress, 0, 255),
+                        'contact' => substr($driverContact, 0, 20),
+                        'contact2' => $driverContact2 !== '' ? substr($driverContact2, 0, 20) : null,
+                        'status' => $driverStatus,
+                    ]);
+                    $driverInitialUsername = UserAccount::resolveInitialUsernameById($driverId, 'DRV');
+                    $driverUserId = UserAccount::create([
+                        'username' => $driverInitialUsername,
+                        'password' => Security::hashPassword($driverNic),
+                        'access_level' => 'DRIVER',
+                        'driver_id' => $driverId,
+                        'owner_id' => null,
+                        'is_active' => $driverStatus === 'active' ? 1 : 0,
+                        'must_change_credentials' => 1,
+                        'last_login' => null,
+                    ]);
 
-                // 3. Turn Number: the owner's existing one, or the next number (max + 1), stored as T0001
-                $assignedTurnNo = $turnNoInput !== '' ? Turn::parseTurnNumber($turnNoInput) : Turn::nextTurnNo();
-                $assignedTurnCode = Turn::formatTurnNo($assignedTurnNo);
-                $turnPayload = [
-                    'turn_no' => $assignedTurnCode,
-                    'turn_name' => substr($turnName, 0, 150),
-                    'is_active' => 1,
-                ];
-                if ($existingTurn !== null) {
-                    $turnId = (int) $existingTurn['turn_id'];
-                    Turn::updateTurn($turnId, $turnPayload);
-                } else {
-                    $turnId = Turn::createTurn($turnPayload);
+                    // 3. Turn Number:
+                    //    - Existing (old-system) owner -> stored exactly as entered (any legacy structure)
+                    //    - New owner -> next sequential TN series (`TN0001`, `TN0002`, ...)
+                    if ($ownerRegType === 'existing') {
+                        $assignedTurnCode = Turn::normalizeOldTurnNo($turnNoInput);
+                        $assignedTurnNo = Turn::parseTurnNumber($assignedTurnCode);
+                        $existingTurn = Turn::findByTurnNo($assignedTurnCode);
+                        if ($existingTurn !== null) {
+                            $holder = Vehicle::otherVehicleForTurn((int) $existingTurn['turn_id']);
+                            if ($holder !== null) {
+                                throw new DomainException('Step 1: Old Turn ' . $assignedTurnCode . ' is already assigned to vehicle ' . (string) ($holder['registration_no'] ?? '') . '.');
+                            }
+                        }
+                    } else {
+                        $assignedTurnNo = Turn::nextNewTurnNo();
+                        $assignedTurnCode = Turn::formatNewTurnNo($assignedTurnNo);
+                        $existingTurn = null;
+                    }
+
+                    $turnPayload = [
+                        'turn_no' => $assignedTurnCode,
+                        'turn_name' => substr($turnName, 0, 150),
+                        'is_active' => 1,
+                    ];
+                    if ($existingTurn !== null) {
+                        $turnId = (int) $existingTurn['turn_id'];
+                        Turn::updateTurn($turnId, $turnPayload);
+                    } else {
+                        $turnId = Turn::createTurn($turnPayload);
+                    }
+
+                    // 4. Vehicle linked to Owner, Driver, and Turn
+                    $vehiclePayload = [
+                        'owner_id' => $ownerId,
+                        'driver_id' => $driverId,
+                        'turn_id' => $turnId,
+                        'registration_no' => substr($plate, 0, 50),
+                        'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
+                        'actype' => $acType,
+                        'vehicle_type_id' => $vehicleTypeId,
+                        'registration_date' => $regDate,
+                        'expiry_date' => null,
+                        'area' => $area,
+                        'status' => $vehicleStatus,
+                        'remark' => $remark !== '' ? $remark : null,
+                    ];
+                    if ($vehicleStatus === 'active') {
+                        $vehiclePayload['active_date'] = date('Y-m-d');
+                    }
+                    $vehicleId = Vehicle::createVehicle($vehiclePayload);
+
+                    // Seed the newly registered vehicle into the next cycle so nobody jumps the current queue.
+                    (new CycleService())->seedNewVehicle($vehicleId);
+
+                    $pdo->commit();
+                } catch (DomainException|PDOException|RuntimeException $txException) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $txException;
                 }
-
-                // 4. Vehicle linked to Owner, Driver, and Turn
-                $vehiclePayload = [
-                    'owner_id' => $ownerId,
-                    'driver_id' => $driverId,
-                    'turn_id' => $turnId,
-                    'registration_no' => substr($plate, 0, 50),
-                    'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
-                    'actype' => $acType,
-                    'vehicle_type_id' => $vehicleTypeId,
-                    'registration_date' => $regDate,
-                    'expiry_date' => null,
-                    'area' => $area,
-                    'status' => $vehicleStatus,
-                    'remark' => $remark !== '' ? $remark : null,
-                ];
-                if ($vehicleStatus === 'active') {
-                    $vehiclePayload['active_date'] = date('Y-m-d');
+            } finally {
+                if ($gotTurnLock) {
+                    $pdo->query("SELECT RELEASE_LOCK('taxi_turn_alloc')")->fetchColumn();
                 }
-                $vehicleId = Vehicle::createVehicle($vehiclePayload);
-
-                // Seed the new vehicle at the back of the turn queue when cycle history exists.
-                (new CycleService())->seedNewVehicle($vehicleId);
-
-                $pdo->commit();
-            } catch (PDOException|RuntimeException $txException) {
-                if ($pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                throw $txException;
             }
 
             unset($_SESSION['_old_step_reg']);
 
             Security::auditLog('step_registration_completed', [
                 'operator' => $operator['username'] ?? 'operator',
+                'owner_reg_type' => $ownerRegType,
                 'owner_id' => $ownerId,
                 'driver_id' => $driverId,
                 'vehicle_id' => $vehicleId,
@@ -1299,6 +1393,7 @@ class OperatorController extends Controller
                 "Completed 3-step registration for {$plate} (Turn {$assignedTurnCode} · {$turnName}, Owner #{$ownerId}, Driver #{$driverId})",
                 null,
                 [
+                    'owner_reg_type' => $ownerRegType,
                     'owner_id' => $ownerId,
                     'owner_username' => $ownerInitialUsername,
                     'driver_id' => $driverId,
@@ -1317,6 +1412,8 @@ class OperatorController extends Controller
                 'success',
                 "Registration complete! Vehicle {$plate} assigned Turn {$assignedTurnCode} ({$turnName}) under Owner {$ownerName} (#{$ownerId}) & Driver {$driverName} (#{$driverId})."
             );
+        } catch (DomainException $exception) {
+            $this->redirect('/operator/vehicle-reg', 'error', $exception->getMessage());
         } catch (PDOException $exception) {
             $this->redirect('/operator/vehicle-reg', 'error', $this->friendlyDbError($exception, 'Could not complete registration.'));
         } catch (RuntimeException $exception) {
@@ -1367,21 +1464,21 @@ class OperatorController extends Controller
         if ($vehicleId <= 0) {
             $this->redirect($back, 'error', 'Invalid registration selected.');
         }
-        if ($ownerName === '' || $ownerNic === '' || $ownerContact === '' || $ownerAddress === '') {
-            $this->redirect($back, 'error', 'Owner: Full Name, NIC Number, Primary Contact, and Address are required.');
+        if ($ownerName === '' || $ownerContact === '' || $ownerAddress === '') {
+            $this->redirect($back, 'error', 'Owner: Full Name, Primary Contact, and Address are required.');
         }
         $err = $this->nameError($ownerName, 'Owner Full Name')
-            ?? $this->nicError($ownerNic, 'Owner NIC Number')
+            ?? ($ownerNic !== '' ? $this->nicError($ownerNic, 'Owner NIC Number') : null)
             ?? $this->phoneError($ownerContact, 'Owner Primary Contact')
             ?? $this->phoneError($ownerContact2, 'Owner Secondary Contact', false);
         if ($err !== null) {
             $this->redirect($back, 'error', 'Owner: ' . $err);
         }
-        if ($driverName === '' || $driverNic === '' || $driverContact === '' || $driverAddress === '') {
-            $this->redirect($back, 'error', 'Driver: Full Name, NIC Number, Primary Contact, and Address are required.');
+        if ($driverName === '' || $driverContact === '' || $driverAddress === '') {
+            $this->redirect($back, 'error', 'Driver: Full Name, Primary Contact, and Address are required.');
         }
         $err = $this->nameError($driverName, 'Driver Full Name')
-            ?? $this->nicError($driverNic, 'Driver NIC Number')
+            ?? ($driverNic !== '' ? $this->nicError($driverNic, 'Driver NIC Number') : null)
             ?? $this->phoneError($driverContact, 'Driver Primary Contact')
             ?? $this->phoneError($driverContact2, 'Driver Secondary Contact', false);
         if ($err !== null) {
@@ -1419,13 +1516,19 @@ class OperatorController extends Controller
             $driverId = (int) ($current['driver_id'] ?? 0);
             $turnId = (int) ($current['turn_id'] ?? 0);
 
-            $dup = Owner::findByNic($ownerNic);
-            if ($dup !== null && (int) ($dup['owner_id'] ?? 0) !== $ownerId) {
-                $this->redirect($back, 'error', "Owner: NIC {$ownerNic} is already assigned to another owner.");
+            if ($ownerNic !== '') {
+                $dup = Owner::findByNic($ownerNic);
+                if ($dup !== null && (int) ($dup['owner_id'] ?? 0) !== $ownerId) {
+                    $masked = Security::maskNic($ownerNic);
+                    $this->redirect($back, 'error', "Owner: NIC {$masked} is already assigned to another owner.");
+                }
             }
-            $dup = Driver::findByNic($driverNic);
-            if ($dup !== null && (int) ($dup['driver_id'] ?? 0) !== $driverId) {
-                $this->redirect($back, 'error', "Driver: NIC {$driverNic} is already assigned to another driver.");
+            if ($driverNic !== '') {
+                $dup = Driver::findByNic($driverNic);
+                if ($dup !== null && (int) ($dup['driver_id'] ?? 0) !== $driverId) {
+                    $masked = Security::maskNic($driverNic);
+                    $this->redirect($back, 'error', "Driver: NIC {$masked} is already assigned to another driver.");
+                }
             }
             $dup = Vehicle::findByRegistrationNo($plate);
             if ($dup !== null && (int) ($dup['vehicle_id'] ?? 0) !== $vehicleId) {
@@ -1448,22 +1551,26 @@ class OperatorController extends Controller
 
             $ownerPayload = [
                 'name' => substr($ownerName, 0, 150),
-                'nic_number' => substr($ownerNic, 0, 20),
                 'address' => substr($ownerAddress, 0, 255),
                 'contact' => substr($ownerContact, 0, 20),
                 'contact2' => $ownerContact2 !== '' ? substr($ownerContact2, 0, 20) : null,
                 'status' => $ownerStatus,
                 'remark' => $ownerRemark !== '' ? $ownerRemark : null,
             ];
+            if ($ownerNic !== '') {
+                $ownerPayload['nic_number'] = $ownerNic;
+            }
             $driverPayload = [
                 'name' => substr($driverName, 0, 150),
-                'nic_number' => substr($driverNic, 0, 20),
                 'address' => substr($driverAddress, 0, 255),
                 'contact' => substr($driverContact, 0, 20),
                 'contact2' => $driverContact2 !== '' ? substr($driverContact2, 0, 20) : null,
                 'status' => $driverStatus,
                 'remark' => $driverRemark !== '' ? $driverRemark : null,
             ];
+            if ($driverNic !== '') {
+                $driverPayload['nic_number'] = $driverNic;
+            }
             $vehiclePayload = [
                 'registration_no' => substr($plate, 0, 50),
                 'rfid_uid' => $rfidUid !== '' ? substr($rfidUid, 0, 64) : null,
@@ -1508,6 +1615,16 @@ class OperatorController extends Controller
                 'vehicle_id' => $vehicleId,
                 'registration_no' => $plate,
             ]);
+            $stripSensitiveNic = static function (?array $row): ?array {
+                if ($row === null) {
+                    return null;
+                }
+                if (isset($row['nic_number']) && is_string($row['nic_number'])) {
+                    $row['nic_number'] = Security::displayNic($row['nic_number'], '—');
+                }
+                return $row;
+            };
+
             $this->logActivity(
                 $operator,
                 'UPDATE',
@@ -1515,8 +1632,8 @@ class OperatorController extends Controller
                 'vehicle',
                 $vehicleId,
                 "Updated registration {$plate} (Owner #{$ownerId}, Driver #{$driverId})",
-                ['vehicle' => $current, 'owner' => $ownerBefore, 'driver' => $driverBefore],
-                ['vehicle' => $vehiclePayload, 'owner' => $ownerPayload, 'driver' => $driverPayload]
+                ['vehicle' => $current, 'owner' => $stripSensitiveNic($ownerBefore), 'driver' => $stripSensitiveNic($driverBefore)],
+                ['vehicle' => $vehiclePayload, 'owner' => $stripSensitiveNic($ownerPayload), 'driver' => $stripSensitiveNic($driverPayload)]
             );
 
             $this->redirect($back, 'success', "Registration for vehicle {$plate} updated successfully.");
@@ -1861,11 +1978,18 @@ class OperatorController extends Controller
             $allPayments = [];
         }
 
+        $currentMonthlyFee = null;
+        try {
+            $currentMonthlyFee = Owner::currentMonthlyFee();
+        } catch (PDOException|RuntimeException $e) {
+            $currentMonthlyFee = null;
+        }
+
         $this->render('operator/manual_payment', $this->operatorHeaderMeta($operator) + [
             'title' => 'Payments & Manual Counter',
             'activeNav' => 'manual_payment',
             'defaultDate' => date('Y-m-d'),
-            'defaultAmount' => DriverPayment::MONTHLY_FEE,
+            'defaultAmount' => $currentMonthlyFee,
             'allPayments' => $allPayments,
             'paymentStats' => $stats,
             'openCreate' => isset($_GET['modal']) && $_GET['modal'] === 'create',
@@ -1895,7 +2019,7 @@ class OperatorController extends Controller
         try {
             $owner = Owner::findByNic($nic);
             if ($owner === null) {
-                $this->json(['error' => 'No registered owner found with NIC ' . $nic . '.'], 404);
+                $this->json(['error' => 'No registered owner found matching that NIC number.'], 404);
                 return;
             }
 
@@ -1953,7 +2077,7 @@ class OperatorController extends Controller
                     'turn_name' => $turnMap[$tId] ?? ($tId > 0 ? 'Turn #' . $tId : 'Not Assigned'),
                     'driver_id' => $dId,
                     'driver_name' => $drv !== null ? (string) ($drv['name'] ?? 'Unassigned') : 'Unassigned',
-                    'driver_nic' => $drv !== null ? (string) ($drv['nic_number'] ?? '') : '',
+                    'driver_nic' => $drv !== null ? Security::displayNic($drv['nic_number'] ?? null, '') : '',
                     'driver_contact' => $drv !== null ? (string) ($drv['contact'] ?? '') : '',
                     'months' => $paymentHelper->buildMonthCalendar((int) ($v['vehicle_id'] ?? 0)),
                     'remark' => (string) ($v['remark'] ?? ''),
@@ -1962,20 +2086,25 @@ class OperatorController extends Controller
 
             $oRawSt = strtolower(trim((string) ($owner['status'] ?? 'active')));
             $oStKey = in_array($oRawSt, ['active', 'inactive', 'suspended'], true) ? $oRawSt : 'active';
+            $ownerMonthlyFee = Owner::monthlyFeeFromRow($owner);
+
+            $ownerNicMasked = Security::displayNic($owner['nic_number'] ?? null, Security::maskNic($nic));
 
             $this->json([
                 'owner' => [
                     'owner_id' => $ownerId,
                     'name' => (string) ($owner['name'] ?? ''),
-                    'nic_number' => (string) ($owner['nic_number'] ?? $nic),
+                    'nic_number' => $ownerNicMasked,
                     'contact' => (string) ($owner['contact'] ?? ''),
                     'contact2' => (string) ($owner['contact2'] ?? ''),
                     'address' => (string) ($owner['address'] ?? ''),
+                    'monthly_fee' => $ownerMonthlyFee,
                     'status' => $oStKey,
                     'status_label' => $oStKey === 'suspended' ? 'Suspended' : ($oStKey === 'inactive' ? 'Inactive' : 'Active'),
                 ],
                 'vehicles' => $vehicles,
-                'default_amount' => DriverPayment::MONTHLY_FEE,
+                'default_amount' => $ownerMonthlyFee,
+                'fee_configured' => $ownerMonthlyFee !== null,
             ]);
         } catch (PDOException|RuntimeException $e) {
             $this->json(['error' => 'Could not verify owner NIC. Please check the database connection.'], 500);
@@ -2002,8 +2131,6 @@ class OperatorController extends Controller
         $vehicleId = isset($body['vehicle_id']) && is_numeric($body['vehicle_id']) ? (int) $body['vehicle_id'] : 0;
         $receiptNo = strtoupper(preg_replace('/\s+/', ' ', trim((string) ($body['receipt_no'] ?? ''))) ?? '');
         $paymentMethod = is_string($body['payment_method'] ?? null) ? strtoupper(trim($body['payment_method'])) : '';
-        $amountRaw = $body['amount'] ?? DriverPayment::MONTHLY_FEE;
-        $amount = is_numeric($amountRaw) ? round((float) $amountRaw, 2) : 0.0;
         $billingMonthRaw = isset($body['billing_month']) && is_string($body['billing_month']) ? trim($body['billing_month']) : '';
 
         $dt = DateTimeImmutable::createFromFormat('Y-m-d', $paymentDate);
@@ -2038,15 +2165,19 @@ class OperatorController extends Controller
             return;
         }
 
-        if ($amount <= 0.0 || $amount > 9999999.99) {
-            $this->json(['error' => 'Enter a valid payment amount greater than 0.'], 422);
-            return;
-        }
-
         try {
             $owner = Owner::findById($ownerId);
-            if ($owner === null || $paymentHelper->normalizeNic((string) ($owner['nic_number'] ?? '')) !== $ownerNic) {
+            if ($owner === null || !Security::verifyNic($ownerNic, (string) ($owner['nic_number'] ?? ''))) {
                 $this->json(['error' => 'Owner record does not match the verified NIC. Please re-check NIC.'], 404);
+                return;
+            }
+
+            // Strictly enforce the owner's configured monthly_fee on the server (ignore any client-sent amount).
+            $amount = Owner::monthlyFeeFromRow($owner);
+            if ($amount === null) {
+                $this->json([
+                    'error' => 'Monthly fee is not configured for this owner. Please ask System Admin or ASA Supervisor to set the monthly fee before recording payment.',
+                ], 422);
                 return;
             }
 

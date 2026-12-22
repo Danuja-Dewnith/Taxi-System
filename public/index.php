@@ -46,8 +46,9 @@ spl_autoload_register(static function (string $class) use ($rootDir): void {
 Core\Env::load($rootDir . '/.env');
 $appConfig = require $rootDir . '/config/app.php';
 
-// Configure trusted reverse proxies, start hardened session, register live revocation validator, and send headers.
+// Configure trusted reverse proxies, NIC HMAC key, start hardened session, register live revocation validator, and send headers.
 Core\Security::setTrustedProxies(is_array($appConfig['trusted_proxies'] ?? null) ? $appConfig['trusted_proxies'] : []);
+Core\Security::setNicHashKey((string) ($appConfig['nic_hash_key'] ?? ''));
 Core\Security::startHardenedSession();
 Core\Security::setSessionValidator([App\Services\AuthService::class, 'isSessionAccountActive']);
 Core\Security::sendSecurityHeaders();

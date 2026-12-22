@@ -34,7 +34,6 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
 <body class="pay-page pay-mobile" id="pay-app"
       data-base="<?= $e($url('/pay')) ?>"
       data-home="<?= $e($url($returnPath ?? '/')) ?>"
-      data-prefill-nic="<?= $e($prefillNic ?? '') ?>"
       data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>"
       data-logged-in="<?= $isLoggedInPayer ? '1' : '0' ?>">
 
@@ -67,7 +66,7 @@ $car = '<path d="M5 17H3v-5l2-5h14l2 5v5h-2"/><circle cx="7.5" cy="17" r="1.8"/>
         <div class="card">
             <h1>Verify your identity</h1>
             <p class="sub"><?= $isLoggedInPayer
-                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle.'
+                ? 'Your signed-in Driver/Owner account loads automatically below, or enter another Sri Lankan NIC.'
                 : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account.' ?></p>
 
             <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>

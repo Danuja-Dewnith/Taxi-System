@@ -8,10 +8,13 @@ use App\Models\AdminUserAccount;
 use App\Models\BillDetail;
 use App\Models\MonthIncome;
 use App\Models\MonthlyIncomeLimit;
+use App\Models\Owner;
+use App\Models\Setting;
 use App\Models\ShiftOperator;
 use App\Models\ShiftSale;
 use App\Models\ShiftType;
 use App\Models\UserActivityLog;
+use App\Services\BillPricing;
 use App\Services\ShiftSaleService;
 use Core\Controller;
 use Core\Security;
@@ -26,6 +29,12 @@ class AdminController extends Controller
 
     /** Access levels allowed to change the monthly income benchmark. */
     private const BENCHMARK_EDITORS = ['ADMIN'];
+
+    /** Access levels allowed to manage the owner monthly licence fee (`owner.monthly_fee`). */
+    private const MONTHLY_FEE_MANAGERS = ['ADMIN', 'ASA_SUP'];
+
+    /** Access levels allowed to manage PAX billing parameters in `settings`. */
+    private const SETTINGS_MANAGERS = ['ADMIN', 'ASA_SUP'];
 
     /** Counter operator level manageable by Supervisors. */
     private const MANAGED_LEVELS = ['ASA_USER'];
@@ -96,10 +105,10 @@ class AdminController extends Controller
     }
 
     // ------------------------------------------------------------------
-    // Monthly income benchmark ("Monthly Fee" page)
+    // Monthly income benchmark
     // ------------------------------------------------------------------
 
-    public function monthlyFee(): void
+    public function monthlyBenchmark(): void
     {
         $admin = $this->requireNonDutyAdmin();
         $shell = $this->shell($admin);
@@ -119,7 +128,7 @@ class AdminController extends Controller
             $dbError = 'Monthly income benchmark could not be loaded: ' . $exception->getMessage();
         }
 
-        $this->render('admin/monthly_fee', array_merge($shell, [
+        $this->render('admin/monthly_benchmark', array_merge($shell, [
             'pageTitle' => 'Monthly Income Benchmark',
             'monthlyCap' => $monthlyCap,
             'cappedVehicleCount' => $cappedVehicleCount,
@@ -131,13 +140,13 @@ class AdminController extends Controller
 
     /**
      * Update the global per-vehicle monthly income benchmark in `monthlyincome`.
-     * Restricted to `ADMIN` and `DUTY_MANAGER`.
+     * Restricted to `ADMIN`.
      */
-    public function updateMonthlyIncomeLimit(): void
+    public function updateMonthlyBenchmark(): void
     {
         $admin = $this->requireNonDutyAdmin();
         $accessLevel = strtoupper(trim((string) ($admin['access_level'] ?? '')));
-        $back = '/admin/monthly-fee';
+        $back = '/admin/monthly-benchmark';
 
         if (!$this->verifyCsrf($this->postToken())) {
             $this->redirect($back, 'error', 'Session expired. Please try again.');
@@ -186,6 +195,452 @@ class AdminController extends Controller
         } catch (PDOException|RuntimeException $exception) {
             $this->redirect($back, 'error', 'Could not update monthly income benchmark: ' . $exception->getMessage());
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Owner Monthly Fee (`owner.monthly_fee`, ADMIN & ASA_SUP only)
+    // ------------------------------------------------------------------
+
+    public function monthlyFee(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $shell = $this->shell($admin);
+
+        if (!in_array($shell['accessLevel'], self::MONTHLY_FEE_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'You do not have permission to manage the monthly fee.');
+        }
+
+        $feeSummary = [
+            'current_fee' => null,
+            'total_owners' => 0,
+            'configured_owners' => 0,
+            'unset_owners' => 0,
+            'distinct_fees' => [],
+        ];
+        $history = [];
+        $dbError = null;
+
+        try {
+            $feeSummary = Owner::monthlyFeeSummary();
+            $history = UserActivityLog::recent(20, ['settings'], 'owner');
+        } catch (PDOException|RuntimeException $exception) {
+            $dbError = 'Owner monthly fee could not be loaded: ' . $exception->getMessage();
+        }
+
+        $this->render('admin/monthly_fee', array_merge($shell, [
+            'pageTitle' => 'Monthly Fee',
+            'feeSummary' => $feeSummary,
+            'history' => $history,
+            'dbError' => $dbError,
+        ]), null);
+    }
+
+    /**
+     * Update `owner.monthly_fee` for all registered owners.
+     * Restricted to `ADMIN` and `ASA_SUP`.
+     */
+    public function updateMonthlyFee(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $accessLevel = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        $back = '/admin/monthly-fee';
+
+        if (!$this->verifyCsrf($this->postToken())) {
+            $this->redirect($back, 'error', 'Session expired. Please try again.');
+        }
+
+        if (!in_array($accessLevel, self::MONTHLY_FEE_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'Only System Admin or ASA Supervisor can update the monthly fee.');
+        }
+
+        $raw = str_replace([',', ' '], '', trim((string) ($_POST['monthly_fee'] ?? '')));
+        if ($raw === '' || !is_numeric($raw)) {
+            $this->redirect($back, 'error', 'Enter a valid numeric monthly fee (LKR).');
+        }
+        $amount = round((float) $raw, 2);
+        if ($amount <= 0.0 || $amount > 9999999.99) {
+            $this->redirect($back, 'error', 'Monthly fee must be between LKR 0.01 and LKR 9,999,999.99.');
+        }
+
+        try {
+            $before = Owner::currentMonthlyFee();
+            $ownerCount = Owner::setMonthlyFeeForAll($amount);
+
+            Security::auditLog('owner_monthly_fee_updated', [
+                'actor' => $admin['username'] ?? 'admin',
+                'access_level' => $accessLevel,
+                'old_value' => $before,
+                'new_value' => $amount,
+                'owners_updated' => $ownerCount,
+            ]);
+            $this->logAdminActivity(
+                $admin,
+                'UPDATE',
+                'settings',
+                'owner',
+                'all',
+                sprintf(
+                    'Updated monthly fee to LKR %s for %d owner%s',
+                    number_format($amount, 2),
+                    $ownerCount,
+                    $ownerCount === 1 ? '' : 's'
+                ),
+                ['monthly_fee' => $before],
+                ['monthly_fee' => $amount, 'owners_updated' => $ownerCount]
+            );
+
+            $msg = $ownerCount > 0
+                ? sprintf(
+                    'Monthly fee updated to LKR %s across all %d registered owner%s.',
+                    number_format($amount, 2),
+                    $ownerCount,
+                    $ownerCount === 1 ? '' : 's'
+                )
+                : sprintf(
+                    'Monthly fee saved as LKR %s. It will be applied to newly registered owners.',
+                    number_format($amount, 2)
+                );
+            $this->redirect($back, 'success', $msg);
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect($back, 'error', 'Could not update monthly fee: ' . $exception->getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Settings (`settings` table: id, parameter, value — ADMIN & ASA_SUP)
+    // ------------------------------------------------------------------
+
+    public function settings(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $level = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        if (!in_array($level, self::SETTINGS_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'You do not have permission to manage settings.');
+        }
+
+        $this->renderSettings($admin);
+    }
+
+    public function createSetting(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $level = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        if (!in_array($level, self::SETTINGS_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'You do not have permission to add settings.');
+        }
+
+        $this->renderSettings($admin, true);
+    }
+
+    /**
+     * Add a new `parameter` + `value` row into `settings`.
+     */
+    public function storeSetting(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $accessLevel = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        $back = '/admin/settings';
+
+        if (!$this->verifyCsrf($this->postToken())) {
+            $this->redirect($back, 'error', 'Session expired. Please try again.');
+        }
+
+        if (!in_array($accessLevel, self::SETTINGS_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'Only System Admin or ASA Supervisor can add settings.');
+        }
+
+        $rawParam = strtolower(trim((string) ($_POST['parameter'] ?? '')));
+        $rawValue = trim((string) ($_POST['value'] ?? ''));
+        $form = ['parameter' => $rawParam, 'value' => $rawValue];
+
+        if ($rawParam === '' || preg_match('/^[a-z][a-z0-9_]{1,99}$/', $rawParam) !== 1) {
+            $this->renderSettings(
+                $admin,
+                true,
+                $form,
+                'Parameter name must start with a letter and use 2–100 lowercase letters, numbers, or underscores (e.g. waiting_charge_rate).'
+            );
+            return;
+        }
+
+        if ($rawValue === '' || strlen($rawValue) > 255) {
+            $this->renderSettings($admin, true, $form, 'Enter a value between 1 and 255 characters.');
+            return;
+        }
+
+        $validatedValue = $this->validateSettingValue($rawParam, $rawValue, $valError);
+        if ($valError !== null) {
+            $this->renderSettings($admin, true, $form, $valError);
+            return;
+        }
+
+        try {
+            if (Setting::findByParameter($rawParam) !== null) {
+                $this->renderSettings(
+                    $admin,
+                    true,
+                    $form,
+                    'Parameter "' . $rawParam . '" already exists. Edit it directly in the table instead.'
+                );
+                return;
+            }
+
+            $newId = Setting::create([
+                'parameter' => $rawParam,
+                'value' => $validatedValue,
+            ]);
+            Setting::clearCache();
+
+            Security::auditLog('setting_created', [
+                'actor' => $admin['username'] ?? 'admin',
+                'access_level' => $accessLevel,
+                'setting_id' => $newId,
+                'parameter' => $rawParam,
+                'value' => $validatedValue,
+            ]);
+            $this->logAdminActivity(
+                $admin,
+                'CREATE',
+                'settings',
+                'settings',
+                $newId,
+                "Added setting {$rawParam} = {$validatedValue}",
+                null,
+                ['parameter' => $rawParam, 'value' => $validatedValue]
+            );
+
+            $this->redirect($back, 'success', "Parameter \"{$rawParam}\" added with value \"{$validatedValue}\".");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->renderSettings($admin, true, $form, 'Could not add parameter: ' . $exception->getMessage());
+        }
+    }
+
+    /**
+     * Update a single row in `settings` by `id`.
+     */
+    public function updateSetting(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $accessLevel = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        $back = '/admin/settings';
+
+        if (!$this->verifyCsrf($this->postToken())) {
+            $this->redirect($back, 'error', 'Session expired. Please try again.');
+        }
+
+        if (!in_array($accessLevel, self::SETTINGS_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'Only System Admin or ASA Supervisor can update settings.');
+        }
+
+        $id = (int) ($_POST['id'] ?? 0);
+        $rawValue = trim((string) ($_POST['value'] ?? ''));
+
+        if ($id <= 0) {
+            $this->redirect($back, 'error', 'Invalid parameter selected.');
+        }
+
+        try {
+            $existing = Setting::findById($id);
+            if ($existing === null) {
+                $this->redirect($back, 'error', 'Setting parameter not found.');
+            }
+
+            $param = (string) ($existing['parameter'] ?? '');
+            $oldValue = (string) ($existing['value'] ?? '');
+
+            $validatedValue = $this->validateSettingValue($param, $rawValue, $valError);
+            if ($valError !== null) {
+                $this->redirect($back, 'error', $valError);
+            }
+
+            if ($oldValue === $validatedValue) {
+                $this->redirect($back, 'info', "No change made to \"{$param}\".");
+            }
+
+            Setting::updateById($id, $validatedValue);
+
+            Security::auditLog('setting_updated', [
+                'actor' => $admin['username'] ?? 'admin',
+                'access_level' => $accessLevel,
+                'setting_id' => $id,
+                'parameter' => $param,
+                'old_value' => $oldValue,
+                'new_value' => $validatedValue,
+            ]);
+            $this->logAdminActivity(
+                $admin,
+                'UPDATE',
+                'settings',
+                'settings',
+                $id,
+                "Updated {$param}: {$oldValue} -> {$validatedValue}",
+                ['parameter' => $param, 'value' => $oldValue],
+                ['parameter' => $param, 'value' => $validatedValue]
+            );
+
+            $this->redirect($back, 'success', "Updated \"{$param}\" to {$validatedValue}.");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect($back, 'error', 'Could not update setting: ' . $exception->getMessage());
+        }
+    }
+
+    /**
+     * Delete a custom parameter from `settings` (the 7 built-in billing parameters cannot be deleted).
+     */
+    public function deleteSetting(): void
+    {
+        $admin = $this->requireNonDutyAdmin();
+        $accessLevel = strtoupper(trim((string) ($admin['access_level'] ?? '')));
+        $back = '/admin/settings';
+
+        if (!$this->verifyCsrf($this->postToken())) {
+            $this->redirect($back, 'error', 'Session expired. Please try again.');
+        }
+
+        if (!in_array($accessLevel, self::SETTINGS_MANAGERS, true)) {
+            $this->redirect('/admin/dashboard', 'error', 'Only System Admin or ASA Supervisor can delete settings.');
+        }
+
+        $id = (int) ($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            $this->redirect($back, 'error', 'Invalid parameter selected.');
+        }
+
+        try {
+            $existing = Setting::findById($id);
+            if ($existing === null) {
+                $this->redirect($back, 'error', 'Setting parameter not found.');
+            }
+
+            $param = (string) ($existing['parameter'] ?? '');
+            $oldValue = (string) ($existing['value'] ?? '');
+            $builtInDefs = BillPricing::settingDefinitions();
+
+            if (isset($builtInDefs[$param])) {
+                $this->redirect(
+                    $back,
+                    'error',
+                    "\"{$param}\" is a built-in billing parameter and cannot be deleted. Update its value instead."
+                );
+            }
+
+            Setting::deleteById($id);
+
+            Security::auditLog('setting_deleted', [
+                'actor' => $admin['username'] ?? 'admin',
+                'access_level' => $accessLevel,
+                'setting_id' => $id,
+                'parameter' => $param,
+                'old_value' => $oldValue,
+            ]);
+            $this->logAdminActivity(
+                $admin,
+                'DELETE',
+                'settings',
+                'settings',
+                $id,
+                "Deleted custom setting {$param} (was {$oldValue})",
+                ['parameter' => $param, 'value' => $oldValue],
+                null
+            );
+
+            $this->redirect($back, 'success', "Deleted custom parameter \"{$param}\".");
+        } catch (PDOException|RuntimeException $exception) {
+            $this->redirect($back, 'error', 'Could not delete setting: ' . $exception->getMessage());
+        }
+    }
+
+    /**
+     * Validate and format a setting value (strict numeric bounds for built-in billing parameters,
+     * clean non-empty string up to 255 chars for custom parameters).
+     */
+    private function validateSettingValue(string $parameter, string $rawValue, ?string &$error = null): string
+    {
+        $error = null;
+        $definitions = BillPricing::settingDefinitions();
+
+        if (!isset($definitions[$parameter])) {
+            $clean = trim($rawValue);
+            if ($clean === '' || strlen($clean) > 255) {
+                $error = 'Value for "' . $parameter . '" must be between 1 and 255 characters.';
+                return '';
+            }
+            return $clean;
+        }
+
+        $meta = $definitions[$parameter];
+        $raw = str_replace([',', ' '], '', trim($rawValue));
+        if ($raw === '' || !is_numeric($raw)) {
+            $error = $meta['label'] . ' (' . $parameter . ') must be a valid number.';
+            return '';
+        }
+
+        if ($meta['type'] === 'int') {
+            if ((int) $raw != $raw) {
+                $error = $meta['label'] . ' (' . $parameter . ') must be a whole number.';
+                return '';
+            }
+            $num = (int) $raw;
+            if ($num < (int) $meta['min'] || $num > (int) $meta['max']) {
+                $error = sprintf('%s must be between %d and %d.', $meta['label'], (int) $meta['min'], (int) $meta['max']);
+                return '';
+            }
+            return (string) $num;
+        }
+
+        $num = round((float) $raw, 2);
+        if ($num < $meta['min'] || $num > $meta['max']) {
+            $error = sprintf(
+                '%s must be between %s and %s.',
+                $meta['label'],
+                number_format($meta['min'], 2),
+                number_format($meta['max'], 2)
+            );
+            return '';
+        }
+
+        return $parameter === BillPricing::PARAM_MAX_EXTRA_KM
+            ? rtrim(rtrim(number_format($num, 2, '.', ''), '0'), '.')
+            : number_format($num, 2, '.', '');
+    }
+
+    /**
+     * @param array<string, mixed> $admin
+     * @param array{parameter?: string, value?: string} $form
+     */
+    private function renderSettings(
+        array $admin,
+        bool $showModal = false,
+        array $form = [],
+        string $formError = ''
+    ): void {
+        $shell = $this->shell($admin);
+        $definitions = BillPricing::settingDefinitions();
+        $rows = [];
+        $history = [];
+        $dbError = null;
+
+        try {
+            Setting::clearCache();
+            $rows = Setting::allRows();
+            $history = UserActivityLog::recent(20, ['settings'], 'settings');
+        } catch (PDOException|RuntimeException $exception) {
+            $dbError = 'Settings could not be loaded: ' . $exception->getMessage();
+        }
+
+        $this->render('admin/settings', array_merge($shell, [
+            'pageTitle' => 'Settings',
+            'rows' => $rows,
+            'definitions' => $definitions,
+            'history' => $history,
+            'showModal' => $showModal,
+            'form' => [
+                'parameter' => (string) ($form['parameter'] ?? ''),
+                'value' => (string) ($form['value'] ?? ''),
+            ],
+            'formError' => $formError,
+            'dbError' => $dbError,
+        ]), null);
     }
 
     // ------------------------------------------------------------------

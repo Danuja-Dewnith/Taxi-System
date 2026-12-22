@@ -8,10 +8,17 @@ use Core\Model;
 
 /**
  * Maps to the `turn` table in the `taxi_f` database (zero raw SQL).
- * `turn_no` is stored as a formatted code such as `T0001`, `T0002`, etc.
+ * `turn_no` supports two non-overlapping groups:
+ *   - Old-system (existing) owners: ANY legacy format (1–20 chars, stored as entered, e.g. `12`, `T0012`, `A-05`, `OLD/104`)
+ *   - New owners: auto-generated `TN` series (`TN0001`, `TN0002`, ...)
+ * In every turn cycle, all old-system turns run in natural ascending order before `TN` turns begin.
  */
 class Turn extends Model
 {
+    public const OLD_PREFIX = 'T';
+    public const NEW_PREFIX = 'TN';
+    public const MAX_LENGTH = 20;
+
     protected static string $table = 'turn';
     protected static string $primaryKey = 'turn_id';
 
@@ -32,10 +39,9 @@ class Turn extends Model
             ->get();
 
         usort($rows, static function (array $a, array $b): int {
-            $na = self::parseTurnNumber($a['turn_no'] ?? 0);
-            $nb = self::parseTurnNumber($b['turn_no'] ?? 0);
-            if ($na !== $nb) {
-                return $na <=> $nb;
+            $cmp = self::compareTurnCodes($a['turn_no'] ?? '', $b['turn_no'] ?? '');
+            if ($cmp !== 0) {
+                return $cmp;
             }
             return ((int) ($a['turn_id'] ?? 0)) <=> ((int) ($b['turn_id'] ?? 0));
         });
@@ -54,10 +60,9 @@ class Turn extends Model
             ->get();
 
         usort($rows, static function (array $a, array $b): int {
-            $na = self::parseTurnNumber($a['turn_no'] ?? 0);
-            $nb = self::parseTurnNumber($b['turn_no'] ?? 0);
-            if ($na !== $nb) {
-                return $na <=> $nb;
+            $cmp = self::compareTurnCodes($a['turn_no'] ?? '', $b['turn_no'] ?? '');
+            if ($cmp !== 0) {
+                return $cmp;
             }
             return ((int) ($a['turn_id'] ?? 0)) <=> ((int) ($b['turn_id'] ?? 0));
         });
@@ -92,7 +97,120 @@ class Turn extends Model
     }
 
     /**
-     * Extract numeric sequence from a stored turn number (`T0001` -> 1, `12` -> 12).
+     * Return true when a turn code belongs to the auto-generated new-owner `TN` series (`TN0001`, `TN12`, ...).
+     * Matches strictly `TN` followed only by digits so legacy codes like `TN-A` remain old-series.
+     *
+     * @param int|string|null $turnNo
+     */
+    public static function isNewSeries($turnNo): bool
+    {
+        if (is_int($turnNo)) {
+            return false;
+        }
+        $raw = strtoupper(trim((string) ($turnNo ?? '')));
+        return preg_match('/^TN\d+$/i', $raw) === 1;
+    }
+
+    /**
+     * Normalize an arbitrary old-system turn number without altering its structure
+     * (trims edges, collapses internal whitespace, uppercases).
+     *
+     * @param int|string|null $turnNo
+     */
+    public static function normalizeOldTurnNo($turnNo): string
+    {
+        $raw = preg_replace('/\s+/', ' ', trim((string) ($turnNo ?? ''))) ?? '';
+        $clean = strtoupper($raw);
+        return ($clean !== '' && $clean !== '—') ? $clean : '';
+    }
+
+    /**
+     * Validate an old-system turn number: 1–20 safe characters (letters, digits, - / _ . space),
+     * not colliding with the reserved `TN<digits>` new-owner series.
+     */
+    public static function isValidOldTurnNo(string $turnNo): bool
+    {
+        $clean = self::normalizeOldTurnNo($turnNo);
+        if ($clean === '' || strlen($clean) > self::MAX_LENGTH) {
+            return false;
+        }
+        if (self::isNewSeries($clean)) {
+            return false;
+        }
+        return preg_match('/^[A-Z0-9][A-Z0-9\-\/_. ]{0,19}$/', $clean) === 1;
+    }
+
+    /**
+     * Natural alphanumeric comparison (case-insensitive) for arbitrary old-system turn codes.
+     * Handles any format: `2` < `10`, `002` < `10`, `A-2` < `A-10` < `B-1`, `12A` < `12B`, `ALPHA` < `BETA`.
+     */
+    public static function naturalCompare(string $a, string $b): int
+    {
+        $ua = self::normalizeOldTurnNo($a);
+        $ub = self::normalizeOldTurnNo($b);
+        $partsA = preg_split('/(\d+)/', $ua, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+        $partsB = preg_split('/(\d+)/', $ub, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $count = min(count($partsA), count($partsB));
+        for ($i = 0; $i < $count; $i++) {
+            $pa = $partsA[$i];
+            $pb = $partsB[$i];
+            $aIsNum = ctype_digit($pa);
+            $bIsNum = ctype_digit($pb);
+
+            if ($aIsNum && $bIsNum) {
+                $na = ltrim($pa, '0');
+                $nb = ltrim($pb, '0');
+                if (strlen($na) !== strlen($nb)) {
+                    return strlen($na) <=> strlen($nb);
+                }
+                $cmp = strcmp($na, $nb);
+                if ($cmp !== 0) {
+                    return $cmp;
+                }
+                continue;
+            }
+
+            if ($aIsNum !== $bIsNum) {
+                return $aIsNum ? -1 : 1;
+            }
+
+            $cmp = strcmp($pa, $pb);
+            if ($cmp !== 0) {
+                return $cmp;
+            }
+        }
+
+        if (count($partsA) !== count($partsB)) {
+            return count($partsA) <=> count($partsB);
+        }
+
+        return strcmp($ua, $ub);
+    }
+
+    /**
+     * Compare two turn codes in cycle dispatch order:
+     * all old-system turns (any format, natural ascending order) first,
+     * followed by new-owner `TN` turns (`TN0001`, `TN0002`, ...) ascending.
+     *
+     * @param int|string|null $a
+     * @param int|string|null $b
+     */
+    public static function compareTurnCodes($a, $b): int
+    {
+        $groupA = self::isNewSeries($a) ? 1 : 0;
+        $groupB = self::isNewSeries($b) ? 1 : 0;
+        if ($groupA !== $groupB) {
+            return $groupA <=> $groupB;
+        }
+        if ($groupA === 1) {
+            return self::parseTurnNumber($a) <=> self::parseTurnNumber($b);
+        }
+        return self::naturalCompare((string) ($a ?? ''), (string) ($b ?? ''));
+    }
+
+    /**
+     * Extract numeric sequence from a stored turn number (`T0001` -> 1, `TN0005` -> 5, `12` -> 12).
      *
      * @param int|string|null $turnNo
      */
@@ -110,22 +228,51 @@ class Turn extends Model
     }
 
     /**
-     * Format a numeric sequence or raw turn code into canonical `T0001` format.
+     * Format an old-system turn code, preserving its exact structure (trimmed/uppercased).
+     *
+     * @param int|string|null $turnNo
+     */
+    public static function formatOldTurnNo($turnNo): string
+    {
+        $clean = self::normalizeOldTurnNo($turnNo);
+        return $clean !== '' ? $clean : '—';
+    }
+
+    /**
+     * Format a numeric sequence or raw new-owner code into canonical `TN0001` format.
+     *
+     * @param int|string|null $turnNo
+     */
+    public static function formatNewTurnNo($turnNo): string
+    {
+        $num = self::parseTurnNumber($turnNo);
+        return $num > 0 ? sprintf('%s%04d', self::NEW_PREFIX, $num) : '—';
+    }
+
+    /**
+     * Normalize a turn code for storage/display:
+     *   - New-owner `TN<digits>` codes normalize to `TN0001` format
+     *   - Old-system codes preserve their exact entered structure (e.g. `12`, `T0012`, `A-05`, `OLD/104`)
      *
      * @param int|string|null $turnNo
      */
     public static function formatTurnNo($turnNo): string
     {
-        $num = self::parseTurnNumber($turnNo);
-        if ($num > 0) {
-            return sprintf('T%04d', $num);
+        if (is_int($turnNo)) {
+            return $turnNo > 0 ? (string) $turnNo : '—';
         }
-        $raw = strtoupper(trim((string) ($turnNo ?? '')));
-        return ($raw !== '' && $raw !== '0' && $raw !== '—') ? $raw : '—';
+        $clean = self::normalizeOldTurnNo($turnNo);
+        if ($clean === '') {
+            return '—';
+        }
+        if (self::isNewSeries($clean)) {
+            return self::formatNewTurnNo($clean);
+        }
+        return $clean;
     }
 
     /**
-     * Resolve a `turn` row to its display turn number (`turn_no`, e.g. `T0001`),
+     * Resolve a `turn` row to its display turn number (`turn_no`, e.g. `T0001` or `TN0001`),
      * falling back to `turn_name` only if `turn_no` is empty.
      *
      * @param array<string, mixed>|null $turn
@@ -144,9 +291,10 @@ class Turn extends Model
     }
 
     /**
-     * Compute the next sequential turn number (current max numeric sequence + 1).
+     * Compute the next sequential new-owner turn number (max `TN` sequence + 1, starting at 1).
+     * Scans only `TN` rows so new owners never collide with unmigrated old `T` numbers.
      */
-    public static function nextTurnNo(): int
+    public static function nextNewTurnNo(): int
     {
         $rows = self::query()
             ->select(['turn_no'])
@@ -154,7 +302,11 @@ class Turn extends Model
 
         $max = 0;
         foreach ($rows as $row) {
-            $n = self::parseTurnNumber($row['turn_no'] ?? 0);
+            $raw = (string) ($row['turn_no'] ?? '');
+            if (!self::isNewSeries($raw)) {
+                continue;
+            }
+            $n = self::parseTurnNumber($raw);
             if ($n > $max) {
                 $max = $n;
             }
@@ -164,16 +316,32 @@ class Turn extends Model
     }
 
     /**
-     * Compute the next formatted turn code (e.g. `T0001`, `T0002`, ...).
+     * Compute the next formatted new-owner turn code (e.g. `TN0001`, `TN0002`, ...).
+     */
+    public static function nextNewTurnCode(): string
+    {
+        return self::formatNewTurnNo(self::nextNewTurnNo());
+    }
+
+    /**
+     * Legacy alias: returns the next sequential `TN` turn number for new owners.
+     */
+    public static function nextTurnNo(): int
+    {
+        return self::nextNewTurnNo();
+    }
+
+    /**
+     * Legacy alias: returns the next formatted `TN` turn code for new owners.
      */
     public static function nextTurnCode(): string
     {
-        return self::formatTurnNo(self::nextTurnNo());
+        return self::nextNewTurnCode();
     }
 
     /**
      * Insert a new turn and return the auto-increment `turn_id`.
-     * Always normalizes `turn_no` to `T0001` format before saving.
+     * Always normalizes `turn_no` to `T0001` or `TN0001` format before saving.
      *
      * @param array<string, mixed> $attributes
      */
@@ -232,12 +400,10 @@ class Turn extends Model
             return self::findById((int) $byRfid['turn_id']);
         }
 
-        // 2. Match turn number (only if the input looks like T0001 / 0001)
-        if (preg_match('/^T?\d+$/i', $clean) === 1) {
-            $byTurn = self::findByTurnNo($clean);
-            if ($byTurn !== null) {
-                return $byTurn;
-            }
+        // 2. Match any turn number directly (supports any legacy format as well as TN0001)
+        $byTurn = self::findByTurnNo($clean);
+        if ($byTurn !== null) {
+            return $byTurn;
         }
 
         // 3. Fallback: match vehicle registration plate

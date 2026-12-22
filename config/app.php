@@ -15,6 +15,7 @@ $config = [
         'trim',
         explode(',', (string) (getenv('TRUSTED_PROXIES') ?: ''))
     ))),
+    'nic_hash_key' => trim((string) (getenv('NIC_HASH_KEY') ?: '')),
     'payhere' => [
         'sandbox' => strtolower((string) (getenv('PAYHERE_SANDBOX') ?: 'true')) === 'true',
         'merchant_id' => trim((string) (getenv('PAYHERE_MERCHANT_ID') ?: '')),

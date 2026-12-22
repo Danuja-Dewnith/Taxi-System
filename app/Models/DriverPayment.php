@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use Core\Security;
 use DateTimeImmutable;
 use PDOException;
 use RuntimeException;
@@ -17,6 +18,7 @@ use RuntimeException;
 class DriverPayment
 {
     public const MONTHLY_FEE = 4000.00;
+    public const MISSING_MONTHLY_FEE_ERROR = 'Monthly licence fee is not configured for this account. Please contact AASL Administration.';
     public const LATE_FEE_PER_MONTH = 0.00;
     public const GATEWAY_FEE = 0.00;
 
@@ -29,7 +31,7 @@ class DriverPayment
 
     public function normalizeNic(string $nic): string
     {
-        return strtoupper(preg_replace('/\s+/', '', trim($nic)) ?? '');
+        return Security::normalizeNic($nic);
     }
 
     public function isValidNic(string $nic): bool
@@ -38,13 +40,46 @@ class DriverPayment
     }
 
     /**
-     * Look up a Driver OR Owner by Sri Lankan NIC using QueryBuilder models.
+     * Resolve the currently signed-in Driver or Owner directly by their DB ID (no NIC in URL/body needed).
+     *
+     * @return array<string, mixed>|null
+     */
+    public function findPayerBySession(
+        string $role,
+        int $ownerId,
+        string $driverId,
+        int $requestedVehicleId = 0
+    ): ?array {
+        if (!Driver::isAvailable()) {
+            return null;
+        }
+
+        try {
+            $this->usingSampleData = false;
+            if ($role === 'driver' && $driverId !== '') {
+                $driverRow = Driver::findById($driverId);
+                return $driverRow !== null ? $this->buildDriverPayer($driverRow) : null;
+            }
+            if ($role === 'owner' && $ownerId > 0) {
+                $ownerRow = Owner::findById($ownerId);
+                return $ownerRow !== null ? $this->buildOwnerPayer($ownerRow, $requestedVehicleId) : null;
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Look up a Driver OR Owner by Sri Lankan NIC (HMAC-SHA-512) using QueryBuilder models.
      *
      * @return array<string, mixed>|null
      */
     public function findDriverByNic(string $nic, int $requestedVehicleId = 0): ?array
     {
-        $normalized = $this->normalizeNic($nic);
+        $trimmed = trim($nic);
+        $normalized = Security::isHashedNic($trimmed) ? Security::hashNic($trimmed) : $this->normalizeNic($trimmed);
 
         if (Driver::isAvailable()) {
             try {
@@ -53,81 +88,13 @@ class DriverPayment
                 // 1. Check Driver table first
                 $driverRow = Driver::findByNic($normalized);
                 if ($driverRow !== null) {
-                    $driverId = (string) ($driverRow['driver_id'] ?? '');
-                    $ownerId = (int) ($driverRow['owner_id'] ?? 0);
-                    $vehicle = null;
-                    try {
-                        if ($driverId !== '') {
-                            $vehicle = Vehicle::findByDriverId($driverId);
-                        }
-                    } catch (PDOException|RuntimeException $exception) {
-                        $vehicle = null;
-                    }
-
-                    $vehicles = [];
-                    if ($vehicle !== null) {
-                        $vehicles[] = $this->formatVehicleEntry($vehicle);
-                    }
-
-                    $selected = $vehicles[0] ?? null;
-                    $driverStatus = strtolower(trim((string) ($driverRow['status'] ?? 'active')));
-                    $status = in_array($driverStatus, ['active', 'inactive', 'suspended'], true) ? $driverStatus : 'active';
-                    if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
-                        $status = $selected['status'];
-                    }
-
-                    return [
-                        'account_role' => 'driver',
-                        'driver_id' => $driverId,
-                        'owner_id' => $ownerId,
-                        'name' => (string) $driverRow['name'],
-                        'nic' => (string) ($driverRow['nic_number'] ?? $normalized),
-                        'status' => $status,
-                        'vehicle_id' => $selected !== null ? (int) $selected['vehicle_id'] : 0,
-                        'vehicle_no' => $selected !== null ? (string) $selected['registration_no'] : 'Unassigned',
-                        'vehicle_type' => $selected !== null ? (string) $selected['vehicle_type'] : 'Taxi',
-                        'expiry_date' => $selected !== null ? (string) $selected['expiry_date'] : '',
-                        'phone' => (string) ($driverRow['contact'] ?? ''),
-                        'vehicles' => $vehicles,
-                    ];
+                    return $this->buildDriverPayer($driverRow);
                 }
 
                 // 2. Fall back to Owner table so owners can pay with their own NIC too
                 $ownerRow = Owner::findByNic($normalized);
                 if ($ownerRow !== null) {
-                    $ownerId = (int) ($ownerRow['owner_id'] ?? 0);
-                    $ownerVehicles = [];
-                    try {
-                        if ($ownerId > 0) {
-                            foreach (Vehicle::findByOwnerId($ownerId) as $vRow) {
-                                $ownerVehicles[] = $this->formatVehicleEntry($vRow);
-                            }
-                        }
-                    } catch (PDOException|RuntimeException $exception) {
-                        $ownerVehicles = [];
-                    }
-
-                    $selected = $this->selectVehicle($ownerVehicles, $requestedVehicleId);
-                    $ownerStatus = strtolower(trim((string) ($ownerRow['status'] ?? 'active')));
-                    $status = in_array($ownerStatus, ['active', 'inactive', 'suspended'], true) ? $ownerStatus : 'active';
-                    if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
-                        $status = $selected['status'];
-                    }
-
-                    return [
-                        'account_role' => 'owner',
-                        'driver_id' => '',
-                        'owner_id' => $ownerId,
-                        'name' => (string) $ownerRow['name'],
-                        'nic' => (string) ($ownerRow['nic_number'] ?? $normalized),
-                        'status' => $status,
-                        'vehicle_id' => $selected !== null ? (int) $selected['vehicle_id'] : 0,
-                        'vehicle_no' => $selected !== null ? (string) $selected['registration_no'] : 'No vehicle registered',
-                        'vehicle_type' => $selected !== null ? (string) $selected['vehicle_type'] : 'Taxi',
-                        'expiry_date' => $selected !== null ? (string) $selected['expiry_date'] : '',
-                        'phone' => (string) ($ownerRow['contact'] ?? ''),
-                        'vehicles' => $ownerVehicles,
-                    ];
+                    return $this->buildOwnerPayer($ownerRow, $requestedVehicleId);
                 }
 
                 return null;
@@ -142,6 +109,8 @@ class DriverPayment
             return null;
         }
         $payer = $samples[$normalized];
+        $payer['nic_hash'] = Security::hashNic($normalized);
+        $payer['nic'] = Security::maskNic($normalized);
         if (!empty($payer['vehicles']) && $requestedVehicleId > 0) {
             $picked = $this->selectVehicle($payer['vehicles'], $requestedVehicleId);
             if ($picked !== null) {
@@ -246,6 +215,34 @@ class DriverPayment
         return ['years' => $years, 'paid' => $paid, 'default' => $default];
     }
 
+    /**
+     * Resolve the positive monthly licence fee (LKR) configured on the owner record,
+     * or null when no valid fee is set.
+     *
+     * @param array<string, mixed> $payer
+     */
+    public function resolveMonthlyFee(array $payer): ?float
+    {
+        if (array_key_exists('monthly_fee', $payer)) {
+            $raw = $payer['monthly_fee'];
+            if ($raw === null || $raw === '' || !is_numeric($raw)) {
+                return null;
+            }
+            $val = round((float) $raw, 2);
+            return $val > 0.0 ? $val : null;
+        }
+
+        if (!$this->usingSampleData && !empty($payer['owner_id']) && Owner::isAvailable()) {
+            try {
+                return Owner::monthlyFeeForOwner((int) $payer['owner_id']);
+            } catch (PDOException|RuntimeException $exception) {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
     public function buildCycleQuote(array $payer, int $requestedVehicleId = 0, string $monthYm = ''): array
     {
         $resolvedPayer = $payer;
@@ -259,6 +256,11 @@ class DriverPayment
                 $resolvedPayer['expiry_date'] = (string) $picked['expiry_date'];
                 $resolvedPayer['status'] = (string) $picked['status'];
             }
+        }
+
+        $monthlyFee = $this->resolveMonthlyFee($resolvedPayer);
+        if ($monthlyFee === null) {
+            return ['error' => self::MISSING_MONTHLY_FEE_ERROR, 'status' => 422];
         }
 
         $month = $this->parseMonth($monthYm);
@@ -285,10 +287,10 @@ class DriverPayment
             'valid_until' => $month['valid_until'],
             'period_label' => $month['period_label'],
             'lines' => [
-                'unit_fee' => self::MONTHLY_FEE,
-                'fee' => self::MONTHLY_FEE,
+                'unit_fee' => $monthlyFee,
+                'fee' => $monthlyFee,
             ],
-            'total' => self::MONTHLY_FEE,
+            'total' => $monthlyFee,
         ];
     }
 
@@ -373,7 +375,7 @@ class DriverPayment
                         'driver' => [
                             'account_role' => (string) ($row['account_role'] ?? 'driver'),
                             'name'         => (string) ($row['payer_name'] ?? ''),
-                            'nic'          => (string) ($row['payer_nic'] ?? ''),
+                            'nic'          => Security::displayNic($row['payer_nic'] ?? null, 'Protected'),
                             'vehicle_no'   => (string) ($row['vehicle_no'] ?? 'Unassigned'),
                         ],
                         'valid_from'   => $from,
@@ -393,6 +395,108 @@ class DriverPayment
             return null;
         }
         return $_SESSION['_sample_receipts'][$reference];
+    }
+
+    /**
+     * @param array<string, mixed> $driverRow
+     * @return array<string, mixed>
+     */
+    private function buildDriverPayer(array $driverRow): array
+    {
+        $driverId = (string) ($driverRow['driver_id'] ?? '');
+        $ownerId = (int) ($driverRow['owner_id'] ?? 0);
+        $vehicle = null;
+        try {
+            if ($driverId !== '') {
+                $vehicle = Vehicle::findByDriverId($driverId);
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            $vehicle = null;
+        }
+
+        $vehicles = [];
+        if ($vehicle !== null) {
+            $vehicles[] = $this->formatVehicleEntry($vehicle);
+        }
+
+        $selected = $vehicles[0] ?? null;
+        if ($ownerId <= 0 && $vehicle !== null && !empty($vehicle['owner_id'])) {
+            $ownerId = (int) $vehicle['owner_id'];
+        }
+        $ownerMonthlyFee = null;
+        if ($ownerId > 0) {
+            try {
+                $ownerMonthlyFee = Owner::monthlyFeeForOwner($ownerId);
+            } catch (PDOException|RuntimeException $exception) {
+                $ownerMonthlyFee = null;
+            }
+        }
+
+        $driverStatus = strtolower(trim((string) ($driverRow['status'] ?? 'active')));
+        $status = in_array($driverStatus, ['active', 'inactive', 'suspended'], true) ? $driverStatus : 'active';
+        if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
+            $status = $selected['status'];
+        }
+
+        return [
+            'account_role' => 'driver',
+            'driver_id' => $driverId,
+            'owner_id' => $ownerId,
+            'name' => (string) $driverRow['name'],
+            'nic' => Security::displayNic($driverRow['nic_number'] ?? null, 'Protected'),
+            'nic_hash' => (string) ($driverRow['nic_number'] ?? ''),
+            'status' => $status,
+            'vehicle_id' => $selected !== null ? (int) $selected['vehicle_id'] : 0,
+            'vehicle_no' => $selected !== null ? (string) $selected['registration_no'] : 'Unassigned',
+            'vehicle_type' => $selected !== null ? (string) $selected['vehicle_type'] : 'Taxi',
+            'expiry_date' => $selected !== null ? (string) $selected['expiry_date'] : '',
+            'phone' => (string) ($driverRow['contact'] ?? ''),
+            'monthly_fee' => $ownerMonthlyFee,
+            'vehicles' => $vehicles,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $ownerRow
+     * @return array<string, mixed>
+     */
+    private function buildOwnerPayer(array $ownerRow, int $requestedVehicleId = 0): array
+    {
+        $ownerId = (int) ($ownerRow['owner_id'] ?? 0);
+        $ownerVehicles = [];
+        try {
+            if ($ownerId > 0) {
+                foreach (Vehicle::findByOwnerId($ownerId) as $vRow) {
+                    $ownerVehicles[] = $this->formatVehicleEntry($vRow);
+                }
+            }
+        } catch (PDOException|RuntimeException $exception) {
+            $ownerVehicles = [];
+        }
+
+        $selected = $this->selectVehicle($ownerVehicles, $requestedVehicleId);
+        $ownerStatus = strtolower(trim((string) ($ownerRow['status'] ?? 'active')));
+        $status = in_array($ownerStatus, ['active', 'inactive', 'suspended'], true) ? $ownerStatus : 'active';
+        if ($status !== 'suspended' && $selected !== null && $selected['status'] !== 'active') {
+            $status = $selected['status'];
+        }
+
+        return [
+            'account_role' => 'owner',
+            'driver_id' => '',
+            'owner_id' => $ownerId,
+            'name' => (string) $ownerRow['name'],
+            'nic' => Security::displayNic($ownerRow['nic_number'] ?? null, 'Protected'),
+            'nic_hash' => (string) ($ownerRow['nic_number'] ?? ''),
+            'status' => $status,
+            'vehicle_id' => $selected !== null ? (int) $selected['vehicle_id'] : 0,
+            'vehicle_no' => $selected !== null ? (string) $selected['registration_no'] : 'No vehicle registered',
+            'vehicle_type' => $selected !== null ? (string) $selected['vehicle_type'] : 'Taxi',
+            'expiry_date' => $selected !== null ? (string) $selected['expiry_date'] : '',
+            'phone' => (string) ($ownerRow['contact'] ?? ''),
+            'monthly_fee' => Owner::monthlyFeeFromRow($ownerRow),
+            'vehicles' => $ownerVehicles,
+        ];
     }
 
     /**
@@ -450,6 +554,7 @@ class DriverPayment
                 'vehicle_type' => 'Car',
                 'expiry_date' => '',
                 'phone' => '+94 77 412 8890',
+                'monthly_fee' => self::MONTHLY_FEE,
                 'vehicles' => [
                     [
                         'vehicle_id' => 1,
@@ -472,6 +577,7 @@ class DriverPayment
                 'vehicle_type' => 'Wagon',
                 'expiry_date' => '',
                 'phone' => '+94 71 234 5678',
+                'monthly_fee' => self::MONTHLY_FEE,
                 'vehicles' => [
                     [
                         'vehicle_id' => 2,
@@ -494,6 +600,7 @@ class DriverPayment
                 'vehicle_type' => 'Car',
                 'expiry_date' => '',
                 'phone' => '+94 77 111 2201',
+                'monthly_fee' => self::MONTHLY_FEE,
                 'vehicles' => [
                     [
                         'vehicle_id' => 1,

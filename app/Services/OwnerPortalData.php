@@ -12,6 +12,7 @@ use App\Models\Pasenger;
 use App\Models\Turn;
 use App\Models\Vehicle;
 use App\Models\VehiclePayments;
+use Core\Security;
 use DateTimeImmutable;
 use PDOException;
 use RuntimeException;
@@ -96,7 +97,7 @@ final class OwnerPortalData
                 'status_label' => $isSuspended ? 'Suspended' : ($isActive ? 'Active' : 'Inactive'),
                 'turn_name' => $turnName,
                 'driver_name' => $drv !== null ? (string) ($drv['name'] ?? '') : 'Unassigned',
-                'driver_nic' => $drv !== null ? (string) ($drv['nic_number'] ?? '') : '',
+                'driver_nic' => $drv !== null ? Security::displayNic($drv['nic_number'] ?? null, '') : '',
                 'driver_contact' => $drv !== null ? (string) ($drv['contact'] ?? '') : '',
             ];
             $vehicles[] = $item;
@@ -118,14 +119,18 @@ final class OwnerPortalData
             $driverStats[$isActive ? 'active' : 'inactive']++;
 
             $assigned = $vehiclesByDriver[$dId] ?? null;
-            $drivers[] = $d + [
+            $maskedNic = Security::displayNic($d['nic_number'] ?? null, '—');
+            $drivers[] = array_merge($d, [
                 'driver_id' => $dId,
+                'nic_hash' => (string) ($d['nic_number'] ?? ''),
+                'nic_number' => $maskedNic,
                 'status_key' => $statusKey,
                 'status_label' => $statusKey === 'suspended' ? 'Suspended' : ($isActive ? 'Active' : 'Inactive'),
+                'vehicle_id' => $assigned !== null ? (int) ($assigned['vehicle_id'] ?? 0) : 0,
                 'vehicle_no' => $assigned !== null ? (string) ($assigned['registration_no'] ?? '') : '',
                 'vehicle_type' => $assigned !== null ? (string) ($assigned['vehicle_type'] ?? '') : '',
                 'turn_name' => $assigned !== null ? (string) ($assigned['turn_name'] ?? '') : '',
-            ];
+            ]);
         }
 
         return [
@@ -364,12 +369,12 @@ final class OwnerPortalData
      */
     public static function payments(array $vehicles, array $drivers, int $ownerId = 0, string $ownerNic = ''): array
     {
-        $cleanOwnerNic = strtoupper(preg_replace('/\s+/', '', trim($ownerNic)) ?? '');
+        $cleanOwnerNic = strtolower(trim($ownerNic));
         $driverByNic = [];
         foreach ($drivers as $d) {
-            $nic = strtoupper(preg_replace('/\s+/', '', (string) ($d['nic_number'] ?? '')) ?? '');
-            if ($nic !== '') {
-                $driverByNic[$nic] = $d;
+            $nicKey = strtolower(trim((string) ($d['nic_hash'] ?? $d['nic_number'] ?? '')));
+            if ($nicKey !== '' && $nicKey !== '—') {
+                $driverByNic[$nicKey] = $d;
             }
         }
         $vehiclePlates = [];
@@ -393,7 +398,7 @@ final class OwnerPortalData
                 foreach (VehiclePayments::recentAll(150) as $dbPay) {
                     $pOwnerId = (int) ($dbPay['owner_id'] ?? 0);
                     $pVehicleId = (int) ($dbPay['vehicle_id'] ?? 0);
-                    $pNic = strtoupper(preg_replace('/\s+/', '', (string) ($dbPay['payer_nic'] ?? '')) ?? '');
+                    $pNic = strtolower(trim((string) ($dbPay['payer_nic'] ?? '')));
                     $pPlate = strtoupper(trim((string) ($dbPay['vehicle_no'] ?? '')));
 
                     $belongs = ($ownerId > 0 && $pOwnerId === $ownerId)
@@ -416,7 +421,7 @@ final class OwnerPortalData
                         'status' => $st === 'cancelled' ? 'failed' : $st,
                         'vehicle' => (string) ($dbPay['vehicle_no'] ?? 'Unassigned'),
                         'driver_name' => (string) ($dbPay['payer_name'] ?? ''),
-                        'driver_nic' => $pNic,
+                        'driver_nic' => Security::displayNic($dbPay['payer_nic'] ?? null, ''),
                         'valid_from' => $validFrom,
                         'valid_until' => $validUntil,
                         'channel' => VehiclePayments::methodLabel($dbPay['payment_method'] ?? null),
@@ -438,7 +443,7 @@ final class OwnerPortalData
                     continue;
                 }
                 $rDriver = is_array($receipt['driver'] ?? null) ? $receipt['driver'] : [];
-                $rNic = strtoupper(preg_replace('/\s+/', '', (string) ($rDriver['nic'] ?? '')) ?? '');
+                $rNic = strtolower(trim((string) ($rDriver['nic_hash'] ?? $rDriver['nic'] ?? '')));
                 $rOwnerId = (int) ($rDriver['owner_id'] ?? 0);
                 $rPlate = strtoupper(trim((string) ($rDriver['vehicle_no'] ?? '')));
 
@@ -458,7 +463,7 @@ final class OwnerPortalData
                     'status' => 'success',
                     'vehicle' => (string) ($rDriver['vehicle_no'] ?? ($d['vehicle_no'] ?? 'Unassigned')),
                     'driver_name' => (string) ($rDriver['name'] ?? ($d['name'] ?? '')),
-                    'driver_nic' => $rNic,
+                    'driver_nic' => Security::displayNic((string) ($rDriver['nic'] ?? ''), ''),
                     'valid_from' => (string) ($receipt['valid_from'] ?? ''),
                     'valid_until' => (string) ($receipt['valid_until'] ?? ''),
                     'channel' => 'Online',

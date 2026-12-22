@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
+use Core\Security;
 
 /**
  * Maps to the `driver` table in the `taxi_f` database (zero raw SQL).
@@ -84,12 +85,13 @@ class Driver extends Model
 
     /**
      * Insert a new driver and return the auto-increment `driver_id`.
+     * Automatically protects `nic_number` as `<masked>$<HMAC-SHA-512>` in the existing column.
      *
      * @param array<string, mixed> $attributes
      */
     public static function createDriver(array $attributes): int
     {
-        return self::create($attributes);
+        return self::create(self::protectNicAttributes($attributes));
     }
 
     /**
@@ -97,7 +99,7 @@ class Driver extends Model
      */
     public static function updateDriver(int $driverId, array $attributes): int
     {
-        return self::updateWhere(['driver_id' => $driverId], $attributes, 1);
+        return self::updateWhere(['driver_id' => $driverId], self::protectNicAttributes($attributes), 1);
     }
 
     public static function setStatus(int $driverId, string $status): bool
@@ -142,7 +144,7 @@ class Driver extends Model
     }
 
     /**
-     * Look up a driver by driver_id, NIC (nic_number), or mobile number (contact/contact2).
+     * Look up a driver by driver_id, NIC (HMAC-SHA-512), or mobile number (contact/contact2).
      *
      * @return array<string, mixed>|null
      */
@@ -164,13 +166,20 @@ class Driver extends Model
             }
         }
 
-        $normalizedNic = strtoupper(preg_replace('/\s+/', '', $clean) ?? '');
-        $direct = self::query()
-            ->select(self::COLUMNS)
-            ->where('nic_number', $normalizedNic)
-            ->orWhere('contact', $clean)
-            ->orWhere('contact2', $clean)
-            ->first();
+        $normalizedNic = Security::normalizeNic($clean);
+        $nicHash = $normalizedNic !== '' ? Security::hashNic($normalizedNic) : '';
+
+        $query = self::query()->select(self::COLUMNS);
+        if ($nicHash !== '') {
+            $query->where('nic_number', $nicHash)
+                ->orWhere('nic_number', $normalizedNic)
+                ->orWhere('contact', $clean)
+                ->orWhere('contact2', $clean);
+        } else {
+            $query->where('contact', $clean)
+                ->orWhere('contact2', $clean);
+        }
+        $direct = $query->first();
 
         if ($direct !== null) {
             return $direct;
@@ -200,26 +209,29 @@ class Driver extends Model
      */
     public static function findByNic(string $normalizedNic): ?array
     {
-        $clean = strtoupper(preg_replace('/\s+/', '', trim($normalizedNic)) ?? '');
-        if ($clean === '') {
+        $trimmed = trim($normalizedNic);
+        if ($trimmed === '') {
             return null;
         }
 
+        $clean = Security::normalizeNic($trimmed);
+        $hash = Security::hashNic($trimmed);
+
         $direct = self::query()
             ->select(self::COLUMNS)
-            ->where('nic_number', $clean)
+            ->where('nic_number', $hash)
             ->first();
 
         if ($direct !== null) {
             return $direct;
         }
 
-        $rows = self::query()->select(self::COLUMNS)->get();
-        foreach ($rows as $row) {
-            $rowNic = strtoupper(preg_replace('/\s+/', '', (string) ($row['nic_number'] ?? '')) ?? '');
-            if ($rowNic === $clean) {
-                return $row;
-            }
+        // Transition fallback for legacy unhashed rows before `scripts/migrate-nics.php` runs.
+        if (!Security::isHashedNic($trimmed) && $clean !== '') {
+            return self::query()
+                ->select(self::COLUMNS)
+                ->where('nic_number', $clean)
+                ->first();
         }
 
         return null;
@@ -231,6 +243,25 @@ class Driver extends Model
     }
 
     /**
+     * @param array<string, mixed> $attributes
+     * @return array<string, mixed>
+     */
+    private static function protectNicAttributes(array $attributes): array
+    {
+        if (!isset($attributes['nic_number']) || !is_string($attributes['nic_number'])) {
+            return $attributes;
+        }
+
+        $raw = trim($attributes['nic_number']);
+        if ($raw === '') {
+            return $attributes;
+        }
+
+        $attributes['nic_number'] = Security::hashNic($raw);
+        return $attributes;
+    }
+
+    /**
      * @param int|string $raw
      */
     private static function parseNumericId($raw): int
@@ -239,10 +270,10 @@ class Driver extends Model
             return $raw > 0 ? $raw : 0;
         }
         $str = trim((string) $raw);
-        if (ctype_digit($str)) {
+        if (ctype_digit($str) && strlen($str) <= 9) {
             return (int) $str;
         }
-        if (preg_match('/^(?:DRV[-_]?|#)?0*(\d+)$/i', $str, $m) === 1) {
+        if (preg_match('/^(?:DRV[-_]?|#)?0*(\d{1,9})$/i', $str, $m) === 1) {
             return (int) $m[1];
         }
         return 0;

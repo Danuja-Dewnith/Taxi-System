@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
+use Core\Security;
 
 /**
  * Maps to the `payments` table in the `taxi_f` database (zero raw SQL).
@@ -42,6 +43,24 @@ class VehiclePayments extends Model
         'payment_method',
         'paid_at',
     ];
+
+    /**
+     * Insert a payment record, guaranteeing `payer_nic` is stored as `<masked>$<HMAC-SHA-512>`
+     * inside the existing `payer_nic` column (zero extra columns).
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function create(array $attributes): int
+    {
+        if (isset($attributes['payer_nic']) && is_string($attributes['payer_nic'])) {
+            $raw = trim($attributes['payer_nic']);
+            if ($raw !== '') {
+                $attributes['payer_nic'] = Security::hashNic($raw);
+            }
+        }
+
+        return parent::create($attributes);
+    }
 
     /**
      * Payment category: `online`, `manual_cash`, `manual_card`, or `manual` for old

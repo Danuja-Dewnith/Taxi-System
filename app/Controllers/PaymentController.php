@@ -29,9 +29,6 @@ class PaymentController extends Controller
 
     public function index(): void
     {
-        $prefillNic = isset($_GET['nic']) && is_string($_GET['nic'])
-            ? $this->paymentModel->normalizeNic($_GET['nic'])
-            : '';
         $prefillVehicleId = isset($_GET['vehicle_id']) && is_numeric($_GET['vehicle_id'])
             ? max(0, (int) $_GET['vehicle_id'])
             : 0;
@@ -44,7 +41,6 @@ class PaymentController extends Controller
 
         $this->renderForDevice('payment/index', 'payment/mobile/index', [
             'csrf' => $this->csrfToken(),
-            'prefillNic' => $prefillNic,
             'prefillVehicleId' => $prefillVehicleId,
             'returnPath' => $returnPath,
             'isLoggedInPayer' => in_array($role, ['driver', 'owner'], true),
@@ -71,49 +67,87 @@ class PaymentController extends Controller
         $nic = $this->paymentModel->normalizeNic((string) ($body['nic'] ?? ''));
         $plateInput = $this->normalizePlate((string) ($body['vehicle_no'] ?? ''));
         $vehicleId = isset($body['vehicle_id']) && is_numeric($body['vehicle_id']) ? (int) $body['vehicle_id'] : 0;
-
-        if (!$this->paymentModel->isValidNic($nic)) {
-            $this->json(['error' => 'Enter a valid NIC: 9 digits + V/X, or 12 digits.'], 422);
-            return;
-        }
+        $wantSelf = !empty($body['self']) && $nic === '';
 
         $auth = Security::currentAuthUser();
         $authRole = is_array($auth) ? (string) ($auth['role'] ?? '') : '';
-        if (!in_array($authRole, ['driver', 'owner'], true) && $plateInput === '') {
-            $this->json(['error' => 'Enter your vehicle registration number to verify.'], 422);
-            return;
-        }
+        $isSignedInPayer = in_array($authRole, ['driver', 'owner'], true);
 
-        $generic = 'No matching account found. Check your NIC and vehicle registration number.';
-        $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId);
-        if ($payer === null) {
-            $limiter->hit($limitKey, 900);
-            $this->json(['error' => $generic], 404);
-            return;
-        }
+        $payer = null;
+        $ownAccount = false;
+        $mode = 'nic';
 
-        $ownAccount = $this->isOwnAccount($payer);
-        if (!$ownAccount) {
-            // Anonymous visitors must also prove they know the vehicle registration number.
-            $matched = null;
-            foreach ((array) ($payer['vehicles'] ?? []) as $v) {
-                if ($plateInput !== '' && $this->normalizePlate((string) ($v['registration_no'] ?? '')) === $plateInput) {
-                    $matched = $v;
-                    break;
-                }
+        if ($wantSelf) {
+            if (!$isSignedInPayer) {
+                $this->json(['error' => 'Please enter your NIC and vehicle registration number to verify.'], 422);
+                return;
             }
-            if ($matched === null) {
+            $payer = $this->paymentModel->findPayerBySession(
+                $authRole,
+                (int) ($auth['owner_id'] ?? 0),
+                (string) ($auth['driver_id'] ?? ''),
+                $vehicleId
+            );
+            if ($payer === null) {
+                $this->json(['error' => 'Could not load your account details. Please try entering your NIC number.'], 404);
+                return;
+            }
+            $ownAccount = true;
+            $mode = 'self';
+            $vehicleId = (int) ($payer['vehicle_id'] ?? $vehicleId);
+        } else {
+            if (!$this->paymentModel->isValidNic($nic)) {
+                $this->json(['error' => 'Enter a valid NIC: 9 digits + V/X, or 12 digits.'], 422);
+                return;
+            }
+
+            if (!$isSignedInPayer && $plateInput === '') {
+                $this->json(['error' => 'Enter your vehicle registration number to verify.'], 422);
+                return;
+            }
+
+            $generic = 'No matching account found. Check your NIC and vehicle registration number.';
+            $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId);
+            if ($payer === null) {
                 $limiter->hit($limitKey, 900);
                 $this->json(['error' => $generic], 404);
                 return;
             }
-            $vehicleId = (int) $matched['vehicle_id'];
-            $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId) ?? $payer;
+
+            $ownAccount = $this->isOwnAccount($payer);
+            if (!$ownAccount) {
+                // Anonymous visitors must also prove they know the vehicle registration number.
+                $matched = null;
+                foreach ((array) ($payer['vehicles'] ?? []) as $v) {
+                    if ($plateInput !== '' && $this->normalizePlate((string) ($v['registration_no'] ?? '')) === $plateInput) {
+                        $matched = $v;
+                        break;
+                    }
+                }
+                if ($matched === null) {
+                    $limiter->hit($limitKey, 900);
+                    $this->json(['error' => $generic], 404);
+                    return;
+                }
+                $vehicleId = (int) $matched['vehicle_id'];
+                $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId) ?? $payer;
+            }
+        }
+
+        $monthlyFee = $this->paymentModel->resolveMonthlyFee($payer);
+        if ($monthlyFee === null) {
+            unset($_SESSION['_pay_verified']);
+            $this->json(['error' => DriverPayment::MISSING_MONTHLY_FEE_ERROR], 422);
+            return;
         }
 
         $_SESSION['_pay_verified'] = [
-            'nic' => $nic,
-            'vehicle_id' => $vehicleId,
+            'mode' => $mode,
+            'account_role' => (string) ($payer['account_role'] ?? ''),
+            'owner_id' => (int) ($payer['owner_id'] ?? 0),
+            'driver_id' => (string) ($payer['driver_id'] ?? ''),
+            'nic_hash' => (string) ($payer['nic_hash'] ?? ($nic !== '' ? Security::hashNic($nic) : '')),
+            'vehicle_id' => (int) ($payer['vehicle_id'] ?? $vehicleId),
             'own' => $ownAccount,
             'expires' => time() + 900,
         ];
@@ -121,6 +155,7 @@ class PaymentController extends Controller
         $this->json([
             'driver' => $this->publicPayer($payer, $ownAccount),
             'months' => $this->paymentModel->buildMonthCalendar((int) ($payer['vehicle_id'] ?? 0)),
+            'monthly_fee' => $monthlyFee,
         ]);
     }
 
@@ -138,7 +173,7 @@ class PaymentController extends Controller
             return;
         }
 
-        $payer = $this->paymentModel->findDriverByNic($ctx['nic'], $ctx['vehicle_id']);
+        $payer = $this->resolveVerifiedPayer($ctx);
         if ($payer === null) {
             $this->json(['error' => 'Account not found. Please verify again.'], 404);
             return;
@@ -172,10 +207,9 @@ class PaymentController extends Controller
             $this->json(['error' => 'Please verify your NIC and vehicle number first.'], 403);
             return;
         }
-        $nic = $ctx['nic'];
         $vehicleId = $ctx['vehicle_id'];
 
-        $payer = $this->paymentModel->findDriverByNic($nic, $vehicleId);
+        $payer = $this->resolveVerifiedPayer($ctx);
         if ($payer === null) {
             $this->json(['error' => 'Account not found. Please verify again.'], 404);
             return;
@@ -190,18 +224,18 @@ class PaymentController extends Controller
         $reference = 'MG-' . date('Ymd') . '-' . random_int(100000, 999999);
 
         $order = [
-            'reference'    => $reference,
-            'account_role' => (string) ($d['account_role'] ?? 'driver'),
-            'owner_id'     => !empty($d['owner_id']) ? (int) $d['owner_id'] : null,
-            'vehicle_id'   => !empty($d['vehicle_id']) ? (int) $d['vehicle_id'] : null,
-            'payer_nic'    => (string) ($d['nic'] ?? $nic),
-            'payer_name'   => (string) ($d['name'] ?? ''),
-            'vehicle_no'   => (string) ($d['vehicle_no'] ?? ''),
-            'valid_from'   => (string) $quote['valid_from'],
-            'valid_until'  => (string) $quote['valid_until'],
-            'amount'       => (float) $quote['total'],
-            'currency'     => 'LKR',
-            'status'       => 'pending',
+            'reference'        => $reference,
+            'account_role'     => (string) ($d['account_role'] ?? 'driver'),
+            'owner_id'         => !empty($d['owner_id']) ? (int) $d['owner_id'] : null,
+            'vehicle_id'       => !empty($d['vehicle_id']) ? (int) $d['vehicle_id'] : null,
+            'payer_nic'        => (string) ($d['nic_hash'] ?? $ctx['nic_hash'] ?? ''),
+            'payer_name'       => (string) ($d['name'] ?? ''),
+            'vehicle_no'       => (string) ($d['vehicle_no'] ?? ''),
+            'valid_from'       => (string) $quote['valid_from'],
+            'valid_until'      => (string) $quote['valid_until'],
+            'amount'           => (float) $quote['total'],
+            'currency'         => 'LKR',
+            'status'           => 'pending',
         ];
 
         try {
@@ -381,7 +415,15 @@ class PaymentController extends Controller
      * has not passed /pay/verify (or the proof has expired).
      *
      * @param array<string, mixed> $body
-     * @return array{nic: string, vehicle_id: int, own: bool}|null
+     * @return array{
+     *     mode: string,
+     *     account_role: string,
+     *     owner_id: int,
+     *     driver_id: string,
+     *     nic_hash: string,
+     *     vehicle_id: int,
+     *     own: bool
+     * }|null
      */
     private function verifiedContext(string $rawNic, array $body): ?array
     {
@@ -389,31 +431,85 @@ class PaymentController extends Controller
         if (!is_array($proof) || (int) ($proof['expires'] ?? 0) < time()) {
             return null;
         }
-        $nic = $this->paymentModel->normalizeNic($rawNic);
-        if ($nic === '' || !hash_equals((string) $proof['nic'], $nic)) {
-            return null;
-        }
+
+        $mode = (string) ($proof['mode'] ?? 'nic');
+        $proofRole = (string) ($proof['account_role'] ?? '');
+        $proofOwnerId = (int) ($proof['owner_id'] ?? 0);
+        $proofDriverId = (string) ($proof['driver_id'] ?? '');
+        $proofNicHash = (string) ($proof['nic_hash'] ?? '');
         $own = !empty($proof['own']);
+
+        if ($mode === 'self') {
+            $auth = Security::currentAuthUser();
+            if (!is_array($auth) || (string) ($auth['role'] ?? '') !== $proofRole) {
+                return null;
+            }
+            if ($proofRole === 'owner' && (int) ($auth['owner_id'] ?? 0) !== $proofOwnerId) {
+                return null;
+            }
+            if ($proofRole === 'driver' && (string) ($auth['driver_id'] ?? '') !== $proofDriverId) {
+                return null;
+            }
+        } else {
+            $nic = $this->paymentModel->normalizeNic($rawNic);
+            if ($nic === '' || $proofNicHash === '' || !Security::verifyNic($nic, $proofNicHash)) {
+                return null;
+            }
+        }
+
         $vehicleId = (int) ($proof['vehicle_id'] ?? 0);
         // A signed-in owner may switch between their own vehicles; anonymous visitors are pinned.
         if ($own && isset($body['vehicle_id']) && is_numeric($body['vehicle_id'])) {
             $vehicleId = (int) $body['vehicle_id'];
         }
-        return ['nic' => $nic, 'vehicle_id' => $vehicleId, 'own' => $own];
+
+        return [
+            'mode' => $mode,
+            'account_role' => $proofRole,
+            'owner_id' => $proofOwnerId,
+            'driver_id' => $proofDriverId,
+            'nic_hash' => $proofNicHash,
+            'vehicle_id' => $vehicleId,
+            'own' => $own,
+        ];
     }
 
     /**
-     * Strip internal IDs and, for anonymous visitors, mask the name and drop the phone number.
+     * @param array{mode: string, account_role: string, owner_id: int, driver_id: string, nic_hash: string, vehicle_id: int, own: bool} $ctx
+     * @return array<string, mixed>|null
+     */
+    private function resolveVerifiedPayer(array $ctx): ?array
+    {
+        if ($ctx['account_role'] === 'owner' && $ctx['owner_id'] > 0) {
+            $bySession = $this->paymentModel->findPayerBySession('owner', $ctx['owner_id'], '', $ctx['vehicle_id']);
+            if ($bySession !== null) {
+                return $bySession;
+            }
+        }
+        if ($ctx['account_role'] === 'driver' && $ctx['driver_id'] !== '') {
+            $bySession = $this->paymentModel->findPayerBySession('driver', 0, $ctx['driver_id'], $ctx['vehicle_id']);
+            if ($bySession !== null) {
+                return $bySession;
+            }
+        }
+
+        return $ctx['nic_hash'] !== ''
+            ? $this->paymentModel->findDriverByNic($ctx['nic_hash'], $ctx['vehicle_id'])
+            : null;
+    }
+
+    /**
+     * Strip internal IDs and NIC hashes, and for anonymous visitors mask the name and drop the phone number.
      *
      * @param array<string, mixed> $payer
      * @return array<string, mixed>
      */
     private function publicPayer(array $payer, bool $own): array
     {
-        unset($payer['driver_id'], $payer['owner_id']);
+        unset($payer['driver_id'], $payer['owner_id'], $payer['nic_hash']);
+        $payer['nic'] = Security::displayNic((string) ($payer['nic'] ?? ''), 'Protected');
         if (!$own) {
             $payer['name'] = $this->maskName((string) ($payer['name'] ?? ''));
-            $payer['nic'] = $this->maskNic((string) ($payer['nic'] ?? ''));
             $payer['phone'] = '';
             $payer['vehicles'] = [];
         }
@@ -430,11 +526,6 @@ class PaymentController extends Controller
         return implode(' ', $masked);
     }
 
-    private function maskNic(string $nic): string
-    {
-        $len = strlen($nic);
-        return $len <= 4 ? $nic : str_repeat('*', $len - 4) . substr($nic, -4);
-    }
     private function verifyRequestCsrf(): bool
     {
         $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;

@@ -15,7 +15,6 @@ $title = 'My Vehicles';
 $subtitle = 'All fleet vehicles registered under you.';
 $barIcon = 'car';
 $active = 'vehicles';
-$ownerNic = (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
 $barAction = '<a class="chip-btn" href="' . $e($url('/owner/payments')) . '">Pay</a>';
 require __DIR__ . '/partials/top.php';
 ?>
@@ -46,9 +45,7 @@ require __DIR__ . '/partials/top.php';
         $expNice = $expRaw !== '' ? UI::niceDate($expRaw) : '—';
         $areaLabel = ($v['area'] ?? '') === 'R' ? 'R (Regular)' : (($v['area'] ?? '') === 'D' ? 'D (Domestic)' : '—');
         $vId = (int) ($v['vehicle_id'] ?? 0);
-        $payHref = $ownerNic !== ''
-            ? '/pay?nic=' . rawurlencode($ownerNic) . ($vId > 0 ? '&vehicle_id=' . $vId : '')
-            : (!empty($v['driver_nic']) ? '/pay?nic=' . rawurlencode((string) $v['driver_nic']) : '/pay');
+        $payHref = '/pay' . ($vId > 0 ? '?vehicle_id=' . $vId : '');
         $searchText = trim($plate . ' ' . ($v['vehicle_type'] ?? '') . ' ' . ($v['driver_name'] ?? '') . ' ' . ($v['turn_name'] ?? ''));
         ?>
         <article class="panel item" data-item data-state="<?= $e($stKey) ?>" data-text="<?= $e($searchText) ?>">

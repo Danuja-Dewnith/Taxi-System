@@ -55,8 +55,17 @@ $router->get('/forgot-password', [AuthController::class, 'forgotPassword']);
 
 // Role-protected dashboards
 $router->get('/admin/dashboard', [AdminController::class, 'dashboard']);
+$router->get('/admin/monthly-benchmark', [AdminController::class, 'monthlyBenchmark']);
+$router->post('/admin/monthly-benchmark', [AdminController::class, 'updateMonthlyBenchmark']);
 $router->get('/admin/monthly-fee', [AdminController::class, 'monthlyFee']);
-$router->post('/admin/monthly-income', [AdminController::class, 'updateMonthlyIncomeLimit']);
+$router->post('/admin/monthly-fee', [AdminController::class, 'updateMonthlyFee']);
+$router->get('/admin/settings', [AdminController::class, 'settings']);
+$router->get('/admin/settings/create', [AdminController::class, 'createSetting']);
+$router->post('/admin/settings/create', [AdminController::class, 'storeSetting']);
+$router->post('/admin/settings/update', [AdminController::class, 'updateSetting']);
+$router->post('/admin/settings/delete', [AdminController::class, 'deleteSetting']);
+$router->post('/admin/settings', [AdminController::class, 'storeSetting']);
+$router->post('/admin/monthly-income', [AdminController::class, 'updateMonthlyBenchmark']);
 $router->get('/admin/operators', [AdminController::class, 'operators']);
 $router->get('/admin/operators/create', [AdminController::class, 'createOperator']);
 $router->post('/admin/operators', [AdminController::class, 'storeOperator']);

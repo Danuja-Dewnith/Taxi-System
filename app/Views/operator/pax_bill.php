@@ -409,17 +409,17 @@ $money = static fn($v): string => number_format((float) $v, 2);
 
                     <div class="field">
                         <label class="lbl" for="pbDrops">Extra Drops <span class="opt">(LKR <?= $e(number_format($pricing['drop'], 0)) ?> each)</span></label>
-                        <input type="number" id="pbDrops" min="0" max="20" step="1" value="0" inputmode="numeric">
+                        <input type="number" id="pbDrops" min="0" max="<?= (int) ($pricing['maxExtraDrops'] ?? 20) ?>" step="1" value="0" inputmode="numeric">
                     </div>
 
                     <div class="field">
                         <label class="lbl" for="pbMiles">Extra KM <span class="opt">(LKR <?= $e(number_format($pricing['mile'], 0)) ?> per km)</span></label>
-                        <input type="number" id="pbMiles" min="0" max="500" step="0.5" value="0" inputmode="decimal">
+                        <input type="number" id="pbMiles" min="0" max="<?= $e(rtrim(rtrim(number_format((float) ($pricing['maxExtraKm'] ?? 500), 2, '.', ''), '0'), '.')) ?>" step="0.5" value="0" inputmode="decimal">
                     </div>
 
                     <div class="field">
                         <label class="lbl" for="pbBags">Number of Bags</label>
-                        <input type="number" id="pbBags" min="0" max="20" step="1" value="0" inputmode="numeric">
+                        <input type="number" id="pbBags" min="0" max="<?= (int) ($pricing['maxBags'] ?? 20) ?>" step="1" value="0" inputmode="numeric">
                     </div>
 
                     <div class="field span2">

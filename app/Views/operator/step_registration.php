@@ -30,10 +30,14 @@ $registrations = $registrations ?? [];
 $regStats = $regStats ?? ['total' => 0, 'active' => 0, 'inactive' => 0, 'suspended' => 0];
 $vehicleTypeOptions = $vehicleTypeOptions ?? [];
 $nextTurnNo = (int) ($nextTurnNo ?? 1);
-$nextTurnCode = $nextTurnCode ?? sprintf('T%04d', $nextTurnNo);
+$nextTurnCode = $nextTurnCode ?? sprintf('TN%04d', $nextTurnNo);
 $today = $today ?? date('Y-m-d');
 $openCreate = !empty($openCreate);
 $old = $old ?? [];
+$oldRegType = strtolower(trim((string) ($old['owner_reg_type'] ?? '')));
+if (!in_array($oldRegType, ['existing', 'new'], true)) {
+    $oldRegType = '';
+}
 $dbError = $dbError ?? null;
 
 // Lookup map keyed by vehicle_id for the View (Eye) details modal
@@ -154,9 +158,9 @@ $icon = static function (string $name) use ($icons): string {
                 </article>
                 <article class="card stat highlight">
                     <div>
-                        <small>Next Auto Turn</small>
+                        <small>Next New Owner Turn</small>
                         <strong class="mono"><?= $e($nextTurnCode) ?></strong>
-                        <span class="sub muted">Auto: Current + 1</span>
+                        <span class="sub muted">TN series (after old turns)</span>
                     </div>
                     <span class="tile tone-yellow"><?= $icon('hash') ?></span>
                 </article>
@@ -221,7 +225,8 @@ $icon = static function (string $name) use ($icons): string {
                             ?>
                             <tr data-status="<?= $e($statusKey) ?>" data-search="<?= $e($searchBlob) ?>">
                                 <td>
-                                    <?php if ((int) ($r['turn_no'] ?? 0) > 0): ?>
+                                    <?php $hasTurn = ((int) ($r['turn_id'] ?? 0) > 0) && trim((string) ($r['turn_code'] ?? '')) !== '' && trim((string) ($r['turn_code'] ?? '')) !== '—'; ?>
+                                    <?php if ($hasTurn): ?>
                                         <span class="pill-tag mono"><?= $e($r['turn_code'] ?? '—') ?></span>
                                         <?php if (strcasecmp(trim((string) ($r['turn_name'] ?? '')), trim((string) ($r['turn_code'] ?? ''))) !== 0 && trim((string) ($r['turn_name'] ?? '')) !== ''): ?>
                                             <div class="muted" style="font-size:11px;margin-top:2px"><?= $e($r['turn_name']) ?></div>
@@ -350,7 +355,7 @@ $icon = static function (string $name) use ($icons): string {
             <button type="button" class="modal-close" id="btnCloseWizardModal" aria-label="Close registration popup">&times;</button>
         </header>
 
-        <form id="stepRegForm" method="post" action="<?= $e($url('/operator/vehicle-reg')) ?>">
+        <form id="stepRegForm" method="post" action="<?= $e($url('/operator/vehicle-reg')) ?>" data-next-new-turn="<?= $e($nextTurnCode) ?>">
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
 
             <div class="modal-body" id="wizardModalBody">
@@ -362,7 +367,7 @@ $icon = static function (string $name) use ($icons): string {
                 <div class="wizard-steps" id="wizardSteps" aria-label="Registration steps">
                     <div class="wizard-step active" data-step-indicator="1">
                         <span class="ws-num">01</span>
-                        <div><strong>Owner Details</strong><small>Register new owner</small></div>
+                        <div><strong>Owner &amp; Turn Type</strong><small>Existing old or new owner</small></div>
                     </div>
                     <div class="wizard-step" data-step-indicator="2">
                         <span class="ws-num">02</span>
@@ -370,19 +375,75 @@ $icon = static function (string $name) use ($icons): string {
                     </div>
                     <div class="wizard-step" data-step-indicator="3">
                         <span class="ws-num">03</span>
-                        <div><strong>Vehicle &amp; Turn</strong><small>Existing or next auto turn</small></div>
+                        <div><strong>Vehicle &amp; Turn</strong><small>Confirm turn &amp; vehicle</small></div>
                     </div>
                 </div>
 
                 <div class="mp-alert is-error" id="wizardError" hidden role="alert" style="margin-top:0"></div>
 
-                <!-- ==================== STEP 1: OWNER ==================== -->
+                <!-- ==================== STEP 1: OWNER TYPE & DETAILS ==================== -->
                 <div data-step-pane="1" style="display:flex;flex-direction:column;gap:14px">
-                    <!-- New Owner Form (each owner registers exactly one vehicle and one driver) -->
+                    <!-- First identify Existing Owner (Old System) vs New Owner -->
+                    <section class="form-card" id="ownerRegTypeBox">
+                        <header>
+                            <span class="step">01</span>
+                            <div class="grow">
+                                <h3>Owner Type &amp; Turn Number</h3>
+                                <p>First select whether this owner is re-entering from the old taxi system or registering as a new owner.</p>
+                            </div>
+                            <span class="req-note"><span class="req">*</span> Required</span>
+                        </header>
+
+                        <div class="type-grid" id="ownerRegTypeGrid" role="radiogroup" aria-label="Owner registration type">
+                            <label class="type-card<?= $oldRegType === 'existing' ? ' on' : '' ?>" data-reg-type-card="existing">
+                                <input type="radio" name="owner_reg_type" value="existing" id="srOwnerTypeExisting"<?= $oldRegType === 'existing' ? ' checked' : '' ?>>
+                                <span class="tile"><?= $icon('owner') ?></span>
+                                <div>
+                                    <strong>Existing Owner (Old System)</strong>
+                                    <small>Enter their old turn number (any format)</small>
+                                </div>
+                                <span class="tick"><?= $icon('tick') ?></span>
+                            </label>
+
+                            <label class="type-card<?= $oldRegType === 'new' ? ' on' : '' ?>" data-reg-type-card="new">
+                                <input type="radio" name="owner_reg_type" value="new" id="srOwnerTypeNew"<?= $oldRegType === 'new' ? ' checked' : '' ?>>
+                                <span class="tile"><?= $icon('plus') ?></span>
+                                <div>
+                                    <strong>New Owner</strong>
+                                    <small>Auto-assign next new turn (<?= $e($nextTurnCode) ?>)</small>
+                                </div>
+                                <span class="tick"><?= $icon('tick') ?></span>
+                            </label>
+                        </div>
+
+                        <div class="auto-turn-box" id="existingTurnWrap" style="margin-top:12px;margin-bottom:0"<?= $oldRegType === 'existing' ? '' : ' hidden' ?>>
+                            <div class="auto-turn-head">
+                                <strong>Old System Turn Number</strong>
+                                <span class="pill-tag">Old System (Any Format)</span>
+                            </div>
+                            <label class="field mono-in">
+                                <span class="lbl">Old Turn No <span class="req">*</span></span>
+                                <input type="text" name="turn_no" id="srTurnNo" maxlength="20" autocomplete="off"
+                                       placeholder="Enter old turn number (e.g. 12, T0012, A-05, OLD/104)"
+                                       value="<?= $e((string) ($old['turn_no'] ?? '')) ?>"<?= $oldRegType === 'existing' ? '' : ' disabled' ?>>
+                                <small class="muted">Saved exactly as entered (1–20 characters). All old-system turns run in natural order before new <code>TN</code> turns.</small>
+                            </label>
+                        </div>
+
+                        <div class="auto-turn-box" id="newTurnPreviewWrap" style="margin-top:12px;margin-bottom:0"<?= $oldRegType === 'new' ? '' : ' hidden' ?>>
+                            <div class="auto-turn-head" style="margin-bottom:4px">
+                                <strong>Auto-Assigned New Turn Number</strong>
+                                <span class="pill-tag mono" id="newTurnPreviewBadge"><?= $e($nextTurnCode) ?></span>
+                            </div>
+                            <small class="muted">Assigned automatically from the <code>TN</code> series on save (never collides with old-system turns) and runs after old turns finish.</small>
+                        </div>
+                    </section>
+
+                    <!-- Owner Details Form -->
                     <section class="form-card" id="newOwnerBox">
                         <header>
                             <span class="step">01</span>
-                            <div class="grow"><h3>New Owner Information</h3><p>Each owner has one vehicle and one driver. Portal login is created automatically using the Owner's NIC as initial username &amp; password.</p></div>
+                            <div class="grow"><h3>Owner Information</h3><p>Each owner has one vehicle and one driver. Portal login is created automatically using the Owner's NIC as initial username &amp; password.</p></div>
                             <span class="req-note"><span class="req">*</span> Required</span>
                         </header>
                         <div class="grid2">
@@ -472,21 +533,21 @@ $icon = static function (string $name) use ($icons): string {
                     <section class="form-card">
                         <header>
                             <span class="step">03</span>
-                            <div class="grow"><h3>Vehicle Details &amp; Turn Assignment</h3><p>Enter the owner's existing Turn Number, or leave it blank to assign the next one automatically.</p></div>
+                            <div class="grow"><h3>Vehicle Details &amp; Turn Assignment</h3><p>Review the turn number selected in Step 1, enter the Turn Name, and complete the vehicle details.</p></div>
                             <span class="req-note"><span class="req">*</span> Required</span>
                         </header>
 
-                        <!-- Turn Number (existing one, or blank for the next auto number) + Turn Name -->
+                        <!-- Turn Assignment Summary (mirrors Step 1 selection) + Turn Name -->
                         <div class="auto-turn-box">
                             <div class="auto-turn-head">
                                 <strong>Turn Assignment</strong>
-                                <span class="pill-tag">Next auto: <?= $e($nextTurnCode) ?></span>
+                                <span class="pill-tag" id="step3TurnBadge">Select in Step 1</span>
                             </div>
                             <div class="grid2">
                                 <label class="field mono-in">
-                                    <span class="lbl">Existing Turn No <span class="opt">(Optional)</span></span>
-                                    <input type="text" name="turn_no" id="srTurnNo" maxlength="5" autocomplete="off" placeholder="Leave blank for <?= $e($nextTurnCode) ?>" value="<?= $e((string) ($old['turn_no'] ?? '')) ?>">
-                                    <small class="muted">If the owner already has a turn number, enter it here (e.g. T0012 or 12).</small>
+                                    <span class="lbl">Assigned Turn No</span>
+                                    <input type="text" id="srTurnNoPreview" class="turn-code-display" value="—" readonly aria-readonly="true">
+                                    <small class="muted" id="step3TurnHint">Go back to Step 1 to change between Existing Owner and New Owner.</small>
                                 </label>
                                 <label class="field">
                                     <span class="lbl">Turn Name <span class="req">*</span></span>
@@ -752,8 +813,8 @@ $icon = static function (string $name) use ($icons): string {
                     <div class="grid2">
                         <label class="field span2"><span class="lbl">Owner Full Name <span class="req">*</span></span>
                             <input type="text" name="owner_name" id="erOwnerName" maxlength="150"></label>
-                        <label class="field mono-in"><span class="lbl">Owner NIC Number <span class="req">*</span></span>
-                            <input type="text" name="owner_nic" id="erOwnerNic" maxlength="20"></label>
+                        <label class="field mono-in"><span class="lbl">Owner NIC Number <span class="opt">(Leave blank to keep)</span></span>
+                            <input type="text" name="owner_nic" id="erOwnerNic" maxlength="20" placeholder="Leave blank to keep current NIC"></label>
                         <label class="field"><span class="lbl">Owner Status</span>
                             <select name="owner_status" id="erOwnerStatus">
                                 <option value="active">Active</option>
@@ -779,8 +840,8 @@ $icon = static function (string $name) use ($icons): string {
                     <div class="grid2">
                         <label class="field span2"><span class="lbl">Driver Full Name <span class="req">*</span></span>
                             <input type="text" name="driver_name" id="erDriverName" maxlength="150"></label>
-                        <label class="field mono-in"><span class="lbl">Driver NIC Number <span class="req">*</span></span>
-                            <input type="text" name="driver_nic" id="erDriverNic" maxlength="20"></label>
+                        <label class="field mono-in"><span class="lbl">Driver NIC Number <span class="opt">(Leave blank to keep)</span></span>
+                            <input type="text" name="driver_nic" id="erDriverNic" maxlength="20" placeholder="Leave blank to keep current NIC"></label>
                         <label class="field"><span class="lbl">Driver Status</span>
                             <select name="driver_status" id="erDriverStatus">
                                 <option value="active">Active</option>

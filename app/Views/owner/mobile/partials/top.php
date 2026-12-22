@@ -21,8 +21,7 @@ $subtitle = $subtitle ?? '';
 $flash = $flash ?? null;
 $ownerName = (string) ($owner['name'] ?? $sessionUser['name'] ?? 'Owner');
 $ownerId = (int) ($owner['owner_id'] ?? $sessionUser['owner_id'] ?? 0);
-$ownerNic = (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
-$quickPayUrl = $quickPayUrl ?? ('/pay' . ($ownerNic !== '' ? '?nic=' . rawurlencode($ownerNic) : ''));
+$quickPayUrl = $quickPayUrl ?? '/pay';
 $initials = UI::initials($ownerName);
 $menu = [
     'dashboard' => ['/owner/dashboard', 'home', 'Dashboard'],

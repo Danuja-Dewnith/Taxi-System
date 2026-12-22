@@ -28,8 +28,7 @@ $mode = 'home';
 
 $fullName = (string) ($owner['name'] ?? $sessionUser['name'] ?? 'Owner');
 $firstName = explode(' ', trim($fullName))[0] ?: 'Owner';
-$ownerNic = $ownerNic ?? (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
-$quickPayHref = $quickPayUrl ?? ($ownerNic !== '' ? '/pay?nic=' . rawurlencode($ownerNic) : '/pay');
+$quickPayHref = $quickPayUrl ?? '/pay';
 
 $compact = static function (float $n): string {
     return $n >= 1000 ? rtrim(rtrim(number_format($n / 1000, 1), '0'), '.') . 'k' : number_format($n);
@@ -99,9 +98,8 @@ require __DIR__ . '/partials/top.php';
 <section class="cta">
     <h3>Make a Licence Payment</h3>
     <p>Pay monthly revenue licence fees online for any of your registered vehicles.</p>
-    <?php if ($vehicles !== [] && $ownerNic !== ''): ?>
+    <?php if ($vehicles !== []): ?>
         <form method="get" action="<?= $e($url('/pay')) ?>" class="pay-picker">
-            <input type="hidden" name="nic" value="<?= $e($ownerNic) ?>">
             <select name="vehicle_id" aria-label="Select vehicle to pay for" required>
                 <?php foreach ($vehicles as $v): ?>
                     <option value="<?= (int) ($v['vehicle_id'] ?? 0) ?>">
@@ -129,9 +127,7 @@ require __DIR__ . '/partials/top.php';
             $stKey = (string) ($v['status_key'] ?? 'active');
             $tagCls = $stKey === 'active' ? 'success' : ($stKey === 'suspended' ? 'danger' : 'muted');
             $vId = (int) ($v['vehicle_id'] ?? 0);
-            $payLink = $ownerNic !== ''
-                ? '/pay?nic=' . rawurlencode($ownerNic) . ($vId > 0 ? '&vehicle_id=' . $vId : '')
-                : (!empty($v['driver_nic']) ? '/pay?nic=' . rawurlencode((string) $v['driver_nic']) : '/pay');
+            $payLink = '/pay' . ($vId > 0 ? '?vehicle_id=' . $vId : '');
             $capStr = !empty($v['capacity']) ? ' · ' . (string) $v['capacity'] : '';
             ?>
             <div class="row-item">
@@ -169,7 +165,7 @@ require __DIR__ . '/partials/top.php';
                 <span class="avatar dark"><?= $e(UI::initials($dName)) ?></span>
                 <div class="grow">
                     <b><?= $e($dName) ?></b>
-                    <p><small class="mono"><?= $e((string) ($d['nic_number'] ?? '—')) ?></small></p>
+                    <p><small class="mono"><?= $e(\Core\Security::displayNic($d['nic_number'] ?? null, '—')) ?></small></p>
                     <small><?= $e(!empty($d['vehicle_no']) ? 'Vehicle: ' . (string) $d['vehicle_no'] : 'No vehicle assigned') ?></small>
                 </div>
                 <span class="tag <?= $dTag ?>"><?= $e((string) ($d['status_label'] ?? 'Active')) ?></span>

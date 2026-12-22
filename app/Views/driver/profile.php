@@ -23,7 +23,7 @@ $activeNav = 'profile';
 
 $driverId = (int) ($driver['driver_id'] ?? $sessionUser['driver_id'] ?? 0);
 $username = (string) ($sessionUser['username'] ?? '');
-$nic = (string) ($driver['nic_number'] ?? $sessionUser['nic'] ?? '');
+$nic = \Core\Security::displayNic($driver['nic_number'] ?? ($sessionUser['nic'] ?? null), '');
 $phone = (string) ($driver['contact'] ?? $sessionUser['phone'] ?? '');
 $phone2 = (string) ($driver['contact2'] ?? '');
 $address = trim((string) ($driver['address'] ?? ''));

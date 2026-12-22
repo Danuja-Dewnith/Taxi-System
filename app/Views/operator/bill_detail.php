@@ -126,7 +126,7 @@ $extDrops = (int) ($bill['extDrops'] ?? 0);
                         <tr>
                             <td><?= $i + 1 ?></td>
                             <td><?= $e((string) ($p['passenger_name'] ?? '')) ?></td>
-                            <td><?= $e((string) ($p['nic_number'] ?? '') !== '' ? (string) $p['nic_number'] : '—') ?></td>
+                            <td><?= $e(\Core\Security::displayNic($p['nic_number'] ?? null, '—')) ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>

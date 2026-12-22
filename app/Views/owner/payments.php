@@ -94,9 +94,8 @@ $payChip = static function (string $st): array {
                     <h2>Pay Fleet Revenue Licence</h2>
                     <p>Select a vehicle under your account to pay its monthly licence fee and download an instant receipt.</p>
                 </div>
-                <?php if ($vehicles !== [] && $ownerNic !== ''): ?>
+                <?php if ($vehicles !== []): ?>
                     <form method="get" action="<?= $e($url('/pay')) ?>" class="pay-inline" style="min-width:min(380px,100%)">
-                        <input type="hidden" name="nic" value="<?= $e($ownerNic) ?>">
                         <select name="vehicle_id" aria-label="Select vehicle to pay for" required>
                             <?php foreach ($vehicles as $v): ?>
                                 <option value="<?= (int) ($v['vehicle_id'] ?? 0) ?>">

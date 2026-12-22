@@ -19,7 +19,7 @@ A PHP MVC + Tailwind CSS web application for managing airport taxi fleet operati
   - **Vehicle Registration (`/operator/vehicle-reg`)** — Unified 3-step registration wizard (**Owner → Driver → Vehicle & Auto Turn**), full details View modal, atomic Edit modal (Owner, Driver, Vehicle, and Turn), Activate/Deactivate, and Suspend/Unsuspend. New vehicles are automatically placed at the back of the active turn queue.
 - **Driver Portal (`/driver/*`)** — Dashboard, payments, trip history, and profile.
 - **Owner Portal (`/owner/*`)** — Dashboard, vehicles, drivers, payments, trip history, and profile.
-- **Admin Dashboard & Shift Approvals (`/admin/dashboard`, `/admin/sales`)** — Fleet overview, per-vehicle monthly income benchmark management (`POST /admin/monthly-income` for `ADMIN`/`DUTY_MANAGER`), and multi-step shift sales approval chain (`closed → ASA_SUP → DUTY_MANAGER → SYNC → synced`).
+- **Admin Dashboard & Shift Approvals (`/admin/dashboard`, `/admin/sale-approvals`)** — Fleet overview, per-vehicle monthly income benchmark management (`/admin/monthly-benchmark`), and multi-step shift sales approval chain (`closed → ASA_SUP → DUTY_MANAGER → SYNC → synced`).
 - **Bookings (`billdetail`)** — Passenger taxi bookings/trips are stored in the `billdetail` table alongside `passenger` and `cancelbill` (the starter `/bookings` view still exists separately).
 
 ### Security & Integrity Highlights

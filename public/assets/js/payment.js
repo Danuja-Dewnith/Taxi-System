@@ -23,15 +23,23 @@
 
     const state = {
         step: 1,
+        self: false,
         nic: '',
         driver: null,
         vehicleId: 0,
+        monthlyFee: 0,
         months: null,
         month: '',
         year: 0,
         quote: null,
         receipt: null,
     };
+
+    function authPayload(extra = {}) {
+        return state.self
+            ? Object.assign({ self: true }, extra)
+            : Object.assign({ nic: state.nic }, extra);
+    }
 
     // ---------- helpers ----------
 
@@ -76,6 +84,29 @@
     const nicIn = $('#nic'), plateIn = $('#plate'), nicBtn = $('#nicBtn'), nicErr = $('#nicErr'), nicOut = $('#nicResult');
     const isLoggedIn = app.dataset.loggedIn === '1';
 
+    async function verifySelf(requestedVehicleId = 0) {
+        nicOut.hidden = true;
+        nicErr.textContent = '';
+        busy(nicBtn, true, 'Loading account…');
+        try {
+            const payload = { self: true };
+            if (requestedVehicleId > 0) payload.vehicle_id = requestedVehicleId;
+            const { driver, months, monthly_fee } = await api('/verify', payload);
+            state.self = true;
+            state.nic = '';
+            state.driver = driver;
+            state.months = months || null;
+            state.monthlyFee = Number(monthly_fee ?? driver?.monthly_fee ?? 0);
+            state.month = '';
+            state.vehicleId = Number(driver.vehicle_id || 0);
+            renderDriver(driver);
+        } catch (e) {
+            nicErr.textContent = e.message;
+        } finally {
+            busy(nicBtn, false);
+        }
+    }
+
     async function checkNic(requestedVehicleId = 0) {
         const nic = nicIn.value.replace(/\s+/g, '').toUpperCase();
         const plate = plateIn ? plateIn.value.trim().toUpperCase() : '';
@@ -98,10 +129,12 @@
             const payload = { nic };
             if (plate) payload.vehicle_no = plate;
             if (requestedVehicleId > 0) payload.vehicle_id = requestedVehicleId;
-            const { driver, months } = await api('/verify', payload);
+            const { driver, months, monthly_fee } = await api('/verify', payload);
+            state.self = false;
             state.nic = nic;
             state.driver = driver;
             state.months = months || null;
+            state.monthlyFee = Number(monthly_fee ?? driver?.monthly_fee ?? 0);
             state.month = '';
             state.vehicleId = Number(driver.vehicle_id || 0);
             renderDriver(driver);
@@ -175,8 +208,11 @@
                     if (noEl) noEl.textContent = chosen.registration_no;
                     if (typeEl) typeEl.textContent = chosen.vehicle_type;
                     // Paid months differ per vehicle: reload them.
-                    api('/verify', { nic: state.nic, vehicle_id: chosenId })
-                        .then((r) => { state.months = r.months || null; })
+                    api('/verify', authPayload({ vehicle_id: chosenId }))
+                        .then((r) => {
+                            state.months = r.months || null;
+                            if (r.monthly_fee !== undefined) state.monthlyFee = Number(r.monthly_fee || 0);
+                        })
                         .catch((err) => { nicErr.textContent = err.message; });
                 }
             });
@@ -188,7 +224,7 @@
     if (plateIn) plateIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') checkNic(0); });
     nicOut.addEventListener('click', async (e) => {
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (act === 'no') { nicOut.hidden = true; nicIn.value = ''; if (plateIn) plateIn.value = ''; state.nic = ''; nicIn.focus(); }
+        if (act === 'no') { nicOut.hidden = true; nicIn.value = ''; if (plateIn) plateIn.value = ''; state.self = false; state.nic = ''; state.monthlyFee = 0; nicIn.focus(); }
         if (act === 'yes') {
             const btn = e.target.closest('[data-act]');
             busy(btn, true, 'Loading…');
@@ -206,7 +242,6 @@
     // ---------- Step 2: select ONE payment month ----------
 
     const monthGrid = $('#monthGrid'), yearSeg = $('#yearSeg'), monthNext = $('#monthNext'), monthErr = $('#monthErr');
-    const FEE = 4000;
 
     function monthLabel(ym) {
         const [y, m] = ym.split('-').map(Number);
@@ -244,9 +279,13 @@
 
     function updateMonthBar() {
         const has = !!state.month;
+        const hasFee = state.monthlyFee > 0;
         $('#monthSel').textContent = has ? `${monthLabel(state.month)} · 1 month` : 'No month selected';
-        $('#monthAmt').textContent = has ? money(FEE) : '';
-        monthNext.disabled = !has;
+        $('#monthAmt').textContent = (has && hasFee) ? money(state.monthlyFee) : '';
+        if (!hasFee) {
+            monthErr.textContent = 'Monthly licence fee is not configured for this account. Please contact AASL Administration.';
+        }
+        monthNext.disabled = !has || !hasFee;
     }
 
     yearSeg.addEventListener('click', (e) => {
@@ -267,18 +306,17 @@
         busy(monthNext, true, 'Loading…');
         monthErr.textContent = '';
         try {
-            state.quote = await api('/summary', {
-                nic: state.nic || state.driver.nic,
+            state.quote = await api('/summary', authPayload({
                 vehicle_id: state.vehicleId,
                 month: state.month,
-            });
+            }));
             renderSummary(state.quote);
             go(3);
         } catch (err) {
             monthErr.textContent = err.message;
             if (err.status === 409 && state.driver) {
                 // Month was just paid elsewhere: refresh the paid list.
-                api('/verify', { nic: state.nic, vehicle_id: state.vehicleId })
+                api('/verify', authPayload({ vehicle_id: state.vehicleId }))
                     .then((r) => { state.months = r.months || null; state.month = ''; renderMonths(); monthErr.textContent = err.message; })
                     .catch(() => {});
             }
@@ -330,11 +368,10 @@
         const heading = $('#payConnecting h2');
         if (heading) heading.textContent = 'Connecting to secure gateway…';
         try {
-            const data = await api('/start', {
-                nic: state.nic || state.driver.nic,
+            const data = await api('/start', authPayload({
                 vehicle_id: state.vehicleId,
                 month: state.month,
-            });
+            }));
             const form = document.createElement('form');
             form.method = 'POST';
             form.action = data.checkout_url;
@@ -416,15 +453,9 @@
         $('#failMsg').textContent = 'Payment was cancelled. You can try again anytime.';
         showPay('failed');
     } else {
-        const prefillNic = (app.dataset.prefillNic || params.get('nic') || '').trim();
         const prefillVehicleId = Number(app.dataset.prefillVehicleId || params.get('vehicle_id') || 0);
-        if (prefillNic && nicIn) {
-            nicIn.value = prefillNic;
-            if (isLoggedIn) {
-                checkNic(prefillVehicleId);
-            } else if (plateIn) {
-                plateIn.focus();
-            }
+        if (isLoggedIn) {
+            verifySelf(prefillVehicleId);
         }
     }
 })();

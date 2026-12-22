@@ -136,9 +136,8 @@ foreach ($recentMonths as $rm) {
                     <header><span class="tile"><?= $icon('card') ?></span><span class="tag">Licence Payment</span></header>
                     <h3>Make a Payment</h3>
                     <p>Pay monthly vehicle revenue licence fees online for any of your registered vehicles.</p>
-                    <?php if ($vehicles !== [] && $ownerNic !== ''): ?>
+                    <?php if ($vehicles !== []): ?>
                         <form method="get" action="<?= $e($url('/pay')) ?>" class="pay-inline">
-                            <input type="hidden" name="nic" value="<?= $e($ownerNic) ?>">
                             <select name="vehicle_id" aria-label="Select vehicle to pay for" required>
                                 <?php foreach ($vehicles as $v): ?>
                                     <option value="<?= (int) ($v['vehicle_id'] ?? 0) ?>">
@@ -258,9 +257,7 @@ foreach ($recentMonths as $rm) {
                                     <?php
                                     $vId = (int) ($v['vehicle_id'] ?? 0);
                                     $stKey = (string) ($v['status_key'] ?? 'active');
-                                    $payLink = $ownerNic !== ''
-                                        ? '/pay?nic=' . rawurlencode($ownerNic) . ($vId > 0 ? '&vehicle_id=' . $vId : '')
-                                        : (!empty($v['driver_nic']) ? '/pay?nic=' . rawurlencode((string) $v['driver_nic']) : '/pay');
+                                    $payLink = '/pay' . ($vId > 0 ? '?vehicle_id=' . $vId : '');
                                     $typeLabel = trim((string) ($v['vehicle_type'] ?? 'Taxi'));
                                     $capLabel = trim((string) ($v['capacity'] ?? ''));
                                     $acLabel = trim((string) ($v['actype'] ?? '—'));
@@ -326,7 +323,7 @@ foreach ($recentMonths as $rm) {
                                     <tr>
                                         <td class="mono">#<?= (int) ($d['driver_id'] ?? 0) ?></td>
                                         <td class="mono"><?= $e((string) ($d['name'] ?? '—')) ?></td>
-                                        <td class="muted"><?= $e((string) ($d['nic_number'] ?? '—')) ?></td>
+                                        <td class="muted"><?= $e(\Core\Security::displayNic($d['nic_number'] ?? null, '—')) ?></td>
                                         <td>
                                             <?= $e((string) ($d['contact'] ?? '—')) ?>
                                             <?php if (!empty($d['contact2'])): ?><br><small class="muted"><?= $e((string) $d['contact2']) ?></small><?php endif; ?>

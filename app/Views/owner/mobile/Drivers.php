@@ -40,12 +40,13 @@ require __DIR__ . '/partials/top.php';
         <?php
         $stKey = (string) ($d['status_key'] ?? 'active');
         $dName = (string) ($d['name'] ?? 'Driver');
-        $nic = (string) ($d['nic_number'] ?? '');
+        $nic = \Core\Security::displayNic($d['nic_number'] ?? null, '');
         $phone = (string) ($d['contact'] ?? '');
         $phone2 = (string) ($d['contact2'] ?? '');
         $telClean = preg_replace('/[^+\d]/', '', $phone) ?? '';
         $addr = trim((string) ($d['address'] ?? ''));
-        $payHref = $nic !== '' ? '/pay?nic=' . rawurlencode($nic) : '/pay';
+        $vId = (int) ($d['vehicle_id'] ?? 0);
+        $payHref = '/pay' . ($vId > 0 ? '?vehicle_id=' . $vId : '');
         $searchText = trim($dName . ' ' . $nic . ' ' . $phone . ' ' . ($d['vehicle_no'] ?? '') . ' ' . $addr);
         ?>
         <article class="panel item" data-item data-state="<?= $e($stKey) ?>" data-text="<?= $e($searchText) ?>">

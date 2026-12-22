@@ -8,6 +8,7 @@ use App\Models\Owner;
 use App\Services\MobileUi;
 use App\Services\OwnerPortalData;
 use Core\Controller;
+use Core\Security;
 use DateTimeImmutable;
 use PDOException;
 use RuntimeException;
@@ -104,8 +105,9 @@ class OwnerController extends Controller
         }
 
         $fleet = OwnerPortalData::fleet($ownerId);
-        $ownerNic = (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
-        $payments = OwnerPortalData::payments($fleet['vehicles'], $fleet['drivers'], $ownerId, $ownerNic);
+        $ownerNic = Security::displayNic($owner['nic_number'] ?? ($sessionUser['nic'] ?? null), '');
+        $ownerNicHash = (string) ($owner['nic_number'] ?? $sessionUser['nic_hash'] ?? '');
+        $payments = OwnerPortalData::payments($fleet['vehicles'], $fleet['drivers'], $ownerId, $ownerNicHash);
         $trips = OwnerPortalData::trips($fleet['vehicles']);
         $tripStats = OwnerPortalData::tripStats($trips);
         $monthlyIncome = OwnerPortalData::monthlyIncome($fleet['vehicles'], $trips);
@@ -113,7 +115,7 @@ class OwnerController extends Controller
         $now = new DateTimeImmutable('now');
         $ownerName = trim((string) ($owner['name'] ?? $sessionUser['name'] ?? $sessionUser['username'] ?? 'Owner'));
         $firstName = explode(' ', $ownerName)[0] ?: $ownerName;
-        $quickPayUrl = '/pay' . ($ownerNic !== '' ? '?nic=' . rawurlencode($ownerNic) : '');
+        $quickPayUrl = '/pay';
 
         return [
             'sessionUser' => $sessionUser,

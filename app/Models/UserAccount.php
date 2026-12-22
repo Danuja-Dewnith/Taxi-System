@@ -158,31 +158,51 @@ class UserAccount extends Model
     }
 
     /**
-     * Resolve a unique initial username for a newly registered Driver or Owner.
-     * Uses the raw NIC if available; if the same NIC already belongs to the other role
-     * (owner-driver), falls back to `{PREFIX}-{NIC}` (e.g. `DRV-197512304512` or `OWN-197512304512`).
+     * Resolve a unique non-sensitive initial username for a Driver or Owner account
+     * (e.g. `OWN-00001` or `DRV-00001`). Plaintext NICs are never stored in `user_account.username`;
+     * drivers and owners still sign in using their NIC (verified via HMAC-SHA-512).
      */
-    public static function resolveInitialUsername(string $nic, string $rolePrefix): string
+    public static function resolveInitialUsernameById(int $entityId, string $rolePrefix, ?int $ignoreUserId = null): string
     {
-        $cleanNic = substr(strtoupper(trim($nic)), 0, 100);
-        if ($cleanNic !== '' && !self::usernameExists($cleanNic)) {
-            return $cleanNic;
-        }
-
         $prefix = strtoupper(trim($rolePrefix)) ?: 'USR';
-        $prefixed = substr($prefix . '-' . $cleanNic, 0, 100);
-        if (!self::usernameExists($prefixed)) {
-            return $prefixed;
+        $idPart = str_pad((string) max(1, $entityId), 5, '0', STR_PAD_LEFT);
+        $base = substr($prefix . '-' . $idPart, 0, 100);
+
+        if (!self::usernameExists($base, $ignoreUserId)) {
+            return $base;
         }
 
         for ($i = 2; $i <= 99; $i++) {
-            $candidate = substr($prefix . '-' . $cleanNic . '-' . $i, 0, 100);
+            $candidate = substr($base . '-' . $i, 0, 100);
+            if (!self::usernameExists($candidate, $ignoreUserId)) {
+                return $candidate;
+            }
+        }
+
+        return substr($base . '-' . random_int(100, 999), 0, 100);
+    }
+
+    /**
+     * Legacy helper retained for compatibility — generates a non-sensitive username derived
+     * without storing any raw NIC in `user_account.username`.
+     */
+    public static function resolveInitialUsername(string $nic, string $rolePrefix): string
+    {
+        $prefix = strtoupper(trim($rolePrefix)) ?: 'USR';
+        $suffix = strtoupper(substr(hash('sha256', trim($nic) . '|' . $prefix), 0, 8));
+        $base = substr($prefix . '-' . $suffix, 0, 100);
+        if (!self::usernameExists($base)) {
+            return $base;
+        }
+
+        for ($i = 2; $i <= 99; $i++) {
+            $candidate = substr($base . '-' . $i, 0, 100);
             if (!self::usernameExists($candidate)) {
                 return $candidate;
             }
         }
 
-        return substr($prefix . '-' . $cleanNic . '-' . random_int(100, 999), 0, 100);
+        return substr($base . '-' . random_int(100, 999), 0, 100);
     }
 
     public static function updatePasswordHash(int $userId, string $newHash): int

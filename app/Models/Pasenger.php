@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Core\Model;
+use Core\Security;
 
 /**
  * Maps to the normalized `passenger` table in the `taxi_f` database (zero raw SQL).
@@ -20,6 +21,22 @@ class Pasenger extends Model
         'nic_number',
         'refNo',
     ];
+
+    /**
+     * Insert a passenger row, automatically protecting any non-empty NIC/Passport
+     * as `<masked>$<HMAC-SHA-512>` inside the existing `nic_number` column.
+     *
+     * @param array<string, mixed> $attributes
+     */
+    public static function create(array $attributes): int
+    {
+        if (isset($attributes['nic_number']) && is_string($attributes['nic_number'])) {
+            $raw = trim($attributes['nic_number']);
+            $attributes['nic_number'] = $raw !== '' ? Security::hashNic($raw) : null;
+        }
+
+        return parent::create($attributes);
+    }
 
     /**
      * Return primary passenger summary indexed by `refNo`.

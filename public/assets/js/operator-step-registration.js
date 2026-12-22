@@ -169,8 +169,8 @@
     // Modal header
     setText('vdTitle', rec.plate, '—');
     var turnChip = document.getElementById('vdTurnChip');
+    var hasTurn = Number(rec.turn_id || 0) > 0 && String(rec.turn_code || '').trim() !== '' && String(rec.turn_code || '').trim() !== '—';
     if (turnChip) {
-      var hasTurn = Number(rec.turn_no || 0) > 0;
       var turnCode = String(rec.turn_code || '').trim();
       var turnName = String(rec.turn_name || '').trim();
       var turnLabel = turnName && turnName.toUpperCase() !== turnCode.toUpperCase()
@@ -211,7 +211,7 @@
     setText('vdVehType', rec.type_name || rec.type_label, '—');
     setText('vdVehAcType', rec.actype);
     setText('vdVehArea', rec.area_label);
-    setText('vdVehTurnCode', Number(rec.turn_no || 0) > 0 ? rec.turn_code : 'Unassigned');
+    setText('vdVehTurnCode', hasTurn ? rec.turn_code : 'Unassigned');
     setText('vdVehTurnName', rec.turn_name);
     setText('vdVehRegDate', rec.registration_date);
     setText('vdVehStatusTxt', rec.status_label);
@@ -269,7 +269,13 @@
     setVal('erVehicleId', rec.id);
 
     setVal('erOwnerName', owner.name);
-    setVal('erOwnerNic', owner.nic === '—' ? '' : owner.nic);
+    setVal('erOwnerNic', '');
+    var erOwnerNicEl = document.getElementById('erOwnerNic');
+    if (erOwnerNicEl) {
+      erOwnerNicEl.placeholder = (owner.nic && owner.nic !== '—')
+        ? ('Current: ' + owner.nic + ' (leave blank to keep)')
+        : 'Leave blank to keep current NIC';
+    }
     setVal('erOwnerStatus', owner.status_key || 'active');
     setVal('erOwnerContact', phoneForEdit(owner.contact));
     setVal('erOwnerContact2', phoneForEdit(owner.contact2));
@@ -277,14 +283,20 @@
     setVal('erOwnerRemark', owner.remark);
 
     setVal('erDriverName', driver.name);
-    setVal('erDriverNic', driver.nic === '—' ? '' : driver.nic);
+    setVal('erDriverNic', '');
+    var erDriverNicEl = document.getElementById('erDriverNic');
+    if (erDriverNicEl) {
+      erDriverNicEl.placeholder = (driver.nic && driver.nic !== '—')
+        ? ('Current: ' + driver.nic + ' (leave blank to keep)')
+        : 'Leave blank to keep current NIC';
+    }
     setVal('erDriverStatus', driver.status_key || 'active');
     setVal('erDriverContact', phoneForEdit(driver.contact));
     setVal('erDriverContact2', phoneForEdit(driver.contact2));
     setVal('erDriverAddress', driver.address === '—' ? '' : driver.address);
     setVal('erDriverRemark', driver.remark);
 
-    var hasTurn = Number(rec.turn_no || 0) > 0;
+    var hasTurn = Number(rec.turn_id || 0) > 0 && String(rec.turn_code || '').trim() !== '' && String(rec.turn_code || '').trim() !== '—';
     setVal('erTurnCode', hasTurn ? rec.turn_code : 'Unassigned');
     setVal('erTurnName', hasTurn ? rec.turn_name : '');
     var turnNameEl = document.getElementById('erTurnName');
@@ -317,13 +329,13 @@
       var f = function (id) { return document.getElementById(id); };
       var bad = null;
       if (!v('erOwnerName') || !isValidName(v('erOwnerName'))) bad = ['Owner: enter a valid Full Name.', f('erOwnerName')];
-      else if (!isValidNic(v('erOwnerNic'))) bad = ['Owner: NIC must be 9 digits + V/X or 12 digits.', f('erOwnerNic')];
+      else if (v('erOwnerNic') && !isValidNic(v('erOwnerNic'))) bad = ['Owner: NIC must be 9 digits + V/X or 12 digits.', f('erOwnerNic')];
       else if (!isValidPhone(v('erOwnerContact'))) bad = ['Owner: enter a valid Primary Contact.', f('erOwnerContact')];
       else if (v('erOwnerContact2') && !isValidPhone(v('erOwnerContact2'))) bad = ['Owner: Secondary Contact is not valid.', f('erOwnerContact2')];
       else if (!v('erOwnerAddress')) bad = ['Owner: enter Address.', f('erOwnerAddress')];
       else if (v('erOwnerStatus') === 'suspended' && !v('erOwnerRemark')) bad = ['Owner: enter a suspension reason in Remark.', f('erOwnerRemark')];
       else if (!v('erDriverName') || !isValidName(v('erDriverName'))) bad = ['Driver: enter a valid Full Name.', f('erDriverName')];
-      else if (!isValidNic(v('erDriverNic'))) bad = ['Driver: NIC must be 9 digits + V/X or 12 digits.', f('erDriverNic')];
+      else if (v('erDriverNic') && !isValidNic(v('erDriverNic'))) bad = ['Driver: NIC must be 9 digits + V/X or 12 digits.', f('erDriverNic')];
       else if (!isValidPhone(v('erDriverContact'))) bad = ['Driver: enter a valid Primary Contact.', f('erDriverContact')];
       else if (v('erDriverContact2') && !isValidPhone(v('erDriverContact2'))) bad = ['Driver: Secondary Contact is not valid.', f('erDriverContact2')];
       else if (!v('erDriverAddress')) bad = ['Driver: enter Address.', f('erDriverAddress')];
@@ -400,14 +412,20 @@
     document.querySelector('[data-step-indicator="3"]')
   ];
 
-  // Step 1 controls (always a new owner: one owner = one vehicle + one driver)
+  // Step 1 controls (Existing old-system owner vs New owner + Owner details)
+  var nextNewTurnCode = form.dataset.nextNewTurn || 'TN0001';
+  var regTypeRadios = Array.prototype.slice.call(form.querySelectorAll('input[name="owner_reg_type"]'));
+  var regTypeCards = Array.prototype.slice.call(form.querySelectorAll('[data-reg-type-card]'));
+  var existingTurnWrap = document.getElementById('existingTurnWrap');
+  var newTurnPreviewWrap = document.getElementById('newTurnPreviewWrap');
+  var turnNoIn = document.getElementById('srTurnNo');
   var ownerNameIn = document.getElementById('srOwnerName');
   var ownerNicIn = document.getElementById('srOwnerNic');
   var ownerContactIn = document.getElementById('srOwnerContact');
   var ownerContact2In = document.getElementById('srOwnerContact2');
   var ownerAddressIn = document.getElementById('srOwnerAddress');
 
-  // Step 2 controls (always a new driver linked to the new owner)
+  // Step 2 controls (always a new driver linked to the owner)
   var driverNameIn = document.getElementById('srDriverName');
   var driverNicIn = document.getElementById('srDriverNic');
   var driverContactIn = document.getElementById('srDriverContact');
@@ -420,7 +438,9 @@
   var vehicleTypeSel = document.getElementById('srVehicleTypeId');
   var areaSel = document.getElementById('srArea');
   var regDateIn = document.getElementById('srRegDate');
-  var turnNoIn = document.getElementById('srTurnNo');
+  var turnNoPreview = document.getElementById('srTurnNoPreview');
+  var step3TurnBadge = document.getElementById('step3TurnBadge');
+  var step3TurnHint = document.getElementById('step3TurnHint');
   var turnNameIn = document.getElementById('srTurnName');
 
   // Summaries & footer navigation buttons
@@ -479,10 +499,71 @@
   var NIC_HINT = ' Use 9 digits followed by V (e.g. 881234567V) or 12 digits (e.g. 199012345678).';
   var PHONE_HINT = ' Enter a 9-digit number after +94 (digits only), e.g. 77 123 4567.';
 
+  function selectedOwnerRegType() {
+    for (var i = 0; i < regTypeRadios.length; i++) {
+      if (regTypeRadios[i].checked) return regTypeRadios[i].value;
+    }
+    return '';
+  }
+
+  function normalizeOldTurnCode(raw) {
+    return String(raw || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  }
+
+  function isValidOldTurnCode(code) {
+    if (!code || code.length > 20) return false;
+    if (/^TN\d+$/i.test(code)) return false;
+    return /^[A-Z0-9][A-Z0-9\-\/_. ]{0,19}$/.test(code);
+  }
+
+  function syncStep3TurnPreview() {
+    var mode = selectedOwnerRegType();
+    if (mode === 'existing') {
+      var code = normalizeOldTurnCode(turnNoIn ? turnNoIn.value : '');
+      if (turnNoPreview) turnNoPreview.value = code || 'Not entered';
+      if (step3TurnBadge) step3TurnBadge.textContent = 'Old System (Legacy)';
+      if (step3TurnHint) step3TurnHint.textContent = 'Old turn entered in Step 1 (saved as entered). Runs in the cycle before new TN turns.';
+    } else if (mode === 'new') {
+      if (turnNoPreview) turnNoPreview.value = nextNewTurnCode + ' (Auto)';
+      if (step3TurnBadge) step3TurnBadge.textContent = 'New Owner (Auto TN)';
+      if (step3TurnHint) step3TurnHint.textContent = 'Auto-assigned on save. Runs in the cycle after all old-system turns finish.';
+    } else {
+      if (turnNoPreview) turnNoPreview.value = '—';
+      if (step3TurnBadge) step3TurnBadge.textContent = 'Select in Step 1';
+      if (step3TurnHint) step3TurnHint.textContent = 'Go back to Step 1 to choose Existing Owner or New Owner.';
+    }
+  }
+
+  function syncOwnerRegTypeUi(shouldFocus) {
+    var mode = selectedOwnerRegType();
+    regTypeCards.forEach(function (card) {
+      card.classList.toggle('on', card.dataset.regTypeCard === mode);
+    });
+    if (existingTurnWrap) existingTurnWrap.hidden = mode !== 'existing';
+    if (newTurnPreviewWrap) newTurnPreviewWrap.hidden = mode !== 'new';
+    if (turnNoIn) {
+      turnNoIn.disabled = mode !== 'existing';
+      if (mode === 'new') {
+        turnNoIn.value = '';
+      } else if (mode === 'existing' && shouldFocus) {
+        setTimeout(function () { turnNoIn.focus(); }, 20);
+      }
+    }
+    syncStep3TurnPreview();
+  }
+
   function getOwnerSummaryText() {
     var n = (ownerNameIn ? ownerNameIn.value.trim() : '');
     var nic = (ownerNicIn ? ownerNicIn.value.trim().toUpperCase() : '');
-    return n ? (n + (nic ? ' · ' + nic : '') + ' (New)') : '—';
+    var mode = selectedOwnerRegType();
+    var tag = '';
+    if (mode === 'existing') {
+      var code = normalizeOldTurnCode(turnNoIn ? turnNoIn.value : '');
+      tag = ' (Existing · ' + (code || 'Old Turn') + ')';
+    } else if (mode === 'new') {
+      tag = ' (New · Auto ' + nextNewTurnCode + ')';
+    }
+    return n ? (n + (nic ? ' · ' + nic : '') + tag) : '—';
   }
 
   function getDriverSummaryText() {
@@ -491,8 +572,34 @@
     return n ? (n + (nic ? ' · ' + nic : '') + ' (New)') : '—';
   }
 
+  // Validate required old-system turn number (any legacy format 1–20 chars, except reserved TN<digits>).
+  function turnNoProblem() {
+    var code = normalizeOldTurnCode(turnNoIn ? turnNoIn.value : '');
+    if (code === '') return 'Enter the Existing Owner\'s Old Turn Number.';
+    if (/^TN\d+$/i.test(code)) {
+      return 'TN numbers (e.g. TN0001) are reserved for New Owners. Enter the old system turn number.';
+    }
+    if (!isValidOldTurnCode(code)) {
+      return 'Old Turn Number must be 1–20 characters (letters, numbers, -, /, _, ., or space).';
+    }
+    var holder = Object.keys(regMap).map(function (k) { return regMap[k]; }).filter(function (r) {
+      return normalizeOldTurnCode(r.turn_code) === code;
+    })[0];
+    return holder
+      ? 'Old Turn ' + holder.turn_code + ' is already assigned to vehicle ' + holder.plate + '.'
+      : '';
+  }
+
   function validateStep1() {
     showError('');
+    var mode = selectedOwnerRegType();
+    if (mode !== 'existing' && mode !== 'new') {
+      return fail('Step 1: Select whether this is an Existing Owner (Old System) or a New Owner.', document.getElementById('srOwnerTypeExisting'));
+    }
+    if (mode === 'existing') {
+      var tp = turnNoProblem();
+      if (tp) return fail('Step 1: ' + tp, turnNoIn);
+    }
     if (!ownerNameIn.value.trim()) return fail('Step 1: Enter Owner Full Name.', ownerNameIn);
     if (!isValidName(ownerNameIn.value)) return fail('Step 1: Owner Full Name is not valid.' + NAME_HINT, ownerNameIn);
     if (!ownerNicIn.value.trim()) return fail('Step 1: Enter Owner NIC Number.', ownerNicIn);
@@ -521,25 +628,8 @@
     return true;
   }
 
-  // Existing turn number is optional: blank means the server assigns the next one.
-  function turnNoProblem() {
-    var raw = turnNoIn ? turnNoIn.value.trim().toUpperCase() : '';
-    if (raw === '') return '';
-    var m = /^T?(\d{1,4})$/.exec(raw);
-    var num = m ? parseInt(m[1], 10) : 0;
-    if (num < 1) return 'Existing Turn No must be a number from 1 to 9999 (e.g. T0012 or 12).';
-    var holder = Object.keys(regMap).map(function (k) { return regMap[k]; }).filter(function (r) {
-      return Number(r.turn_no || 0) === num;
-    })[0];
-    return holder
-      ? 'Turn ' + holder.turn_code + ' is already assigned to vehicle ' + holder.plate + '.'
-      : '';
-  }
-
   function validateStep3() {
     showError('');
-    var turnProblem = turnNoProblem();
-    if (turnProblem) { showError('Step 3: ' + turnProblem); turnNoIn.focus(); return false; }
     if (!turnNameIn.value.trim()) { showError('Step 3: Enter a Turn Name.'); turnNameIn.focus(); return false; }
     if (!plateIn.value.trim()) { showError('Step 3: Enter Vehicle Registration Number.'); plateIn.focus(); return false; }
     if (!vehicleTypeSel.value) { showError('Step 3: Select Vehicle Category.'); vehicleTypeSel.focus(); return false; }
@@ -573,12 +663,25 @@
     if (sumOwnerStep2) sumOwnerStep2.textContent = getOwnerSummaryText();
     if (sumOwnerStep3) sumOwnerStep3.textContent = getOwnerSummaryText();
     if (sumDriverStep3) sumDriverStep3.textContent = getDriverSummaryText();
+    syncStep3TurnPreview();
     if (wizardModalBody) wizardModalBody.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // Owner Registration Type (Existing old-system vs New owner) listeners
+  regTypeRadios.forEach(function (radio) {
+    radio.addEventListener('change', function () {
+      showError('');
+      syncOwnerRegTypeUi(true);
+    });
+  });
+  if (turnNoIn) {
+    turnNoIn.addEventListener('input', syncStep3TurnPreview);
   }
 
   // Open / close wizard modal
   if (btnOpenWizard) {
     btnOpenWizard.addEventListener('click', function () {
+      syncOwnerRegTypeUi(false);
       showStep(1);
       openModal(wizardModal);
     });
@@ -629,5 +732,6 @@
     }
   });
 
+  syncOwnerRegTypeUi(false);
   showStep(1);
 })();

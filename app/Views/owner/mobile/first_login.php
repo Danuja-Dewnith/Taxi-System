@@ -61,7 +61,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
         <input class="m-input" id="new_username" name="new_username" type="text" autocomplete="username"
                autocapitalize="none" value="<?= $e($usernameVal) ?>" minlength="4" maxlength="50"
                pattern="[A-Za-z0-9._-]{4,50}" placeholder="Choose your username" required>
-        <small style="display:block;margin-top:4px;font-size:11.5px;color:#64748b">Keep your NIC or pick a custom username (4–50 chars).</small>
+        <small style="display:block;margin-top:4px;font-size:11.5px;color:#64748b">Keep your ID or pick a custom username (4–50 chars, not your NIC). You can still sign in with your NIC.</small>
 
         <label for="new_password">New Password</label>
         <div class="m-pw">

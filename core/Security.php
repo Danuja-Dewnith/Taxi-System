@@ -21,6 +21,8 @@ class Security
     /** @var array<int, string> */
     private static array $trustedProxies = [];
 
+    private static string $nicHashKey = '';
+
     /**
      * Configure reverse proxy IPs whose X-Forwarded-Proto headers may be trusted.
      *
@@ -29,6 +31,198 @@ class Security
     public static function setTrustedProxies(array $proxies): void
     {
         self::$trustedProxies = array_values(array_filter(array_map('trim', $proxies)));
+    }
+
+    /**
+     * Configure the secret pepper key used for keyed HMAC-SHA-512 NIC hashing.
+     */
+    public static function setNicHashKey(string $key): void
+    {
+        self::$nicHashKey = trim($key);
+    }
+
+    /**
+     * Normalize a NIC or passport identifier before hashing or masking (trim, strip spaces/hyphens/$, uppercase).
+     */
+    public static function normalizeNic(string $nic): string
+    {
+        return strtoupper(preg_replace('/[\s\-\$]+/', '', trim($nic)) ?? '');
+    }
+
+    /**
+     * Check whether a stored value is already a protected HMAC-SHA-512 NIC value
+     * (either packed `<masked>$<128-hex>` or bare 128-char hex digest).
+     */
+    public static function isHashedNic(string $value): bool
+    {
+        $trimmed = trim($value);
+        return preg_match('/^[^\$]{1,25}\$[a-f0-9]{128}$/i', $trimmed) === 1
+            || preg_match('/^[a-f0-9]{128}$/i', $trimmed) === 1;
+    }
+
+    /**
+     * Check whether a string matches Sri Lankan old (9 digits + V/X) or new (12 digits) NIC format.
+     */
+    public static function looksLikeNic(string $value): bool
+    {
+        $normalized = self::normalizeNic($value);
+        return preg_match('/^(?:\d{9}[VX]|\d{12})$/', $normalized) === 1;
+    }
+
+    /**
+     * Compute a deterministic single-column protected NIC string in the format
+     * `<masked>$<128-char-HMAC-SHA-512>` (e.g. `********4512$a94f3c...`, max ~149 chars).
+     * Stores both the keyed HMAC-SHA-512 hash and the last-4 display mask inside the
+     * existing `nic_number` / `payer_nic` column with zero extra database columns.
+     */
+    public static function hashNic(string $nic): string
+    {
+        $trimmed = trim($nic);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (preg_match('/^([^\$]{1,25})\$([a-f0-9]{128})$/i', $trimmed, $m) === 1) {
+            return $m[1] . '$' . strtolower($m[2]);
+        }
+        if (preg_match('/^[a-f0-9]{128}$/i', $trimmed) === 1) {
+            return strtolower($trimmed);
+        }
+
+        $normalized = self::normalizeNic($trimmed);
+        if ($normalized === '') {
+            return '';
+        }
+
+        $mask = self::maskNic($normalized);
+        $digest = hash_hmac('sha512', $normalized, self::resolveNicHashKey());
+        return $mask . '$' . $digest;
+    }
+
+    /**
+     * Timing-safe comparison of a plaintext NIC against a stored NIC value
+     * (supports packed `<masked>$<128-hex>`, bare 128-hex, and legacy pre-migration plaintext rows).
+     */
+    public static function verifyNic(string $plainNic, string $storedNic): bool
+    {
+        $stored = trim($storedNic);
+        $normalized = self::normalizeNic($plainNic);
+        if ($stored === '' || $normalized === '') {
+            return false;
+        }
+
+        $storedDigest = self::extractNicDigest($stored);
+        if ($storedDigest !== '') {
+            $expectedDigest = hash_hmac('sha512', $normalized, self::resolveNicHashKey());
+            return hash_equals($storedDigest, $expectedDigest);
+        }
+
+        return hash_equals(self::normalizeNic($stored), $normalized);
+    }
+
+    /**
+     * Produce a non-sensitive masked display string keeping only the last 4 characters
+     * (e.g. `197512304512` -> `********4512`, `782345671V` -> `******671V`).
+     */
+    public static function maskNic(string $nic): string
+    {
+        $trimmed = trim($nic);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (preg_match('/^([^\$]{1,25})\$[a-f0-9]{128}$/i', $trimmed, $m) === 1) {
+            return $m[1];
+        }
+        if (preg_match('/^[a-f0-9]{128}$/i', $trimmed) === 1) {
+            return 'Protected';
+        }
+        if (strpos($trimmed, '*') !== false) {
+            return $trimmed;
+        }
+
+        $normalized = self::normalizeNic($trimmed);
+        $len = strlen($normalized);
+        if ($len === 0) {
+            return '';
+        }
+        if ($len <= 4) {
+            return str_repeat('*', $len);
+        }
+
+        return str_repeat('*', $len - 4) . substr($normalized, -4);
+    }
+
+    /**
+     * Return a safe UI display value from a stored `nic_number` / `payer_nic` column:
+     * extracts the `********4512` mask from `<mask>$<hmac>`, masks legacy plaintext on the fly,
+     * and never leaks a 128-character hash into the UI.
+     */
+    public static function displayNic(?string $storedNic, string $fallback = '—'): string
+    {
+        $s = trim((string) ($storedNic ?? ''));
+        if ($s === '') {
+            return $fallback;
+        }
+        if (preg_match('/^([^\$]{1,25})\$[a-f0-9]{128}$/i', $s, $m) === 1) {
+            return $m[1];
+        }
+        if (preg_match('/^[a-f0-9]{128}$/i', $s) === 1) {
+            return 'Protected';
+        }
+
+        return self::maskNic($s);
+    }
+
+    /**
+     * Mask a log identifier if it matches a NIC format or a protected NIC hash, leaving normal usernames intact.
+     */
+    public static function redactIfNic(string $value): string
+    {
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (self::isHashedNic($trimmed)) {
+            return self::displayNic($trimmed, 'Protected');
+        }
+        if (self::looksLikeNic($trimmed)) {
+            return self::maskNic($trimmed);
+        }
+
+        return $trimmed;
+    }
+
+    private static function extractNicDigest(string $stored): string
+    {
+        if (preg_match('/^[^\$]{1,25}\$([a-f0-9]{128})$/i', $stored, $m) === 1) {
+            return strtolower($m[1]);
+        }
+        if (preg_match('/^[a-f0-9]{128}$/i', $stored) === 1) {
+            return strtolower($stored);
+        }
+        return '';
+    }
+
+    private static function resolveNicHashKey(): string
+    {
+        $key = self::$nicHashKey;
+        if ($key === '') {
+            $envVal = getenv('NIC_HASH_KEY');
+            if (is_string($envVal) && trim($envVal) !== '') {
+                $key = trim($envVal);
+            } elseif (isset($_ENV['NIC_HASH_KEY']) && is_string($_ENV['NIC_HASH_KEY']) && trim($_ENV['NIC_HASH_KEY']) !== '') {
+                $key = trim($_ENV['NIC_HASH_KEY']);
+            } elseif (isset($_SERVER['NIC_HASH_KEY']) && is_string($_SERVER['NIC_HASH_KEY']) && trim($_SERVER['NIC_HASH_KEY']) !== '') {
+                $key = trim($_SERVER['NIC_HASH_KEY']);
+            }
+        }
+
+        if (strlen($key) < 16) {
+            throw new \RuntimeException(
+                'NIC_HASH_KEY is missing or too short in .env (minimum 16 characters; recommended 64 hex chars).'
+            );
+        }
+
+        return $key;
     }
 
     /**

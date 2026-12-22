@@ -8,7 +8,7 @@
  * @var string $title, $name, $initials, $role, $activeNav
  * @var int $unread
  * @var string $defaultDate
- * @var float $defaultAmount
+ * @var float|null $defaultAmount
  * @var array<int, array<string, mixed>> $allPayments
  * @var array{total: int, success: int, pending: int, failed: int, collected: float, online: int, manual_cash: int, manual_card: int, manual: int} $paymentStats
  * @var bool $openCreate
@@ -28,7 +28,9 @@ $role = $role ?? 'ASA Operator';
 $unread = (int) ($unread ?? 0);
 $activeNav = $activeNav ?? 'manual_payment';
 $defaultDate = $defaultDate ?? date('Y-m-d');
-$defaultAmount = (float) ($defaultAmount ?? 4000.00);
+$defaultAmount = isset($defaultAmount) && is_numeric($defaultAmount) && (float) $defaultAmount > 0
+    ? round((float) $defaultAmount, 2)
+    : null;
 $allPayments = $allPayments ?? [];
 $paymentStats = $paymentStats ?? ['total' => 0, 'success' => 0, 'pending' => 0, 'failed' => 0, 'collected' => 0.0, 'online' => 0, 'manual_cash' => 0, 'manual_card' => 0, 'manual' => 0];
 $openCreate = !empty($openCreate);
@@ -169,7 +171,7 @@ $statusBadge = static function (string $status): array {
                     <div class="filters">
                         <label class="filter-search">
                             <?= $icon('search') ?>
-                            <input type="search" id="filterNic" placeholder="Owner NIC..." aria-label="Filter by Owner NIC">
+                            <input type="search" id="filterNic" placeholder="Owner NIC (last 4)..." aria-label="Filter by Owner NIC">
                         </label>
                         <label class="filter-search">
                             <?= $icon('search') ?>
@@ -222,7 +224,7 @@ $statusBadge = static function (string $status): array {
                                     <?php
                                     $ref = (string) ($p['reference'] ?? '');
                                     $payerName = (string) ($p['payer_name'] ?? '—');
-                                    $payerNic = (string) ($p['payer_nic'] ?? '');
+                                    $payerNic = \Core\Security::displayNic($p['payer_nic'] ?? null, '');
                                     $vehNo = (string) ($p['vehicle_no'] ?? '—');
                                     $vf = (string) ($p['valid_from'] ?? '');
                                     $vu = (string) ($p['valid_until'] ?? '');
@@ -292,7 +294,7 @@ $statusBadge = static function (string $status): array {
          data-finalize-url="<?= $e($url('/operator/manual-payment/finalize')) ?>"
          data-operator-name="<?= $e($name) ?>"
          data-default-date="<?= $e($defaultDate) ?>"
-         data-default-amount="<?= $e(number_format($defaultAmount, 2, '.', '')) ?>">
+         data-default-amount="<?= $e($defaultAmount !== null ? number_format($defaultAmount, 2, '.', '') : '') ?>">
 
         <header class="modal-head">
             <div>
@@ -354,12 +356,18 @@ $statusBadge = static function (string $status): array {
                             <strong class="mono" id="ovContact">—</strong>
                         </div>
                         <div>
+                            <small>Monthly Fee</small>
+                            <strong class="mono" id="ovMonthlyFee">—</strong>
+                        </div>
+                        <div>
                             <small>Owner Status</small>
                             <span class="chip done" id="ovStatus">Active</span>
                         </div>
                     </div>
                     <span class="chip done">✓ NIC Verified</span>
                 </div>
+
+                <div class="mp-alert is-error" id="feeMissingError" hidden role="alert"></div>
             </section>
 
             <!-- Step 02: Vehicle Details -->
@@ -470,7 +478,8 @@ $statusBadge = static function (string $status): array {
 
                     <div class="field mono-in">
                         <label class="lbl" for="mpAmount">Payment Amount (LKR) <span class="req">*</span></label>
-                        <input type="number" id="mpAmount" name="amount" step="0.01" min="0.01" value="<?= $e(number_format($defaultAmount, 2, '.', '')) ?>" required>
+                        <input type="text" id="mpAmount" name="amount" value="" placeholder="Set from owner monthly fee" readonly required aria-readonly="true">
+                        <span class="cycle-preview-pill">Locked to owner's configured monthly fee</span>
                     </div>
                     </div>
                 </div>

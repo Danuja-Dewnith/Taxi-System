@@ -29,7 +29,6 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
 <body class="pay-page" id="pay-app"
       data-base="<?= $e($url('/pay')) ?>"
       data-home="<?= $e($url($returnPath ?? '/')) ?>"
-      data-prefill-nic="<?= $e($prefillNic ?? '') ?>"
       data-prefill-vehicle-id="<?= $prefillVehicleId > 0 ? $prefillVehicleId : '' ?>"
       data-logged-in="<?= $isLoggedInPayer ? '1' : '0' ?>">
 
@@ -74,7 +73,7 @@ $isLoggedInPayer = !empty($isLoggedInPayer);
         <div class="card">
             <h1>Verify your identity</h1>
             <p class="sub"><?= $isLoggedInPayer
-                ? 'Confirm your Driver or Owner Sri Lankan NIC number to review your profile and vehicle. You will then choose the month to pay for.'
+                ? 'Your signed-in Driver/Owner account is loaded automatically below, or enter another Sri Lankan NIC to review its vehicle.'
                 : 'Enter your Driver or Owner NIC number and vehicle registration number to verify your account. You will then choose the month to pay for.' ?></p>
 
             <label class="lbl-sm" for="nic">NIC number (Driver or Owner)</label>

@@ -18,8 +18,7 @@ $title = 'Fleet Payments';
 $subtitle = 'Pay licence fees & track receipts.';
 $barIcon = 'file';
 $active = 'payments';
-$ownerNic = (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
-$barAction = '<a class="chip-btn" href="' . $e($url($ownerNic !== '' ? '/pay?nic=' . rawurlencode($ownerNic) : '/pay')) . '">Pay Now</a>';
+$barAction = '<a class="chip-btn" href="' . $e($url('/pay')) . '">Pay Now</a>';
 $year = (int) $now->format('Y');
 
 require __DIR__ . '/partials/top.php';
@@ -27,9 +26,8 @@ require __DIR__ . '/partials/top.php';
 <section class="cta">
     <h3>Pay Licence Fee for a Vehicle</h3>
     <p>Choose one of your vehicles to activate a 1-month eligibility cycle starting today.</p>
-    <?php if ($vehicles !== [] && $ownerNic !== ''): ?>
+    <?php if ($vehicles !== []): ?>
         <form method="get" action="<?= $e($url('/pay')) ?>" class="pay-picker">
-            <input type="hidden" name="nic" value="<?= $e($ownerNic) ?>">
             <select name="vehicle_id" aria-label="Select vehicle to pay for" required>
                 <?php foreach ($vehicles as $v): ?>
                     <option value="<?= (int) ($v['vehicle_id'] ?? 0) ?>">
@@ -40,7 +38,7 @@ require __DIR__ . '/partials/top.php';
             <button type="submit" class="btn yellow">Pay &rarr;</button>
         </form>
     <?php else: ?>
-        <a class="btn yellow" href="<?= $e($url($ownerNic !== '' ? '/pay?nic=' . rawurlencode($ownerNic) : '/pay')) ?>">Open Payment Portal &rarr;</a>
+        <a class="btn yellow" href="<?= $e($url('/pay')) ?>">Open Payment Portal &rarr;</a>
     <?php endif; ?>
 </section>
 

@@ -107,7 +107,7 @@
   var lookupUrl = app.dataset.lookupUrl || '';
   var finalizeUrl = app.dataset.finalizeUrl || '';
   var defaultDate = app.dataset.defaultDate || '';
-  var defaultAmount = app.dataset.defaultAmount || '4000.00';
+  var defaultAmount = app.dataset.defaultAmount || '';
 
   // Form modal buttons
   var btnOpenManualPayModal = document.getElementById('btnOpenManualPayModal');
@@ -129,7 +129,9 @@
   var ovName = document.getElementById('ovName');
   var ovNic = document.getElementById('ovNic');
   var ovContact = document.getElementById('ovContact');
+  var ovMonthlyFee = document.getElementById('ovMonthlyFee');
   var ovStatus = document.getElementById('ovStatus');
+  var feeMissingError = document.getElementById('feeMissingError');
 
   // Vehicle step
   var stepVehicle = document.getElementById('stepVehicle');
@@ -180,6 +182,8 @@
 
   // State
   var verifiedOwner = null;
+  var verifiedOwnerRawNic = '';
+  var verifiedOwnerFee = null;
   var ownerVehicles = [];
   var selectedVehicle = null;
   var isSubmitting = false;
@@ -350,6 +354,8 @@
 
   function clearLookupResults() {
     verifiedOwner = null;
+    verifiedOwnerRawNic = '';
+    verifiedOwnerFee = null;
     ownerVehicles = [];
     selectedVehicle = null;
     ownerVerified.hidden = true;
@@ -360,6 +366,9 @@
     vehiclePicker.hidden = true;
     vehicleDetailBox.hidden = true;
     noVehiclesWarn.hidden = true;
+    if (ovMonthlyFee) ovMonthlyFee.textContent = '—';
+    if (amountInput) amountInput.value = '';
+    showBox(feeMissingError, '');
     showBox(receiptError, '');
   }
 
@@ -500,15 +509,35 @@
           return;
         }
 
+        verifiedOwnerRawNic = rawNic;
         ovId.textContent = '#' + verifiedOwner.owner_id;
         ovName.textContent = verifiedOwner.name || '—';
-        ovNic.textContent = verifiedOwner.nic_number || rawNic;
+        ovNic.textContent = verifiedOwner.nic_number || '—';
         ovContact.textContent = verifiedOwner.contact || '—';
         setStatusChip(ovStatus, verifiedOwner.status, verifiedOwner.status_label);
+
+        var rawFee = (result.data.default_amount !== undefined && result.data.default_amount !== null)
+          ? parseFloat(result.data.default_amount)
+          : NaN;
+        verifiedOwnerFee = (!isNaN(rawFee) && rawFee > 0) ? Math.round(rawFee * 100) / 100 : null;
+
+        if (ovMonthlyFee) {
+          ovMonthlyFee.textContent = verifiedOwnerFee !== null ? formatLkr(verifiedOwnerFee) : 'Not set';
+        }
         ownerVerified.hidden = false;
 
-        if (result.data.default_amount && (!amountInput.value || parseFloat(amountInput.value) <= 0)) {
-          amountInput.value = parseFloat(result.data.default_amount).toFixed(2);
+        if (verifiedOwnerFee === null) {
+          if (amountInput) amountInput.value = '';
+          showBox(
+            feeMissingError,
+            'Monthly fee is not configured for this owner. Please ask System Admin or ASA Supervisor to set the monthly fee before recording payment.'
+          );
+          return;
+        }
+
+        showBox(feeMissingError, '');
+        if (amountInput) {
+          amountInput.value = verifiedOwnerFee.toFixed(2);
         }
 
         renderVehicles();
@@ -572,18 +601,21 @@
       return;
     }
 
-    var amount = parseFloat(amountInput.value || '0');
-    if (isNaN(amount) || amount <= 0) {
-      showBox(receiptError, 'Enter a valid payment amount greater than LKR 0.00.');
-      amountInput.focus();
+    if (verifiedOwnerFee === null || verifiedOwnerFee <= 0) {
+      showBox(receiptError, 'Monthly fee is not configured for this owner. Payment cannot proceed.');
       return;
+    }
+
+    var amount = verifiedOwnerFee;
+    if (amountInput) {
+      amountInput.value = amount.toFixed(2);
     }
 
     cmReceiptNo.textContent = receiptNo;
     cmVehicleNo.textContent = selectedVehicle.registration_no;
     cmDate.textContent = formatNiceDate(payDate);
     cmOwner.textContent = verifiedOwner.name + ' (Owner #' + verifiedOwner.owner_id + ')';
-    cmOwnerNic.textContent = verifiedOwner.nic_number;
+    cmOwnerNic.textContent = verifiedOwner.nic_number || '—';
     cmVehicleType.textContent = selectedVehicle.vehicle_type + (selectedVehicle.capacity ? ' · ' + selectedVehicle.capacity : '') + ' (' + selectedVehicle.actype + ')';
     cmDriver.textContent = selectedVehicle.driver_name;
     cmTurn.textContent = selectedVehicle.turn_name || 'Not Assigned';
@@ -605,7 +637,7 @@
   }
 
   function finalizeAndPrint() {
-    if (isSubmitting || !verifiedOwner || !selectedVehicle) return;
+    if (isSubmitting || !verifiedOwner || !selectedVehicle || verifiedOwnerFee === null) return;
     showBox(modalError, '');
 
     var method = selectedMethod();
@@ -614,11 +646,11 @@
       payment_date: (dateInput.value || '').trim(),
       billing_month: selectedMonthValue(),
       owner_id: verifiedOwner.owner_id,
-      owner_nic: verifiedOwner.nic_number,
+      owner_nic: verifiedOwnerRawNic,
       vehicle_id: selectedVehicle.vehicle_id,
       payment_method: method ? method.value : '',
       receipt_no: (receiptInput.value || '').trim().toUpperCase(),
-      amount: parseFloat(amountInput.value || defaultAmount)
+      amount: verifiedOwnerFee
     };
 
     isSubmitting = true;
@@ -668,7 +700,7 @@
     receiptInput.value = '';
     methodRadios.forEach(function (r) { r.checked = false; });
     methodGroup.classList.remove('is-bad');
-    amountInput.value = defaultAmount;
+    amountInput.value = '';
     showBox(nicError, '');
     clearLookupResults();
     updateCycleDisplay();
@@ -700,7 +732,7 @@
   nicInput.addEventListener('input', function () {
     if (verifiedOwner) {
       var cur = (nicInput.value || '').replace(/\s+/g, '').toUpperCase();
-      if (cur !== (verifiedOwner.nic_number || '').toUpperCase()) {
+      if (cur !== verifiedOwnerRawNic) {
         clearLookupResults();
       }
     }

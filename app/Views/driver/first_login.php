@@ -70,7 +70,7 @@ $usernameVal = $oldUsername !== '' ? $oldUsername : (string) ($sessionUser['user
                            value="<?= $e($usernameVal) ?>" minlength="4" maxlength="50"
                            pattern="[A-Za-z0-9._-]{4,50}" placeholder="Choose your username" required>
                 </div>
-                <small style="display:block;margin-top:4px;font-size:11px;color:#64748b">You can keep your NIC or enter a custom username (4–50 letters, numbers, ., _, -).</small>
+                <small style="display:block;margin-top:4px;font-size:11px;color:#64748b">Keep your generated ID or choose a custom username (4–50 chars, not your NIC). You can still sign in anytime with your NIC.</small>
             </div>
 
             <div class="field">

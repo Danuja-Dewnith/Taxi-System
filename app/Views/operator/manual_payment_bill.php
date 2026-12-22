@@ -18,7 +18,7 @@ $url = $url ?? static fn(string $path = '/'): string => $path;
 $receiptNo = (string) ($payment['reference'] ?? '');
 $ownerName = (string) ($owner['name'] ?? $payment['payer_name'] ?? '—');
 $ownerId = (int) ($owner['owner_id'] ?? $payment['owner_id'] ?? 0);
-$ownerNic = (string) ($owner['nic_number'] ?? $payment['payer_nic'] ?? '—');
+$ownerNic = \Core\Security::displayNic($owner['nic_number'] ?? ($payment['payer_nic'] ?? null), '—');
 $ownerContact = (string) ($owner['contact'] ?? '—');
 
 $vehicleNo = (string) ($vehicle['registration_no'] ?? $payment['vehicle_no'] ?? '—');

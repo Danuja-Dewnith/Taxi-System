@@ -67,6 +67,70 @@ class CycleService
     }
 
     /**
+     * Return the current fleet cycle number (latest normal non-special vrc).
+     */
+    public function currentCycleNumber(): int
+    {
+        return $this->currentCycle($this->db());
+    }
+
+    /**
+     * Peek at the next eligible Special Request turn/vehicle for each active capacity (`F0`–`F3`) and `AC`.
+     *
+     * @return array<int, array{key: string, label: string, vehicle: ?array<string, mixed>}>
+     */
+    public function peekSpecialByCategory(): array
+    {
+        $db = $this->db();
+        $cycle = $this->currentCycle($db);
+        $monthlyCap = MonthlyIncomeLimit::currentLimit();
+
+        $slots = [
+            ['key' => 'F0', 'label' => 'F0', 'capacity' => 'F0', 'actype' => null],
+            ['key' => 'F1', 'label' => 'F1', 'capacity' => 'F1', 'actype' => null],
+            ['key' => 'F2', 'label' => 'F2', 'capacity' => 'F2', 'actype' => null],
+            ['key' => 'F3', 'label' => 'F3', 'capacity' => 'F3', 'actype' => null],
+            ['key' => 'AC', 'label' => 'AC', 'capacity' => null, 'actype' => 'AC'],
+        ];
+
+        $result = [];
+        foreach ($slots as $slot) {
+            $result[] = [
+                'key' => $slot['key'],
+                'label' => $slot['label'],
+                'vehicle' => $this->pick($db, $cycle, $slot['capacity'], $slot['actype'], null, $monthlyCap),
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Return the most recently dispatched Special Request turn (`src = vrc` in `vehicle_run_cycle`), or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function latestSpecialTurn(): ?array
+    {
+        $db = $this->db();
+        $row = $db->query(
+            "SELECT r.run_cycle_id, r.vehicle_id, r.vrc, r.src, COALESCE(r.src_count, 0) AS src_count, r.recorded_at,
+                    v.turn_id, v.registration_no, v.actype,
+                    t.turn_no, vt.type_name, vt.capacity, d.name AS driver_name
+             FROM vehicle_run_cycle r
+             JOIN vehicle v ON v.vehicle_id = r.vehicle_id
+             LEFT JOIN turn t ON t.turn_id = v.turn_id
+             LEFT JOIN vehicle_type vt ON vt.vehicle_type_id = v.vehicle_type_id
+             LEFT JOIN driver d ON d.driver_id = v.driver_id
+             WHERE r.src IS NOT NULL AND r.src = r.vrc
+             ORDER BY r.run_cycle_id DESC
+             LIMIT 1"
+        )->fetch();
+
+        return is_array($row) ? $row : null;
+    }
+
+    /**
      * Pick the next vehicle under the monthly income cap, save the bill, advance the cycle,
      * update `month_income`, and mark the turn inactive together.
      *
@@ -531,7 +595,7 @@ class CycleService
         // A vehicle that missed whole cycles is owed only the current one.
         $floor = $cycle - 1;
         $sql = "SELECT v.vehicle_id, v.turn_id, v.registration_no, v.actype, vt.type_name, vt.capacity,
-                       t.turn_no, r.src, COALESCE(r.src_count, 0) AS src_count,
+                       t.turn_no, d.name AS driver_name, r.src, COALESCE(r.src_count, 0) AS src_count,
                        COALESCE(mi.amount, 0) AS month_income,
                        GREATEST(COALESCE(r.vrc, 0), {$floor}) AS effective_vrc"
             . self::AVAILABLE;
@@ -554,13 +618,35 @@ class CycleService
             $sql .= " AND v.actype = ?";
             $params[] = $actype;
         }
-        // Turn codes look like T0001; compare their numbers.
-        $sql .= " ORDER BY effective_vrc, CAST(REPLACE(t.turn_no, 'T', '') AS UNSIGNED), v.vehicle_id LIMIT 1";
+        $sql .= " ORDER BY effective_vrc ASC, v.vehicle_id ASC";
 
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
+        $rows = $stmt->fetchAll();
+        if ($rows === []) {
+            return null;
+        }
 
-        return $stmt->fetch() ?: null;
+        // Only vehicles tied at the lowest effective_vrc compete for the next dispatch slot.
+        // Order them with Turn::compareTurnCodes(): all old-system turns (any format, natural order)
+        // dispatch first, followed by new-owner TN turns (TN0001, TN0002, ...), then vehicle_id.
+        $minVrc = (int) $rows[0]['effective_vrc'];
+        $best = null;
+        foreach ($rows as $row) {
+            if ((int) $row['effective_vrc'] !== $minVrc) {
+                break;
+            }
+            if ($best === null) {
+                $best = $row;
+                continue;
+            }
+            $cmp = Turn::compareTurnCodes($row['turn_no'] ?? '', $best['turn_no'] ?? '');
+            if ($cmp < 0 || ($cmp === 0 && ((int) $row['vehicle_id']) < ((int) $best['vehicle_id']))) {
+                $best = $row;
+            }
+        }
+
+        return $best;
     }
 
     private function db(): PDO

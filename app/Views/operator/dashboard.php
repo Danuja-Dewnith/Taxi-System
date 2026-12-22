@@ -100,6 +100,9 @@ $activeNav   = 'dashboard';
                 </div>
             </section>
 
+            <!-- Live Turn & Special Turn Card (removable) -->
+            <?php require __DIR__ . '/partials/live_turn_card.php'; ?>
+
             <!-- Quick actions -->
             <section class="actions">
                 <article class="action-card yellow">

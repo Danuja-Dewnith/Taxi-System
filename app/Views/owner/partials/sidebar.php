@@ -4,7 +4,7 @@
  *
  * Expected variables:
  *   @var string $activeNav   One of: dashboard, payments, trips, profile
- *   @var string $quickPayUrl Pre-filled /pay?nic=... link
+ *   @var string $quickPayUrl Payment portal link (/pay)
  *   @var string $csrfToken   CSRF token for POST /logout
  *   @var callable $e
  *   @var callable $url

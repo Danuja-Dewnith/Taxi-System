@@ -23,9 +23,9 @@ $ownerId = (int) ($owner['owner_id'] ?? $sessionUser['owner_id'] ?? 0);
 $username = (string) ($sessionUser['username'] ?? '');
 $phone = (string) ($owner['contact'] ?? $sessionUser['phone'] ?? '');
 $phone2 = (string) ($owner['contact2'] ?? '');
-$nic = (string) ($owner['nic_number'] ?? $sessionUser['nic'] ?? '');
+$nic = \Core\Security::displayNic($owner['nic_number'] ?? ($sessionUser['nic'] ?? null), '');
 $address = trim((string) ($owner['address'] ?? ''));
-$quickPayUrl = $quickPayUrl ?? ($nic !== '' ? '/pay?nic=' . rawurlencode($nic) : '/pay');
+$quickPayUrl = $quickPayUrl ?? '/pay';
 
 $rawStatus = strtolower(trim((string) ($owner['status'] ?? 'active')));
 $statusLabel = $rawStatus === 'suspended' ? 'Suspended' : ($rawStatus === 'inactive' ? 'Inactive' : 'Active');

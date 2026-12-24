@@ -70,17 +70,26 @@
   var MILE = parseFloat(app.dataset.mile) || 0;
   var MAX_PAX = parseInt(app.dataset.maxPassengers, 10) || 8;
   var nextVehicle = null;
+  var normalVehicle = null;
+  var isSpecialDispatch = false;
+  var nextVehicleMessage = null;
+  var previewSeq = 0;
+  var previewDebounce = null;
   try {
     nextVehicle = app.dataset.nextVehicle ? JSON.parse(app.dataset.nextVehicle) : null;
+    normalVehicle = nextVehicle;
   } catch (err) {
     nextVehicle = null;
+    normalVehicle = null;
   }
 
   var $ = function (id) { return document.getElementById(id); };
   var destination = $('pbDestination');
   var nextBar = $('pbNextBar');
+  var nextLabel = $('pbNextLabel');
   var nextText = $('pbNextVehicleText');
   var nextChips = $('pbNextVehicleChips');
+  var nextNote = $('pbNextNote');
   var specialRequest = $('pbSpecialRequest');
   var acType = $('pbAc');
   var capacity = $('pbCapacity');
@@ -120,8 +129,22 @@
 
   function renderNextVehicle() {
     if (!nextBar || !nextText || !nextChips) return;
+    var isSpecialChecked = Boolean(specialRequest && specialRequest.checked);
+    var highlightSpecial = isSpecialChecked || isSpecialDispatch;
+
     nextBar.classList.toggle('is-empty', !nextVehicle);
+    nextBar.classList.toggle('is-special', highlightSpecial && Boolean(nextVehicle));
     nextChips.innerHTML = '';
+
+    if (nextLabel) {
+      if (isSpecialChecked) {
+        nextLabel.textContent = 'Selected Special Request Vehicle (' + validCap(capacity.value) + ' · ' + acType.value + ')';
+      } else if (isSpecialDispatch) {
+        nextLabel.textContent = 'Selected Vehicle (' + acType.value + ' Match)';
+      } else {
+        nextLabel.textContent = 'Next Turn Vehicle';
+      }
+    }
 
     if (nextVehicle) {
       var turnNo = nextVehicle.turn_no || '';
@@ -138,51 +161,126 @@
         nextChips.appendChild(makeChip('Rem: LKR ' + Math.round(Number(nextVehicle.remaining_cap)).toLocaleString('en-US'), 'done'));
       }
     } else {
-      nextText.textContent = 'No active vehicle available in queue';
+      nextText.textContent = nextVehicleMessage || 'No active vehicle available in queue';
+    }
+
+    if (nextNote) {
+      var noteText = '';
+      if (nextVehicle && isSpecialDispatch && normalVehicle && Number(normalVehicle.vehicle_id) !== Number(nextVehicle.vehicle_id)) {
+        noteText = 'Skips normal front turn ' + (normalVehicle.turn_no || '') + ' (' + validCap(normalVehicle.capacity) + ' · ' + (normalVehicle.actype || '') + ')';
+      } else if (nextVehicle && isSpecialChecked && !isSpecialDispatch) {
+        noteText = 'Matches the next normal turn in queue (no skip needed)';
+      } else if (!nextVehicle && normalVehicle && (isSpecialChecked || isSpecialDispatch)) {
+        noteText = 'Normal front turn in queue: ' + (normalVehicle.turn_no || '') + ' (' + validCap(normalVehicle.capacity) + ' · ' + (normalVehicle.actype || '') + ')';
+      }
+      nextNote.textContent = noteText;
+      nextNote.hidden = !noteText;
     }
   }
 
-  function syncCapacityLock() {
+  function syncCapacityLock(shouldFetch) {
     var isSpecial = Boolean(specialRequest && specialRequest.checked);
     capacity.disabled = !isSpecial;
     if (!isSpecial) {
-      capacity.value = nextVehicle ? validCap(nextVehicle.capacity) : 'F0';
-    }
-    if (nextBar) {
-      nextBar.classList.toggle('is-special', isSpecial);
+      var refVeh = nextVehicle || normalVehicle;
+      capacity.value = refVeh ? validCap(refVeh.capacity) : 'F0';
     }
     if (capacityHint) {
       if (isSpecial) {
-        capacityHint.textContent = 'Special request enabled — choose the required vehicle category.';
+        if (nextVehicle) {
+          capacityHint.textContent = 'Special request enabled — selected ' + (nextVehicle.turn_no || 'vehicle') + ' (' + validCap(nextVehicle.capacity) + ' · ' + (nextVehicle.actype || '') + ').';
+        } else {
+          capacityHint.textContent = nextVehicleMessage || 'Special request enabled — choose another category or taxi type.';
+        }
       } else if (nextVehicle) {
         capacityHint.textContent = 'Auto-set from ' + (nextVehicle.turn_no || 'next turn') + ' (' + validCap(nextVehicle.capacity) + '). Tick Special Request to change.';
       } else {
         capacityHint.textContent = 'No active vehicle in queue. Tick Special Request to choose a category.';
       }
     }
+    renderNextVehicle();
     recalc();
+    if (shouldFetch) {
+      refreshNextVehicle(false);
+    }
   }
 
-  function refreshNextVehicle() {
+  function currentPreviewFare() {
+    var opt = destination && destination.options[destination.selectedIndex];
+    if (!opt || !opt.value) return 0;
+    var price = parseFloat(opt.dataset.price) || 0;
+    var acPrice = parseFloat(opt.dataset.acprice) || 0;
+    var base = acType.value === 'AC' ? (acPrice > 0 ? acPrice : price) : price;
+    var isSpecialReq = Boolean(specialRequest && specialRequest.checked);
+    var f3 = (isSpecialReq && capacity.value === 'F3') ? F3 : 0;
+    var d = Math.max(0, parseInt(drops.value, 10) || 0) * DROP;
+    var m = Math.max(0, parseFloat(miles.value) || 0) * MILE;
+    return Math.round((base + f3 + d + m) * 100) / 100;
+  }
+
+  function buildNextVehicleUrl() {
+    if (!nextUrl) return '';
+    var params = new URLSearchParams();
+    params.set('special_request', (specialRequest && specialRequest.checked) ? '1' : '0');
+    params.set('capacity', validCap(capacity.value));
+    params.set('actype', acType.value || 'AC');
+    var fare = currentPreviewFare();
+    if (fare > 0) {
+      params.set('fare', String(fare));
+    }
+    return nextUrl + (nextUrl.indexOf('?') === -1 ? '?' : '&') + params.toString();
+  }
+
+  function refreshNextVehicle(debounced) {
     if (!nextUrl) return;
-    fetch(nextUrl, {
-      method: 'GET',
-      headers: { 'Accept': 'application/json' },
-      cache: 'no-store'
-    })
-      .then(function (res) {
-        if (!res.ok) return null;
-        return res.json();
+    if (previewDebounce) {
+      clearTimeout(previewDebounce);
+      previewDebounce = null;
+    }
+
+    var run = function () {
+      var reqId = ++previewSeq;
+      var url = buildNextVehicleUrl();
+      if (!url) return;
+      if (nextBar) nextBar.classList.add('is-loading');
+
+      fetch(url, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        cache: 'no-store'
       })
-      .then(function (body) {
-        if (!body || !body.ok) return;
-        nextVehicle = body.vehicle || null;
-        renderNextVehicle();
-        syncCapacityLock();
-      })
-      .catch(function () {
-        // Keep the last known nextVehicle if offline/transient error
-      });
+        .then(function (res) {
+          if (!res.ok) return null;
+          return res.json();
+        })
+        .then(function (body) {
+          if (reqId !== previewSeq) return;
+          if (!body || !body.ok) return;
+          nextVehicle = body.vehicle || null;
+          if ('normalVehicle' in body) {
+            normalVehicle = body.normalVehicle || null;
+          } else {
+            normalVehicle = nextVehicle;
+          }
+          isSpecialDispatch = Boolean(body.special);
+          nextVehicleMessage = body.message || null;
+          syncCapacityLock(false);
+        })
+        .catch(function () {
+          // Keep the last known vehicle if offline/transient error
+        })
+        .finally(function () {
+          if (reqId === previewSeq && nextBar) {
+            nextBar.classList.remove('is-loading');
+          }
+        });
+    };
+
+    if (debounced) {
+      previewDebounce = setTimeout(run, 150);
+    } else {
+      run();
+    }
   }
 
   // ---- open / close -------------------------------------------------------
@@ -346,12 +444,30 @@
     return total;
   }
 
-  [destination, acType, capacity, drops, miles].forEach(function (el) {
-    el.addEventListener('input', recalc);
-    el.addEventListener('change', recalc);
+  [acType, capacity].forEach(function (el) {
+    el.addEventListener('change', function () {
+      recalc();
+      refreshNextVehicle(false);
+    });
+  });
+  destination.addEventListener('change', function () {
+    recalc();
+    refreshNextVehicle(false);
+  });
+  [drops, miles].forEach(function (el) {
+    el.addEventListener('input', function () {
+      recalc();
+      refreshNextVehicle(true);
+    });
+    el.addEventListener('change', function () {
+      recalc();
+      refreshNextVehicle(false);
+    });
   });
   if (specialRequest) {
-    specialRequest.addEventListener('change', syncCapacityLock);
+    specialRequest.addEventListener('change', function () {
+      syncCapacityLock(true);
+    });
   }
 
   // ---- reset / validation ---------------------------------------------------
@@ -378,8 +494,10 @@
     paxList.innerHTML = '';
     addPassenger(false);
     hideError();
-    renderNextVehicle();
-    syncCapacityLock();
+    nextVehicle = normalVehicle;
+    isSpecialDispatch = false;
+    nextVehicleMessage = null;
+    syncCapacityLock(false);
     btnIssue.disabled = false;
     btnIssue.querySelector('span').textContent = 'Issue Bill';
   }
@@ -452,7 +570,10 @@
         issuedAny = true;
         var b = result.body;
         if ('nextVehicle' in b) {
-          nextVehicle = b.nextVehicle || null;
+          normalVehicle = b.nextVehicle || null;
+          nextVehicle = normalVehicle;
+          isSpecialDispatch = false;
+          nextVehicleMessage = null;
           renderNextVehicle();
         }
         $('pbOkTitle').textContent = 'Bill #' + b.refNo + ' issued';
@@ -537,9 +658,11 @@
             removeInactiveTurnRow(b.turn_id);
           }
           if ('nextVehicle' in b) {
-            nextVehicle = b.nextVehicle || null;
-            renderNextVehicle();
-            syncCapacityLock();
+            normalVehicle = b.nextVehicle || null;
+            nextVehicle = normalVehicle;
+            isSpecialDispatch = false;
+            nextVehicleMessage = null;
+            syncCapacityLock(!modal.hidden && !formBody.hidden);
           }
           rfidInput.value = '';
         })

@@ -1,0 +1,1813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Turn Cycle Algorithm Simulator — AASL Taxi Go (Standalone)</title>
+  <style>
+    :root {
+      --navy: #14213D;
+      --navy-2: #0E3A5B;
+      --blue: #1B5E9B;
+      --blue-dark: #0F3F6B;
+      --blue-bg: #E4F0FB;
+      --yellow: #FFC107;
+      --yellow-soft: #FFF4CF;
+      --yellow-chip: #FFF1C2;
+      --yellow-text: #7A5600;
+      --green: #17703A;
+      --green-bg: #E3F6EA;
+      --green-line: #9AD6B0;
+      --red: #A12727;
+      --red-bg: #FDE8E8;
+      --purple: #5B3FA6;
+      --purple-bg: #EDE7FB;
+      --grey-bg: #EEF1F6;
+      --page-bg: #F5F7FA;
+      --text: #14213D;
+      --muted: #5B6678;
+      --text-2: #3B4657;
+      --line: #E8ECF2;
+      --line-2: #EEF1F6;
+      --input-line: #8A94A6;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--text);
+      background: var(--page-bg);
+      line-height: 1.45;
+    }
+    h1, h2, h3, p { margin: 0; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: .9em;
+      background: var(--grey-bg);
+      padding: 1px 5px;
+      border-radius: 5px;
+      color: var(--navy);
+    }
+
+    /* Standalone Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 28px;
+      background: #fff;
+      border-bottom: 1px solid var(--line);
+      box-shadow: 0 2px 10px rgba(20, 33, 61, .04);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--yellow);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-text strong { display: block; font-size: 16px; font-weight: 800; color: var(--navy); }
+    .brand-text span { display: block; font-size: 12px; color: var(--muted); }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 22px 28px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .row-wrap { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-start; justify-content: space-between; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    .page-title { font-size: 22px; font-weight: 800; margin-bottom: 4px; color: var(--navy); }
+    .page-sub { font-size: 13.5px; color: var(--muted); max-width: 780px; }
+    .card-title { font-size: 15.5px; font-weight: 800; color: var(--navy); }
+    .card-sub { font-size: 12.5px; color: var(--muted); }
+
+    /* Cards & Tables */
+    .card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px 20px;
+    }
+    .card.table-card { padding: 18px 20px 8px; }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
+    .card-head .grow { flex-grow: 1; }
+
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--line);
+      text-transform: uppercase;
+      letter-spacing: .03em;
+    }
+    td {
+      font-size: 13px;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--line-2);
+      color: var(--text);
+    }
+    .muted { color: var(--muted); }
+    .empty { text-align: center; color: var(--muted); padding: 24px 12px; }
+
+    /* Chips */
+    .chip {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .chip-blue   { background: var(--blue-bg);     color: var(--blue); }
+    .chip-yellow { background: var(--yellow-chip); color: var(--yellow-text); }
+    .chip-green  { background: var(--green-bg);    color: var(--green); }
+    .chip-grey   { background: var(--grey-bg);     color: var(--text-2); }
+    .chip-purple { background: var(--purple-bg);   color: var(--purple); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 40px;
+      padding: 0 20px;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 13.5px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    .btn-primary { background: var(--yellow); color: var(--navy); border-color: var(--yellow); }
+    .btn-primary:hover { background: #f0b400; }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--input-line); font-weight: 600; }
+    .btn-outline:hover { background: var(--page-bg); }
+    .btn-sm { height: 34px; padding: 0 14px; font-size: 12.5px; font-weight: 600; }
+    .btn-success { color: var(--green); border-color: #7FB896; }
+
+    /* Form controls */
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 12px; font-weight: 700; color: var(--text-2); }
+    .input, .select {
+      width: 100%;
+      height: 38px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1px solid var(--input-line);
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      font-size: 13px;
+    }
+    .input:focus, .select:focus {
+      outline: 2px solid rgba(255, 193, 7, .45);
+      border-color: var(--navy);
+    }
+    .select:disabled {
+      background: var(--grey-bg);
+      color: var(--muted);
+      cursor: not-allowed;
+    }
+
+    /* Banner & Presets */
+    .sim-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, #fffdf4 0%, #f4f8ff 100%);
+      border: 1px solid #e6d896;
+    }
+    .sim-banner-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--text-2);
+    }
+    .sim-preset-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .sim-preset.is-active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .sim-preset.is-active:hover {
+      background: var(--navy-2);
+      color: #fff;
+    }
+
+    /* KPI Strip */
+    .sim-kpis {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .sim-kpi {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .sim-kpi.highlight {
+      background: #fffdf4;
+      border-color: var(--yellow);
+      box-shadow: 0 0 0 1px var(--yellow) inset;
+    }
+    .sim-kpi small {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .sim-kpi strong {
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.15;
+    }
+    .sim-kpi span { font-size: 11.5px; color: var(--muted); }
+
+    /* Automated Test Suite Report */
+    .sim-tests {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .sim-tests-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .sim-tests-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 8px;
+    }
+    .sim-test-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      border: 1px solid var(--line);
+      background: var(--page-bg);
+    }
+    .sim-test-item.pass { background: var(--green-bg); border-color: var(--green-line); }
+    .sim-test-item.fail { background: var(--red-bg); border-color: #e6a9a9; }
+    .sim-test-item strong { display: block; font-size: 12.5px; }
+    .sim-test-item small { display: block; color: var(--text-2); font-size: 11.5px; margin-top: 2px; }
+
+    /* Control Deck */
+    .sim-controls {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+    }
+    .sim-card {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .sim-form-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      align-items: end;
+    }
+    .sim-form-row.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .sim-check-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--input-line);
+      border-radius: 10px;
+      background: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      user-select: none;
+    }
+    .sim-check-pill input { width: 15px; height: 15px; accent-color: var(--navy); }
+
+    .sim-preview {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--yellow-soft);
+      border: 1px solid var(--yellow);
+      font-size: 13px;
+    }
+    .sim-preview.is-special { background: var(--blue-bg); border-color: #9dc3ea; }
+    .sim-preview.is-none { background: var(--red-bg); border-color: #e6a9a9; color: var(--red); }
+    .sim-preview-main { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .sim-btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+    /* Visual Queue Track & Lanes */
+    .sim-lane {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sim-lane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .sim-track {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 12px;
+    }
+    .sim-v-card {
+      position: relative;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 13px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+    }
+    .sim-v-card:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(20, 33, 61, .08); }
+    .sim-v-card.is-next {
+      border: 2px solid var(--yellow);
+      background: #fffdf4;
+      box-shadow: 0 8px 20px rgba(255, 193, 7, .22);
+    }
+    .sim-v-card.is-special-target {
+      border: 2px solid var(--blue);
+      background: #f4f9ff;
+      box-shadow: 0 8px 20px rgba(27, 94, 155, .18);
+    }
+    .sim-v-card.is-ontrip { border-color: #b7d3ef; background: #f8fbff; }
+    .sim-v-card.is-skipped { border-style: dashed; background: #fafbfd; opacity: .92; }
+    .sim-v-card.just-moved { animation: simPulse .65s ease; }
+    @keyframes simPulse {
+      0%   { transform: scale(.96); box-shadow: 0 0 0 4px rgba(255, 193, 7, .5); }
+      100% { transform: scale(1);   box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
+    }
+
+    .sim-v-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .sim-pos {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--grey-bg);
+      color: var(--text-2);
+    }
+    .sim-pos.next { background: var(--yellow); color: var(--navy); }
+    .sim-pos.special { background: var(--blue); color: #fff; }
+
+    .sim-turn-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .sim-turn-code { font-size: 18px; font-weight: 800; color: var(--navy); }
+    .sim-plate {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--navy);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .sim-meta-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .sim-cycle-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: var(--page-bg);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11.5px;
+    }
+    .sim-cycle-pill b { color: var(--navy); }
+
+    .sim-bar-wrap { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+    .sim-bar-row { display: flex; justify-content: space-between; gap: 6px; }
+    .sim-bar-track { height: 6px; border-radius: 99px; background: var(--grey-bg); overflow: hidden; }
+    .sim-bar-fill { height: 100%; border-radius: 99px; background: var(--green); transition: width .25s ease; }
+    .sim-bar-fill.warn { background: var(--yellow); }
+    .sim-bar-fill.full { background: var(--red); }
+
+    .sim-v-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--line-2);
+      margin-top: auto;
+    }
+    .sim-mini-btn {
+      flex: 1 1 auto;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .sim-mini-btn:hover { background: var(--page-bg); }
+    .sim-mini-btn.primary { background: var(--yellow); border-color: var(--yellow); color: var(--navy); }
+    .sim-mini-btn.primary:hover { background: #f0b400; }
+    .sim-mini-btn.danger { color: var(--red); border-color: #d9a1a1; }
+    .sim-mini-btn.success { color: var(--green); border-color: #9ad6b0; }
+
+    /* Bottom Split: History Table + Decision Log */
+    .sim-bottom {
+      display: grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap: 16px;
+    }
+    .sim-log-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .sim-log-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--page-bg);
+      border-left: 3px solid var(--blue);
+      font-size: 12.5px;
+    }
+    .sim-log-item.type-dispatch { border-left-color: var(--green); }
+    .sim-log-item.type-special  { border-left-color: var(--blue); }
+    .sim-log-item.type-cancel   { border-left-color: var(--red); }
+    .sim-log-item.type-seed     { border-left-color: var(--purple); }
+    .sim-log-item.type-checkin  { border-left-color: var(--yellow); }
+    .sim-log-item.type-warn     { border-left-color: var(--red); background: var(--red-bg); }
+    .sim-log-item strong { display: block; font-size: 12.5px; color: var(--navy); }
+    .sim-log-item small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+
+    .sim-table-scroll { max-height: 360px; overflow: auto; }
+    .sim-row-deleted { opacity: .55; text-decoration: line-through; background: #fff5f5; }
+    .sim-empty-lane {
+      padding: 18px;
+      text-align: center;
+      border: 1px dashed var(--line);
+      border-radius: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (max-width: 1120px) {
+      .sim-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .sim-controls, .sim-bottom { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 720px) {
+      .topbar, .container { padding-left: 16px; padding-right: 16px; }
+      .sim-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .sim-form-row, .sim-form-row.cols-3 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#14213D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+      </div>
+      <div class="brand-text">
+        <strong>AASL Taxi Go — Visual Turn Cycle Simulator</strong>
+        <span>Standalone Offline Tool · Exact mirror of <code>CycleService.php</code> &amp; <code>Turn.php</code></span>
+      </div>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn btn-primary" id="btnRunTests">Run 6 Algorithm Tests</button>
+      <button type="button" class="btn btn-outline" id="btnResetSim">Reset Scenario</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Standalone Banner + Scenario Presets -->
+    <section class="sim-banner">
+      <div class="sim-banner-left">
+        <span class="chip chip-green">Standalone · 100% Separate from System</span>
+        <span>Runs offline directly in your browser — no login, no server, and <strong>zero connection</strong> to your live database.</span>
+      </div>
+      <div class="sim-preset-row">
+        <button type="button" class="btn btn-outline btn-sm sim-preset is-active" data-preset="airport">Airport Fleet (10)</button>
+        <button type="button" class="btn btn-outline btn-sm sim-preset" data-preset="mixed">Old + New TN Mix</button>
+        <button type="button" class="btn btn-outline btn-sm sim-preset" data-preset="special">Special Request Skip</button>
+        <button type="button" class="btn btn-outline btn-sm sim-preset" data-preset="cap">Cap &amp; Missed Cycles</button>
+      </div>
+    </section>
+
+    <!-- Automated Algorithm Self-Test Results -->
+    <section class="sim-tests" id="simTestPanel" hidden>
+      <div class="sim-tests-head">
+        <div>
+          <h3 class="card-title" id="simTestSummary">Algorithm Self-Test Results</h3>
+          <span class="card-sub">Automated assertions verifying all 6 CycleService + Turn rules</span>
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="btnCloseTests">Hide</button>
+      </div>
+      <div class="sim-tests-grid" id="simTestGrid"></div>
+    </section>
+
+    <!-- Live Cycle KPI Strip -->
+    <section class="sim-kpis" aria-label="Cycle summary metrics">
+      <div class="sim-kpi highlight">
+        <small>Current Cycle</small>
+        <strong id="kpiCycle">#1</strong>
+        <span>Latest normal (non-SRC) vrc</span>
+      </div>
+      <div class="sim-kpi">
+        <small>Missed-Cycle Floor</small>
+        <strong id="kpiFloor">0</strong>
+        <span>effective_vrc = max(vrc, floor)</span>
+      </div>
+      <div class="sim-kpi">
+        <small>Eligible in Queue</small>
+        <strong id="kpiEligible">0</strong>
+        <span>Active &amp; under benchmark</span>
+      </div>
+      <div class="sim-kpi">
+        <small>On Trip</small>
+        <strong id="kpiOnTrip">0</strong>
+        <span>turn.is_active = 0</span>
+      </div>
+      <div class="sim-kpi">
+        <small>Skipped / Blocked</small>
+        <strong id="kpiSkipped">0</strong>
+        <span>Capped, suspended, or expired</span>
+      </div>
+    </section>
+
+    <!-- Interactive Control Deck -->
+    <section class="sim-controls">
+      <!-- 1. Simulate PAX Bill Dispatch -->
+      <article class="sim-card">
+        <div>
+          <h3 class="card-title">1. Simulate PAX Bill Dispatch</h3>
+          <span class="card-sub">Choose passenger request parameters — preview updates live to show which vehicle wins the turn.</span>
+        </div>
+
+        <div class="sim-form-row">
+          <div class="field">
+            <label for="simAc">Taxi Type</label>
+            <select class="select" id="simAc">
+              <option value="AC">AC</option>
+              <option value="NON-AC">Non-AC</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="simCap">Category</label>
+            <select class="select" id="simCap" disabled>
+              <option value="F0">F0 (Car/Wagon)</option>
+              <option value="F1">F1 (Wagon/Van)</option>
+              <option value="F2">F2 (Van)</option>
+              <option value="F3">F3 (Large Van)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="simFare">Trip Fare (LKR)</label>
+            <input class="input" id="simFare" type="number" min="0" step="100" value="4800">
+          </div>
+          <div class="field">
+            <label for="simBenchmark">Benchmark Cap (LKR)</label>
+            <input class="input" id="simBenchmark" type="number" min="0" step="1000" value="180000" title="Set 0 to disable monthly benchmark">
+          </div>
+        </div>
+
+        <div class="sim-btn-row">
+          <label class="sim-check-pill" for="simSpecial">
+            <input type="checkbox" id="simSpecial">
+            <span>Special Request (filter category)</span>
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDispatchOne">Dispatch 1 Trip</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnAutoRun">Auto-Run 5 Trips</button>
+          <button type="button" class="btn btn-outline btn-sm btn-success" id="btnCheckInAll">RFID Check-In All</button>
+        </div>
+
+        <div class="sim-preview" id="simPreview">
+          <div class="sim-preview-main" id="simPreviewText">Loading fleet preview...</div>
+        </div>
+      </article>
+
+      <!-- 2. Mid-Cycle Registration -->
+      <article class="sim-card">
+        <div>
+          <h3 class="card-title">2. Mid-Cycle Registration (<code>seedNewVehicle</code>)</h3>
+          <span class="card-sub">Register an Old-System owner (any turn format) or New owner (auto <code>TN</code>) mid-cycle to verify queue placement.</span>
+        </div>
+
+        <div class="sim-form-row cols-3">
+          <div class="field">
+            <label for="regSeries">Owner Type</label>
+            <select class="select" id="regSeries">
+              <option value="new">New Owner (Auto TN)</option>
+              <option value="existing">Old System (Custom)</option>
+            </select>
+          </div>
+          <div class="field" id="regOldTurnWrap" hidden>
+            <label for="regOldTurn">Old Turn No</label>
+            <input class="input" id="regOldTurn" type="text" maxlength="20" placeholder="e.g. T0020 or A-05">
+          </div>
+          <div class="field">
+            <label for="regVehType">Category</label>
+            <select class="select" id="regVehType">
+              <option value="Car|F0">Car · F0</option>
+              <option value="Wagon|F0">Wagon · F0</option>
+              <option value="Wagon|F1">Wagon · F1</option>
+              <option value="Van|F1">Van · F1</option>
+              <option value="Van|F2">Van · F2</option>
+              <option value="Van|F3">Van · F3</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="regAc">AC Type</label>
+            <select class="select" id="regAc">
+              <option value="AC">AC</option>
+              <option value="NON-AC">Non-AC</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sim-btn-row" style="margin-top:auto">
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddVehicle">Register &amp; Seed Mid-Cycle</button>
+          <span class="card-sub">Seeds at <code>vrc = max(currentCycle, maxActiveVrc)</code> so it joins the next cycle.</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Lane 1: Visual Active Dispatch Queue -->
+    <section class="sim-lane">
+      <div class="sim-lane-head">
+        <div>
+          <h3 class="card-title">Active Dispatch Queue (Exact Pick Order)</h3>
+          <span class="card-sub">Sorted by <code>effective_vrc ASC</code> → Old-System turns (natural order) → New <code>TN</code> turns → <code>vehicle_id ASC</code></span>
+        </div>
+        <span class="card-sub" id="queueLegend"></span>
+      </div>
+      <div class="sim-track" id="simQueueTrack"></div>
+    </section>
+
+    <!-- Lane 2: On Trip -->
+    <section class="sim-lane">
+      <div class="sim-lane-head">
+        <div>
+          <h3 class="card-title">Vehicles On Trip (<code>turn.is_active = 0</code>)</h3>
+          <span class="card-sub">Click <strong>Scan RFID Check-In</strong> to return a vehicle, or <strong>Cancel Bill</strong> to roll back its latest <code>vehicle_run_cycle</code> row.</span>
+        </div>
+      </div>
+      <div class="sim-track" id="simOnTripTrack"></div>
+    </section>
+
+    <!-- Lane 3: Skipped / Blocked -->
+    <section class="sim-lane">
+      <div class="sim-lane-head">
+        <div>
+          <h3 class="card-title">Skipped / Ineligible Vehicles</h3>
+          <span class="card-sub">Excluded from dispatch due to Monthly Benchmark Cap, Suspended/Inactive status, or Expired Permit.</span>
+        </div>
+      </div>
+      <div class="sim-track" id="simSkippedTrack"></div>
+    </section>
+
+    <!-- Bottom Split: vehicle_run_cycle Table + Algorithm Decision Trace -->
+    <section class="sim-bottom">
+      <article class="card table-card">
+        <div class="card-head">
+          <div class="grow">
+            <h3 class="card-title">Simulated <code>vehicle_run_cycle</code> Table</h3>
+            <span class="card-sub">Append-only snapshots (newest at top; cancelled rows crossed out)</span>
+          </div>
+        </div>
+        <div class="sim-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Turn</th>
+                <th>Vehicle</th>
+                <th>vrc</th>
+                <th>src</th>
+                <th>src_count</th>
+                <th>Event</th>
+              </tr>
+            </thead>
+            <tbody id="simHistoryBody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <div class="grow">
+            <h3 class="card-title">Algorithm Decision Trace</h3>
+            <span class="card-sub">Step-by-step explanation of every dispatch, skip, check-in, seed, and cancel</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btnClearLog">Clear</button>
+        </div>
+        <ul class="sim-log-list" id="simLogList"></ul>
+      </article>
+    </section>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. Exact 1-to-1 JS port of App\Models\Turn & App\Services\CycleService
+    // =========================================================================
+
+    function isNewSeries(turnNo) {
+      return /^TN\d+$/i.test(String(turnNo || '').trim());
+    }
+
+    function normalizeOldTurnNo(turnNo) {
+      var clean = String(turnNo || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      return clean && clean !== '—' ? clean : '';
+    }
+
+    function parseTurnNumber(turnNo) {
+      var m = String(turnNo || '').trim().match(/(\d+)/);
+      return m ? Math.max(0, parseInt(m[1], 10)) : 0;
+    }
+
+    function naturalCompare(a, b) {
+      var ua = normalizeOldTurnNo(a);
+      var ub = normalizeOldTurnNo(b);
+      var partsA = ua.split(/(\d+)/).filter(Boolean);
+      var partsB = ub.split(/(\d+)/).filter(Boolean);
+      var count = Math.min(partsA.length, partsB.length);
+
+      for (var i = 0; i < count; i++) {
+        var pa = partsA[i];
+        var pb = partsB[i];
+        var aNum = /^\d+$/.test(pa);
+        var bNum = /^\d+$/.test(pb);
+
+        if (aNum && bNum) {
+          var na = pa.replace(/^0+/, '');
+          var nb = pb.replace(/^0+/, '');
+          if (na.length !== nb.length) return na.length - nb.length;
+          if (na !== nb) return na < nb ? -1 : 1;
+          continue;
+        }
+        if (aNum !== bNum) return aNum ? -1 : 1;
+        if (pa !== pb) return pa < pb ? -1 : 1;
+      }
+      if (partsA.length !== partsB.length) return partsA.length - partsB.length;
+      if (ua === ub) return 0;
+      return ua < ub ? -1 : 1;
+    }
+
+    function compareTurnCodes(a, b) {
+      var gA = isNewSeries(a) ? 1 : 0;
+      var gB = isNewSeries(b) ? 1 : 0;
+      if (gA !== gB) return gA - gB;
+      if (gA === 1) return parseTurnNumber(a) - parseTurnNumber(b);
+      return naturalCompare(a, b);
+    }
+
+    function getCurrentCycle(st) {
+      for (var i = st.history.length - 1; i >= 0; i--) {
+        var r = st.history[i];
+        if (r.deleted) continue;
+        if (r.src === null || r.src !== r.vrc) {
+          return Math.max(1, Number(r.vrc || 1));
+        }
+      }
+      return Math.max(1, Number(st.initialCycle || 1));
+    }
+
+    function latestActiveRowForVehicle(st, vehicleId) {
+      for (var i = st.history.length - 1; i >= 0; i--) {
+        var r = st.history[i];
+        if (!r.deleted && r.vehicle_id === vehicleId) return r;
+      }
+      return null;
+    }
+
+    function getEffectiveVrc(v, cycle) {
+      var floor = cycle - 1;
+      var base = v.vrc !== null && v.vrc !== undefined ? Number(v.vrc) : 0;
+      return Math.max(base, floor);
+    }
+
+    function eligibilityReason(v, fareCheck, monthlyCap) {
+      if (v.vehicle_status !== 'active') return 'Vehicle ' + v.vehicle_status;
+      if (v.driver_status !== 'active') return 'Driver ' + v.driver_status;
+      if (v.permit_expired) return 'Permit Expired';
+      if (!v.turn_active) return 'On Trip';
+      if (monthlyCap !== null && monthlyCap > 0) {
+        if (fareCheck !== null && fareCheck > 0) {
+          if (v.month_income + fareCheck > monthlyCap) {
+            return 'Fare exceeds cap left (LKR ' + fmtMoney(Math.max(0, monthlyCap - v.month_income)) + ')';
+          }
+        } else if (v.month_income >= monthlyCap) {
+          return 'Reached Monthly Benchmark';
+        }
+      }
+      return null;
+    }
+
+    function sortedEligible(st, cycle, capacity, actype, fareCheck, monthlyCap) {
+      var list = [];
+      for (var i = 0; i < st.vehicles.length; i++) {
+        var v = st.vehicles[i];
+        if (eligibilityReason(v, fareCheck, monthlyCap) !== null) continue;
+        if (capacity && v.capacity !== capacity) continue;
+        if (actype && v.actype !== actype) continue;
+        list.push({
+          vehicle: v,
+          effective_vrc: getEffectiveVrc(v, cycle),
+        });
+      }
+
+      list.sort(function (a, b) {
+        if (a.effective_vrc !== b.effective_vrc) return a.effective_vrc - b.effective_vrc;
+        var cmp = compareTurnCodes(a.vehicle.turn_no, b.vehicle.turn_no);
+        if (cmp !== 0) return cmp;
+        return a.vehicle.vehicle_id - b.vehicle.vehicle_id;
+      });
+
+      return list;
+    }
+
+    function pickVehicle(st, cycle, capacity, actype, fareCheck, monthlyCap) {
+      var list = sortedEligible(st, cycle, capacity, actype, fareCheck, monthlyCap);
+      return list.length > 0 ? list[0] : null;
+    }
+
+    function previewDispatch(st, opts) {
+      var cycle = getCurrentCycle(st);
+      var cap = st.monthlyCap !== null && st.monthlyCap > 0 ? st.monthlyCap : null;
+      var fare = opts.fareAmount > 0 ? Math.round(opts.fareAmount * 100) / 100 : null;
+
+      var next = pickVehicle(st, cycle, null, null, fare, cap);
+      if (!next) {
+        var anyNoCap = cap !== null ? pickVehicle(st, cycle, null, null, null, null) : null;
+        return {
+          ok: false,
+          cycle: cycle,
+          error: anyNoCap
+            ? 'No eligible vehicle fits under the Monthly Benchmark (LKR ' + fmtMoney(cap) + ') for fare LKR ' + fmtMoney(fare || 0) + '.'
+            : 'No eligible vehicle is currently available in the queue.',
+        };
+      }
+
+      var needCap = opts.specialRequest ? opts.capacity : null;
+      var needAc = opts.actype === 'AC' ? 'AC' : null;
+      var isSpecial = Boolean(
+        (needCap && next.vehicle.capacity !== needCap) ||
+        (needAc && next.vehicle.actype !== needAc)
+      );
+
+      var chosen = isSpecial ? pickVehicle(st, cycle, needCap, needAc, fare, cap) : next;
+      if (!chosen) {
+        var wanted = [needAc, needCap].filter(Boolean).join(' ');
+        var anyWanted = cap !== null ? pickVehicle(st, cycle, needCap, needAc, null, null) : null;
+        return {
+          ok: false,
+          cycle: cycle,
+          error: anyWanted
+            ? 'No ' + wanted + ' vehicle fits under the Monthly Benchmark (LKR ' + fmtMoney(cap) + ').'
+            : 'No ' + wanted + ' vehicle is available right now.',
+        };
+      }
+
+      return {
+        ok: true,
+        cycle: cycle,
+        special: isSpecial,
+        normalFront: next,
+        chosen: chosen,
+        newVrc: chosen.effective_vrc + 1,
+        fare: fare || 0,
+      };
+    }
+
+    function executeDispatch(st, opts) {
+      var plan = previewDispatch(st, opts);
+      if (!plan.ok) return { ok: false, error: plan.error };
+
+      var v = plan.chosen.vehicle;
+      var oldVrc = v.vrc;
+      var newVrc = plan.newVrc;
+      var newSrc = plan.special ? newVrc : v.src;
+      var newSrcCount = Number(v.src_count || 0) + (plan.special ? 1 : 0);
+
+      st.nextRunCycleId += 1;
+      var row = {
+        run_cycle_id: st.nextRunCycleId,
+        vehicle_id: v.vehicle_id,
+        turn_no: v.turn_no,
+        registration_no: v.registration_no,
+        vrc: newVrc,
+        src: newSrc,
+        src_count: newSrcCount,
+        event: plan.special ? 'SPECIAL' : 'NORMAL',
+        deleted: false,
+      };
+      st.history.push(row);
+
+      v.vrc = newVrc;
+      v.src = newSrc;
+      v.src_count = newSrcCount;
+      v.turn_active = false;
+      v.month_income = Math.round((v.month_income + plan.fare) * 100) / 100;
+      v.lastTrip = {
+        run_cycle_id: row.run_cycle_id,
+        fare: plan.fare,
+        special: plan.special,
+        oldVrc: oldVrc,
+      };
+      st.lastMovedId = v.vehicle_id;
+
+      return {
+        ok: true,
+        vehicle: v,
+        special: plan.special,
+        row: row,
+        cycleBefore: plan.cycle,
+        cycleAfter: getCurrentCycle(st),
+        effectiveVrc: plan.chosen.effective_vrc,
+        normalFront: plan.normalFront.vehicle,
+        fare: plan.fare,
+      };
+    }
+
+    function executeSeedNewVehicle(st, input) {
+      var cycle = getCurrentCycle(st);
+      var hasHistory = st.history.some(function (r) { return !r.deleted; });
+
+      var maxActiveVrc = 0;
+      if (hasHistory) {
+        for (var i = 0; i < st.vehicles.length; i++) {
+          var v = st.vehicles[i];
+          if (v.vehicle_status !== 'active') continue;
+          var lr = latestActiveRowForVehicle(st, v.vehicle_id);
+          var vrcVal = lr ? lr.vrc : v.vrc;
+          var srcVal = lr ? lr.src : v.src;
+          if (vrcVal !== null && vrcVal !== undefined && (srcVal === null || srcVal !== vrcVal)) {
+            if (vrcVal > maxActiveVrc) maxActiveVrc = vrcVal;
+          }
+        }
+      }
+
+      var seedVrc = hasHistory ? Math.max(cycle, maxActiveVrc) : null;
+      st.nextVehicleId += 1;
+
+      var turnNo = input.turn_no;
+      if (input.series === 'new') {
+        var maxTn = 0;
+        for (var j = 0; j < st.vehicles.length; j++) {
+          if (isNewSeries(st.vehicles[j].turn_no)) {
+            var n = parseTurnNumber(st.vehicles[j].turn_no);
+            if (n > maxTn) maxTn = n;
+          }
+        }
+        turnNo = 'TN' + String(maxTn + 1).padStart(4, '0');
+      } else {
+        turnNo = normalizeOldTurnNo(turnNo);
+        if (!turnNo || isNewSeries(turnNo) || !/^[A-Z0-9][A-Z0-9\-\/_. ]{0,19}$/.test(turnNo)) {
+          return { ok: false, error: 'Enter a valid Old-System turn number (1–20 chars, not TN+digits).' };
+        }
+        if (st.vehicles.some(function (x) { return x.turn_no.toUpperCase() === turnNo; })) {
+          return { ok: false, error: 'Turn ' + turnNo + ' already exists in the simulator.' };
+        }
+      }
+
+      var newVeh = {
+        vehicle_id: st.nextVehicleId,
+        turn_id: st.nextVehicleId,
+        turn_no: turnNo,
+        registration_no: 'SIM-' + String(1000 + st.nextVehicleId),
+        type_name: input.type_name,
+        capacity: input.capacity,
+        actype: input.actype,
+        driver_name: input.series === 'new' ? 'New Owner Driver' : 'Old System Driver',
+        driver_status: 'active',
+        vehicle_status: 'active',
+        permit_expired: false,
+        turn_active: true,
+        vrc: seedVrc,
+        src: null,
+        src_count: 0,
+        month_income: 0,
+        lastTrip: null,
+      };
+      st.vehicles.push(newVeh);
+
+      var seededRow = null;
+      if (hasHistory) {
+        st.nextRunCycleId += 1;
+        seededRow = {
+          run_cycle_id: st.nextRunCycleId,
+          vehicle_id: newVeh.vehicle_id,
+          turn_no: newVeh.turn_no,
+          registration_no: newVeh.registration_no,
+          vrc: seedVrc,
+          src: null,
+          src_count: 0,
+          event: 'SEED',
+          deleted: false,
+        };
+        st.history.push(seededRow);
+      }
+
+      st.lastMovedId = newVeh.vehicle_id;
+      return { ok: true, vehicle: newVeh, seedVrc: seedVrc, row: seededRow };
+    }
+
+    function executeCheckIn(st, vehicleId) {
+      var v = st.vehicles.find(function (x) { return x.vehicle_id === vehicleId; });
+      if (!v) return { ok: false, error: 'Vehicle not found.' };
+      if (v.vehicle_status !== 'active') return { ok: false, error: v.turn_no + ' is ' + v.vehicle_status + ' and cannot re-enter.' };
+      if (v.driver_status !== 'active') return { ok: false, error: v.turn_no + ' driver is inactive.' };
+      if (v.permit_expired) return { ok: false, error: v.turn_no + ' permit is expired.' };
+      if (v.turn_active) return { ok: false, error: v.turn_no + ' is already active in queue.' };
+      v.turn_active = true;
+      v.lastTrip = null;
+      st.lastMovedId = v.vehicle_id;
+      return { ok: true, vehicle: v, cycle: getCurrentCycle(st) };
+    }
+
+    function executeCancelBill(st, vehicleId) {
+      var v = st.vehicles.find(function (x) { return x.vehicle_id === vehicleId; });
+      if (!v || v.turn_active) return { ok: false, error: 'Vehicle is not currently on a cancellable trip.' };
+
+      var latestRow = latestActiveRowForVehicle(st, vehicleId);
+      var deletedId = null;
+      if (latestRow) {
+        latestRow.deleted = true;
+        deletedId = latestRow.run_cycle_id;
+      }
+
+      var prior = latestActiveRowForVehicle(st, vehicleId);
+      v.vrc = prior ? prior.vrc : (v.lastTrip && v.lastTrip.oldVrc !== undefined ? v.lastTrip.oldVrc : null);
+      v.src = prior ? prior.src : null;
+      v.src_count = prior ? prior.src_count : 0;
+
+      var refunded = v.lastTrip ? Number(v.lastTrip.fare || 0) : 0;
+      if (refunded > 0) {
+        v.month_income = Math.max(0, Math.round((v.month_income - refunded) * 100) / 100);
+      }
+      v.turn_active = true;
+      v.lastTrip = null;
+      st.lastMovedId = v.vehicle_id;
+      return { ok: true, vehicle: v, deletedId: deletedId, refunded: refunded, restoredVrc: v.vrc };
+    }
+
+    // =========================================================================
+    // 2. Presets & State Builder
+    // =========================================================================
+
+    function cloneStateFromData(data) {
+      var vehicles = (data.vehicles || []).map(function (v) {
+        return Object.assign({ lastTrip: null }, v);
+      });
+      var history = (data.history || []).map(function (h) {
+        return Object.assign({ deleted: false }, h);
+      });
+      var maxV = 0;
+      vehicles.forEach(function (v) { if (v.vehicle_id > maxV) maxV = v.vehicle_id; });
+      var maxH = 0;
+      history.forEach(function (h) { if (h.run_cycle_id > maxH) maxH = h.run_cycle_id; });
+
+      return {
+        initialCycle: Number(data.currentCycle || 1),
+        monthlyCap: data.monthlyCap !== null && data.monthlyCap !== undefined ? Number(data.monthlyCap) : null,
+        vehicles: vehicles,
+        history: history,
+        nextVehicleId: Math.max(100, maxV),
+        nextRunCycleId: Math.max(200, maxH),
+        lastMovedId: null,
+        logs: [],
+      };
+    }
+
+    function buildPresets() {
+      return {
+        airport: {
+          currentCycle: 4,
+          monthlyCap: 180000,
+          vehicles: [
+            { vehicle_id: 1,  turn_no: 'T0001',  registration_no: 'WP CAB-1001', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Driver 1',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 175200 },
+            { vehicle_id: 2,  turn_no: 'T0002',  registration_no: 'WP CAE-1002', type_name: 'Car',   capacity: 'F0', actype: 'NON-AC', driver_name: 'Driver 2',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 62000 },
+            { vehicle_id: 3,  turn_no: 'T0003',  registration_no: 'WP KQ-1003',  type_name: 'Wagon', capacity: 'F1', actype: 'AC',     driver_name: 'Driver 3',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 88000 },
+            { vehicle_id: 4,  turn_no: 'T0004',  registration_no: 'WP NA-1004',  type_name: 'Van',   capacity: 'F2', actype: 'AC',     driver_name: 'Driver 4',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 4, src: null, src_count: 0, month_income: 94000 },
+            { vehicle_id: 5,  turn_no: 'T0005',  registration_no: 'WP PC-1005',  type_name: 'Van',   capacity: 'F3', actype: 'AC',     driver_name: 'Driver 5',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 4, src: 4,    src_count: 1, month_income: 120000 },
+            { vehicle_id: 6,  turn_no: 'A-05',   registration_no: 'WP CBJ-2005', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Driver 6',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 41000 },
+            { vehicle_id: 7,  turn_no: 'T0006',  registration_no: 'WP CAD-1006', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Driver 7',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 184000 },
+            { vehicle_id: 8,  turn_no: 'T0007',  registration_no: 'WP KQ-1007',  type_name: 'Van',   capacity: 'F2', actype: 'AC',     driver_name: 'Driver 8',  driver_status: 'active', vehicle_status: 'suspended', permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 55000 },
+            { vehicle_id: 9,  turn_no: 'TN0001', registration_no: 'WP CBF-9001', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Driver 9',  driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 22000 },
+            { vehicle_id: 10, turn_no: 'TN0002', registration_no: 'WP PD-9002',  type_name: 'Van',   capacity: 'F3', actype: 'AC',     driver_name: 'Driver 10', driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 15000 },
+          ],
+          history: [
+            { run_cycle_id: 41, vehicle_id: 6, turn_no: 'A-05',  registration_no: 'WP CBJ-2005', vrc: 1, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 42, vehicle_id: 1, turn_no: 'T0001', registration_no: 'WP CAB-1001', vrc: 3, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 43, vehicle_id: 4, turn_no: 'T0004', registration_no: 'WP NA-1004',  vrc: 4, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 44, vehicle_id: 5, turn_no: 'T0005', registration_no: 'WP PC-1005',  vrc: 4, src: 4,    src_count: 1, event: 'SPECIAL' },
+          ],
+        },
+        mixed: {
+          currentCycle: 1,
+          monthlyCap: 200000,
+          vehicles: [
+            { vehicle_id: 1, turn_no: '2',      registration_no: 'WP CAB-0002', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Old #2',   driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 24000 },
+            { vehicle_id: 2, turn_no: '10',     registration_no: 'WP CAE-0010', type_name: 'Wagon', capacity: 'F1', actype: 'AC',     driver_name: 'Old #10',  driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 18000 },
+            { vehicle_id: 3, turn_no: 'A-2',    registration_no: 'WP KQ-00A2',  type_name: 'Van',   capacity: 'F2', actype: 'AC',     driver_name: 'Old A-2',  driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 31000 },
+            { vehicle_id: 4, turn_no: 'A-10',   registration_no: 'WP NA-0A10',  type_name: 'Van',   capacity: 'F3', actype: 'AC',     driver_name: 'Old A-10', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 12000 },
+            { vehicle_id: 5, turn_no: 'TN0001', registration_no: 'WP CBJ-9001', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'New TN1',  driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 5000 },
+            { vehicle_id: 6, turn_no: 'TN0002', registration_no: 'WP PC-9002',  type_name: 'Wagon', capacity: 'F1', actype: 'NON-AC', driver_name: 'New TN2',  driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 0 },
+          ],
+          history: [
+            { run_cycle_id: 1, vehicle_id: 1, turn_no: '2',      registration_no: 'WP CAB-0002', vrc: 1, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 2, vehicle_id: 2, turn_no: '10',     registration_no: 'WP CAE-0010', vrc: 1, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 3, vehicle_id: 5, turn_no: 'TN0001', registration_no: 'WP CBJ-9001', vrc: 1, src: null, src_count: 0, event: 'NORMAL' },
+          ],
+        },
+        special: {
+          currentCycle: 3,
+          monthlyCap: 250000,
+          vehicles: [
+            { vehicle_id: 1, turn_no: 'T0001', registration_no: 'WP CAB-1101', type_name: 'Car',   capacity: 'F0', actype: 'NON-AC', driver_name: 'Driver 1', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 2, src: null, src_count: 0, month_income: 40000 },
+            { vehicle_id: 2, turn_no: 'T0002', registration_no: 'WP CAB-1102', type_name: 'Car',   capacity: 'F0', actype: 'AC',     driver_name: 'Driver 2', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 2, src: null, src_count: 0, month_income: 52000 },
+            { vehicle_id: 3, turn_no: 'T0003', registration_no: 'WP CAE-1103', type_name: 'Wagon', capacity: 'F1', actype: 'AC',     driver_name: 'Driver 3', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 2, src: null, src_count: 0, month_income: 61000 },
+            { vehicle_id: 4, turn_no: 'T0004', registration_no: 'WP KQ-1104',  type_name: 'Van',   capacity: 'F2', actype: 'AC',     driver_name: 'Driver 4', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 75000 },
+            { vehicle_id: 5, turn_no: 'T0005', registration_no: 'WP PC-1105',  type_name: 'Van',   capacity: 'F3', actype: 'AC',     driver_name: 'Driver 5', driver_status: 'active', vehicle_status: 'active', permit_expired: false, turn_active: true, vrc: 3, src: null, src_count: 0, month_income: 88000 },
+          ],
+          history: [
+            { run_cycle_id: 10, vehicle_id: 4, turn_no: 'T0004', registration_no: 'WP KQ-1104', vrc: 3, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 11, vehicle_id: 5, turn_no: 'T0005', registration_no: 'WP PC-1105', vrc: 3, src: null, src_count: 0, event: 'NORMAL' },
+          ],
+        },
+        cap: {
+          currentCycle: 5,
+          monthlyCap: 180000,
+          vehicles: [
+            { vehicle_id: 1, turn_no: 'T0001',  registration_no: 'WP CAB-5001', type_name: 'Car',   capacity: 'F0', actype: 'AC', driver_name: 'Over Cap',             driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 4, src: null, src_count: 0, month_income: 185000 },
+            { vehicle_id: 2, turn_no: 'T0002',  registration_no: 'WP CAB-5002', type_name: 'Car',   capacity: 'F0', actype: 'AC', driver_name: 'Near Cap (4.8k left)', driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 4, src: null, src_count: 0, month_income: 175200 },
+            { vehicle_id: 3, turn_no: 'T0003',  registration_no: 'WP CAE-5003', type_name: 'Wagon', capacity: 'F1', actype: 'AC', driver_name: 'Missed 3 Cycles',      driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 1, src: null, src_count: 0, month_income: 60000 },
+            { vehicle_id: 4, turn_no: 'T0004',  registration_no: 'WP KQ-5004',  type_name: 'Van',   capacity: 'F2', actype: 'AC', driver_name: 'Suspended Vehicle',    driver_status: 'active', vehicle_status: 'suspended', permit_expired: false, turn_active: true, vrc: 4, src: null, src_count: 0, month_income: 50000 },
+            { vehicle_id: 5, turn_no: 'TN0001', registration_no: 'WP NA-5005',  type_name: 'Van',   capacity: 'F2', actype: 'AC', driver_name: 'New TN Driver',        driver_status: 'active', vehicle_status: 'active',    permit_expired: false, turn_active: true, vrc: 4, src: null, src_count: 0, month_income: 10000 },
+          ],
+          history: [
+            { run_cycle_id: 20, vehicle_id: 3, turn_no: 'T0003', registration_no: 'WP CAE-5003', vrc: 1, src: null, src_count: 0, event: 'NORMAL' },
+            { run_cycle_id: 21, vehicle_id: 1, turn_no: 'T0001', registration_no: 'WP CAB-5001', vrc: 5, src: null, src_count: 0, event: 'NORMAL' },
+          ],
+        },
+      };
+    }
+
+    // =========================================================================
+    // 3. Automated 6-Check Algorithm Self-Test Suite
+    // =========================================================================
+
+    function runSelfTests() {
+      var results = [];
+      var presets = buildPresets();
+
+      // Test 1: Old-system natural order before TN
+      (function () {
+        var s = cloneStateFromData(presets.mixed);
+        var order = [];
+        for (var i = 0; i < 6; i++) {
+          var r = executeDispatch(s, { actype: 'NON-AC', capacity: 'F0', specialRequest: false, fareAmount: 2000 });
+          if (r.ok) order.push(r.vehicle.turn_no);
+        }
+        var expected = ['2', '10', 'A-2', 'A-10', 'TN0001', 'TN0002'];
+        var ok = order.join(',') === expected.join(',');
+        results.push({
+          name: '1. Old-System Natural Order Before TN',
+          pass: ok,
+          detail: ok ? 'Dispatched in exact order: ' + order.join(' → ') : 'Got ' + order.join(' → ') + ', expected ' + expected.join(' → '),
+        });
+      })();
+
+      // Test 2: Special Request (src = vrc) does not advance currentCycle
+      (function () {
+        var s = cloneStateFromData(presets.special);
+        var before = getCurrentCycle(s);
+        var r = executeDispatch(s, { actype: 'AC', capacity: 'F3', specialRequest: true, fareAmount: 5000 });
+        var after = getCurrentCycle(s);
+        var ok = r.ok && r.special && r.vehicle.turn_no === 'T0005' && r.row.vrc === 4 && r.row.src === 4 && r.row.src_count === 1 && before === 3 && after === 3;
+        results.push({
+          name: '2. Special Request (src = vrc) Keeps Cycle',
+          pass: ok,
+          detail: ok ? 'Picked T0005 (F3 AC) with vrc=4, src=4 while fleet stayed on Cycle #3' : 'Unexpected special dispatch state',
+        });
+      })();
+
+      // Test 3: Missed-cycle floor prevents back-to-back turns
+      (function () {
+        var s = cloneStateFromData(presets.cap);
+        var r1 = executeDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 6000 });
+        var ok1 = r1.ok && r1.vehicle.turn_no === 'T0003' && r1.effectiveVrc === 4 && r1.row.vrc === 5;
+        executeCheckIn(s, r1.vehicle.vehicle_id);
+        var r2 = executeDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 6000 });
+        var ok2 = r2.ok && r2.vehicle.turn_no === 'TN0001';
+        results.push({
+          name: '3. Missed-Cycle Floor (No Double Turns)',
+          pass: ok1 && ok2,
+          detail: (ok1 && ok2) ? 'T0003 floored 1 → 4, dispatched to vrc=5; after RFID return, TN0001 went next' : 'Missed-cycle floor failed',
+        });
+      })();
+
+      // Test 4: Mid-cycle registration seeds at max(currentCycle, maxActiveVrc)
+      (function () {
+        var s = cloneStateFromData(presets.mixed);
+        executeDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 3000 });
+        var added = executeSeedNewVehicle(s, { series: 'new', turn_no: '', type_name: 'Car', capacity: 'F0', actype: 'AC' });
+        var nextPick = pickVehicle(s, getCurrentCycle(s), null, null, 3000, s.monthlyCap);
+        var ok = added.ok && added.vehicle.turn_no === 'TN0003' && added.seedVrc === 2 && nextPick && nextPick.vehicle.turn_no === '10';
+        results.push({
+          name: '4. Mid-Cycle Seed Places New Vehicle Last',
+          pass: ok,
+          detail: ok ? 'New TN0003 seeded at vrc=2; waiting vrc=1 vehicle (Turn 10) still dispatches first' : 'Seed placement failed',
+        });
+      })();
+
+      // Test 5: Monthly benchmark cap enforcement
+      (function () {
+        var s = cloneStateFromData(presets.cap);
+        var smallFare = previewDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 4800 });
+        var bigFare = previewDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 4900 });
+        var ok = smallFare.ok && smallFare.chosen.vehicle.turn_no === 'T0002' && bigFare.ok && bigFare.chosen.vehicle.turn_no === 'T0003';
+        results.push({
+          name: '5. Monthly Benchmark Cap Enforcement',
+          pass: ok,
+          detail: ok ? 'LKR 4,800 fits T0002 (175.2k + 4.8k = 180k); LKR 4,900 skips to T0003' : 'Benchmark check failed',
+        });
+      })();
+
+      // Test 6: Bill cancel restores cycle, income, and active turn
+      (function () {
+        var s = cloneStateFromData(presets.mixed);
+        var d = executeDispatch(s, { actype: 'AC', capacity: 'F0', specialRequest: false, fareAmount: 5500 });
+        var incAfter = d.vehicle.month_income;
+        var c = executeCancelBill(s, d.vehicle.vehicle_id);
+        var ok = d.ok && c.ok && d.vehicle.turn_active === true && d.vehicle.vrc === 1 && d.vehicle.month_income === incAfter - 5500;
+        results.push({
+          name: '6. Bill Cancel Restores Cycle & Income',
+          pass: ok,
+          detail: ok ? 'Cancelled Turn 2: deleted vrc=2 row, restored vrc=1, refunded LKR 5,500, turn active' : 'Cancel rollback failed',
+        });
+      })();
+
+      return results;
+    }
+
+    // =========================================================================
+    // 4. UI Rendering & Wiring
+    // =========================================================================
+
+    var presets = buildPresets();
+    var activePreset = 'airport';
+    var state = cloneStateFromData(presets[activePreset]);
+    var autoTimer = null;
+
+    var $ = function (id) { return document.getElementById(id); };
+    var simAc = $('simAc');
+    var simCap = $('simCap');
+    var simFare = $('simFare');
+    var simBenchmark = $('simBenchmark');
+    var simSpecial = $('simSpecial');
+    var simPreview = $('simPreview');
+    var simPreviewText = $('simPreviewText');
+    var regSeries = $('regSeries');
+    var regOldTurnWrap = $('regOldTurnWrap');
+    var regOldTurn = $('regOldTurn');
+    var regVehType = $('regVehType');
+    var regAc = $('regAc');
+    var btnAutoRun = $('btnAutoRun');
+
+    function esc(v) {
+      return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+      });
+    }
+
+    function fmtMoney(n) {
+      return Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+    }
+
+    function addLog(type, title, detail) {
+      var now = new Date();
+      var ts = now.toTimeString().slice(0, 8);
+      state.logs.unshift({ type: type, title: title, detail: detail, ts: ts });
+      if (state.logs.length > 40) state.logs.pop();
+    }
+
+    function currentDispatchOpts() {
+      return {
+        actype: simAc ? simAc.value : 'AC',
+        capacity: simCap ? simCap.value : 'F0',
+        specialRequest: Boolean(simSpecial && simSpecial.checked),
+        fareAmount: Math.max(0, parseFloat(simFare ? simFare.value : '0') || 0),
+      };
+    }
+
+    function loadPreset(name) {
+      stopAutoRun();
+      activePreset = presets[name] ? name : 'airport';
+      state = cloneStateFromData(presets[activePreset]);
+      if (simBenchmark) {
+        simBenchmark.value = state.monthlyCap !== null ? String(Math.round(state.monthlyCap)) : '0';
+      }
+      document.querySelectorAll('.sim-preset').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.dataset.preset === activePreset);
+      });
+      addLog('checkin', 'Loaded scenario: ' + activePreset.toUpperCase(),
+        state.vehicles.length + ' vehicle(s) · Current Cycle #' + getCurrentCycle(state) +
+        (state.monthlyCap ? ' · Benchmark LKR ' + fmtMoney(state.monthlyCap) : ' · Benchmark disabled'));
+      renderAll();
+    }
+
+    function stopAutoRun() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+      if (btnAutoRun) btnAutoRun.textContent = 'Auto-Run 5 Trips';
+    }
+
+    function renderAll() {
+      var cycle = getCurrentCycle(state);
+      var floor = cycle - 1;
+      var cap = state.monthlyCap !== null && state.monthlyCap > 0 ? state.monthlyCap : null;
+      var opts = currentDispatchOpts();
+      var plan = previewDispatch(state, opts);
+
+      var eligible = sortedEligible(state, cycle, null, null, null, cap);
+      var eligibleIds = {};
+      eligible.forEach(function (e) { eligibleIds[e.vehicle.vehicle_id] = true; });
+
+      var onTrip = [];
+      var skipped = [];
+      state.vehicles.forEach(function (v) {
+        if (eligibleIds[v.vehicle_id]) return;
+        if (!v.turn_active && v.vehicle_status === 'active' && v.driver_status === 'active' && !v.permit_expired) {
+          onTrip.push(v);
+        } else {
+          skipped.push(v);
+        }
+      });
+
+      $('kpiCycle').textContent = '#' + cycle;
+      $('kpiFloor').textContent = String(floor);
+      $('kpiEligible').textContent = String(eligible.length);
+      $('kpiOnTrip').textContent = String(onTrip.length);
+      $('kpiSkipped').textContent = String(skipped.length);
+      $('queueLegend').textContent = eligible.length + ' ready · Floor = ' + floor;
+
+      simPreview.classList.remove('is-special', 'is-none');
+      if (plan.ok) {
+        var pv = plan.chosen.vehicle;
+        var newInc = pv.month_income + plan.fare;
+        if (plan.special) {
+          simPreview.classList.add('is-special');
+          simPreviewText.innerHTML =
+            '<span class="chip chip-blue">SPECIAL SKIP</span>' +
+            '<strong>' + esc(pv.turn_no) + '</strong> (' + esc(pv.registration_no) + ' · ' + esc(pv.type_name) + ' ' + esc(pv.capacity) + ' ' + esc(pv.actype) + ')' +
+            '<span>skipped front <strong>' + esc(plan.normalFront.vehicle.turn_no) + '</strong> · vrc <code>' + plan.chosen.effective_vrc + '→' + plan.newVrc + '</code>, <code>src=' + plan.newVrc + '</code> (Cycle stays #' + cycle + ')</span>';
+        } else {
+          simPreviewText.innerHTML =
+            '<span class="chip chip-yellow">NEXT NORMAL</span>' +
+            '<strong>' + esc(pv.turn_no) + '</strong> (' + esc(pv.registration_no) + ' · ' + esc(pv.type_name) + ' ' + esc(pv.capacity) + ' ' + esc(pv.actype) + ')' +
+            '<span>· vrc <code>' + plan.chosen.effective_vrc + '→' + plan.newVrc + '</code>' +
+            (cap ? ' · Income after: LKR ' + fmtMoney(newInc) + ' / ' + fmtMoney(cap) : '') + '</span>';
+        }
+      } else {
+        simPreview.classList.add('is-none');
+        simPreviewText.innerHTML = '<strong>Blocked:</strong> ' + esc(plan.error);
+      }
+
+      // Lane 1: Active Dispatch Queue
+      var queueEl = $('simQueueTrack');
+      var targetId = plan.ok ? plan.chosen.vehicle.vehicle_id : null;
+      if (eligible.length === 0) {
+        queueEl.innerHTML = '<div class="sim-empty-lane" style="grid-column:1/-1">No eligible vehicles in the queue. Click RFID Check-In All or adjust the Monthly Benchmark.</div>';
+      } else {
+        queueEl.innerHTML = eligible.map(function (entry, idx) {
+          var v = entry.vehicle;
+          var eff = entry.effective_vrc;
+          var isFloored = (v.vrc === null || v.vrc < floor) && floor > 0;
+          var isTarget = targetId === v.vehicle_id;
+          var cls = 'sim-v-card';
+          if (isTarget) cls += plan.special ? ' is-special-target' : ' is-next';
+          else if (idx === 0) cls += ' is-next';
+          if (state.lastMovedId === v.vehicle_id) cls += ' just-moved';
+
+          var posLabel = isTarget
+            ? (plan.special ? '#' + (idx + 1) + ' SPECIAL TARGET' : '#1 NEXT UP')
+            : '#' + (idx + 1);
+          var posCls = isTarget ? (plan.special ? 'sim-pos special' : 'sim-pos next') : 'sim-pos';
+          var seriesChip = isNewSeries(v.turn_no)
+            ? '<span class="chip chip-purple">New TN</span>'
+            : '<span class="chip chip-blue">Old Series</span>';
+
+          var capBar = '';
+          if (cap) {
+            var pct = Math.min(100, Math.round((v.month_income / cap) * 100));
+            var barCls = pct >= 100 ? 'full' : (pct >= 85 ? 'warn' : '');
+            var fitsFare = (v.month_income + opts.fareAmount) <= cap;
+            capBar = '<div class="sim-bar-wrap">' +
+              '<div class="sim-bar-row"><span>LKR ' + fmtMoney(v.month_income) + ' / ' + fmtMoney(cap) + '</span><span>' + (fitsFare ? 'Left ' + fmtMoney(Math.max(0, cap - v.month_income)) : 'Exceeds fare') + '</span></div>' +
+              '<div class="sim-bar-track"><div class="sim-bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' +
+              '</div>';
+          }
+
+          return '<div class="' + cls + '">' +
+            '<div class="sim-v-top"><span class="' + posCls + '">' + posLabel + '</span>' + seriesChip + '</div>' +
+            '<div class="sim-turn-row"><span class="sim-turn-code">' + esc(v.turn_no) + '</span><span class="sim-plate">' + esc(v.registration_no) + '</span></div>' +
+            '<div class="sim-meta-chips">' +
+              '<span class="chip chip-grey">' + esc(v.type_name) + ' · ' + esc(v.capacity) + '</span>' +
+              '<span class="chip ' + (v.actype === 'AC' ? 'chip-green' : 'chip-grey') + '">' + esc(v.actype) + '</span>' +
+              (v.src_count > 0 ? '<span class="chip chip-yellow">SRC ×' + v.src_count + '</span>' : '') +
+              (isFloored ? '<span class="chip chip-yellow" title="Missed cycles floored to currentCycle - 1">Floored ↑</span>' : '') +
+            '</div>' +
+            '<div class="sim-cycle-pill"><span>vrc: <b>' + (v.vrc === null ? 'NULL' : v.vrc) + '</b></span><span>eff: <b>' + eff + '</b></span><span>src: <b>' + (v.src === null ? '—' : v.src) + '</b></span></div>' +
+            capBar +
+            '<div class="sim-v-actions">' +
+              '<button type="button" class="sim-mini-btn danger" data-act="suspend" data-vid="' + v.vehicle_id + '">Suspend</button>' +
+              '<button type="button" class="sim-mini-btn" data-act="expire" data-vid="' + v.vehicle_id + '">Expire Permit</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      // Lane 2: On Trip
+      var onTripEl = $('simOnTripTrack');
+      if (onTrip.length === 0) {
+        onTripEl.innerHTML = '<div class="sim-empty-lane" style="grid-column:1/-1">No vehicles currently on a trip. Click <strong>Dispatch 1 Trip</strong> above to send the front vehicle out.</div>';
+      } else {
+        onTripEl.innerHTML = onTrip.map(function (v) {
+          var cls = 'sim-v-card is-ontrip' + (state.lastMovedId === v.vehicle_id ? ' just-moved' : '');
+          var tripBadge = v.lastTrip && v.lastTrip.special
+            ? '<span class="chip chip-blue">Special Trip</span>'
+            : '<span class="chip chip-yellow">Normal Trip</span>';
+          return '<div class="' + cls + '">' +
+            '<div class="sim-v-top">' + tripBadge + '<span class="chip chip-grey">is_active = 0</span></div>' +
+            '<div class="sim-turn-row"><span class="sim-turn-code">' + esc(v.turn_no) + '</span><span class="sim-plate">' + esc(v.registration_no) + '</span></div>' +
+            '<div class="sim-meta-chips">' +
+              '<span class="chip chip-grey">' + esc(v.type_name) + ' · ' + esc(v.capacity) + ' · ' + esc(v.actype) + '</span>' +
+              (v.lastTrip && v.lastTrip.fare > 0 ? '<span class="chip chip-green">+LKR ' + fmtMoney(v.lastTrip.fare) + '</span>' : '') +
+            '</div>' +
+            '<div class="sim-cycle-pill"><span>vrc: <b>' + (v.vrc === null ? '—' : v.vrc) + '</b></span><span>src: <b>' + (v.src === null ? '—' : v.src) + '</b></span><span>cnt: <b>' + v.src_count + '</b></span></div>' +
+            '<div class="sim-v-actions">' +
+              '<button type="button" class="sim-mini-btn primary" data-act="checkin" data-vid="' + v.vehicle_id + '">Scan RFID Check-In</button>' +
+              '<button type="button" class="sim-mini-btn danger" data-act="cancel" data-vid="' + v.vehicle_id + '">Cancel Bill</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      // Lane 3: Skipped / Ineligible
+      var skippedEl = $('simSkippedTrack');
+      if (skipped.length === 0) {
+        skippedEl.innerHTML = '<div class="sim-empty-lane" style="grid-column:1/-1">All parked vehicles are currently eligible for dispatch.</div>';
+      } else {
+        skippedEl.innerHTML = skipped.map(function (v) {
+          var reason = eligibilityReason(v, null, cap) || 'Ineligible';
+          var actions = '';
+          if (v.vehicle_status !== 'active') {
+            actions += '<button type="button" class="sim-mini-btn success" data-act="activate" data-vid="' + v.vehicle_id + '">Activate Vehicle</button>';
+          }
+          if (v.driver_status !== 'active') {
+            actions += '<button type="button" class="sim-mini-btn success" data-act="activate-driver" data-vid="' + v.vehicle_id + '">Activate Driver</button>';
+          }
+          if (v.permit_expired) {
+            actions += '<button type="button" class="sim-mini-btn success" data-act="renew" data-vid="' + v.vehicle_id + '">Renew Permit</button>';
+          }
+          if (cap && v.month_income >= cap) {
+            actions += '<button type="button" class="sim-mini-btn" data-act="reset-income" data-vid="' + v.vehicle_id + '">Reset Income</button>';
+          }
+          return '<div class="sim-v-card is-skipped">' +
+            '<div class="sim-v-top"><span class="chip chip-yellow">' + esc(reason) + '</span></div>' +
+            '<div class="sim-turn-row"><span class="sim-turn-code">' + esc(v.turn_no) + '</span><span class="sim-plate">' + esc(v.registration_no) + '</span></div>' +
+            '<div class="sim-meta-chips"><span class="chip chip-grey">' + esc(v.type_name) + ' · ' + esc(v.capacity) + ' · ' + esc(v.actype) + '</span></div>' +
+            '<div class="sim-cycle-pill"><span>vrc: <b>' + (v.vrc === null ? '—' : v.vrc) + '</b></span><span>Income: <b>LKR ' + fmtMoney(v.month_income) + '</b></span></div>' +
+            '<div class="sim-v-actions">' + actions + '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      // Simulated vehicle_run_cycle Table
+      var histBody = $('simHistoryBody');
+      var recentHist = state.history.slice(-30).reverse();
+      if (recentHist.length === 0) {
+        histBody.innerHTML = '<tr><td colspan="7" class="empty">No cycle rows yet.</td></tr>';
+      } else {
+        histBody.innerHTML = recentHist.map(function (r) {
+          var chipHtml = r.deleted
+            ? '<span class="chip chip-grey">DELETED</span>'
+            : (r.event === 'SPECIAL'
+              ? '<span class="chip chip-blue">SPECIAL</span>'
+              : (r.event === 'SEED'
+                ? '<span class="chip chip-purple">SEED</span>'
+                : '<span class="chip chip-green">NORMAL</span>'));
+          return '<tr class="' + (r.deleted ? 'sim-row-deleted' : '') + '">' +
+            '<td class="muted">#' + r.run_cycle_id + '</td>' +
+            '<td><strong>' + esc(r.turn_no) + '</strong></td>' +
+            '<td class="muted">' + esc(r.registration_no) + '</td>' +
+            '<td><strong>' + r.vrc + '</strong></td>' +
+            '<td>' + (r.src === null ? '—' : r.src) + '</td>' +
+            '<td>' + r.src_count + '</td>' +
+            '<td>' + chipHtml + '</td>' +
+          '</tr>';
+        }).join('');
+      }
+
+      // Decision Trace Log
+      var logList = $('simLogList');
+      if (state.logs.length === 0) {
+        logList.innerHTML = '<li class="sim-log-item"><strong>Ready to simulate</strong><small>Click Dispatch 1 Trip, Auto-Run 5 Trips, or Run 6 Algorithm Tests.</small></li>';
+      } else {
+        logList.innerHTML = state.logs.map(function (l) {
+          return '<li class="sim-log-item type-' + esc(l.type) + '">' +
+            '<strong>[' + esc(l.ts) + '] ' + esc(l.title) + '</strong>' +
+            '<small>' + esc(l.detail) + '</small>' +
+          '</li>';
+        }).join('');
+      }
+
+      state.lastMovedId = null;
+    }
+
+    // =========================================================================
+    // 5. Event Listeners
+    // =========================================================================
+
+    document.querySelectorAll('.sim-preset').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        loadPreset(btn.dataset.preset);
+      });
+    });
+
+    if (simSpecial) {
+      simSpecial.addEventListener('change', function () {
+        if (simCap) simCap.disabled = !simSpecial.checked;
+        renderAll();
+      });
+    }
+    [simAc, simCap, simFare].forEach(function (el) {
+      if (el) el.addEventListener('input', renderAll);
+      if (el) el.addEventListener('change', renderAll);
+    });
+    if (simBenchmark) {
+      simBenchmark.addEventListener('input', function () {
+        var val = parseFloat(simBenchmark.value);
+        state.monthlyCap = (!isNaN(val) && val > 0) ? val : null;
+        renderAll();
+      });
+    }
+
+    if (regSeries) {
+      regSeries.addEventListener('change', function () {
+        if (regOldTurnWrap) regOldTurnWrap.hidden = regSeries.value !== 'existing';
+      });
+    }
+
+    $('btnDispatchOne').addEventListener('click', function () {
+      var res = executeDispatch(state, currentDispatchOpts());
+      if (!res.ok) {
+        addLog('warn', 'Dispatch blocked', res.error);
+      } else if (res.special) {
+        addLog('special',
+          'Special Request → ' + res.vehicle.turn_no + ' (' + res.vehicle.registration_no + ')',
+          'Skipped ' + res.normalFront.turn_no + ' · Saved vrc=' + res.row.vrc + ', src=' + res.row.src + ', src_count=' + res.row.src_count + ' · Fleet cycle stays #' + res.cycleAfter + ' · Turn set inactive');
+      } else {
+        addLog('dispatch',
+          'Dispatched ' + res.vehicle.turn_no + ' (' + res.vehicle.registration_no + ')',
+          'effective_vrc=' + res.effectiveVrc + ' → saved vrc=' + res.row.vrc + ', src=' + (res.row.src === null ? 'NULL' : res.row.src) + ' · Cycle #' + res.cycleBefore + '→#' + res.cycleAfter + (res.fare > 0 ? ' · +LKR ' + fmtMoney(res.fare) : '') + ' · Turn set inactive');
+      }
+      renderAll();
+    });
+
+    btnAutoRun.addEventListener('click', function () {
+      if (autoTimer) {
+        stopAutoRun();
+        return;
+      }
+      var remaining = 5;
+      btnAutoRun.textContent = 'Stop Auto-Run...';
+      var step = function () {
+        if (remaining <= 0) {
+          stopAutoRun();
+          return;
+        }
+        remaining--;
+        var res = executeDispatch(state, currentDispatchOpts());
+        if (!res.ok) {
+          var checked = 0;
+          state.vehicles.forEach(function (v) {
+            if (!v.turn_active && v.vehicle_status === 'active' && v.driver_status === 'active' && !v.permit_expired) {
+              v.turn_active = true;
+              v.lastTrip = null;
+              checked++;
+            }
+          });
+          if (checked > 0) {
+            addLog('checkin', 'Auto-RFID check-in (' + checked + ' vehicle(s))', 'All on-trip vehicles returned to active queue for next cycle.');
+            renderAll();
+            return;
+          }
+          addLog('warn', 'Auto-run stopped', res.error);
+          stopAutoRun();
+          renderAll();
+          return;
+        }
+        addLog(res.special ? 'special' : 'dispatch',
+          (res.special ? '[Auto Special] ' : '[Auto] ') + res.vehicle.turn_no + ' (' + res.vehicle.registration_no + ')',
+          'vrc=' + res.row.vrc + ', src=' + (res.row.src === null ? 'NULL' : res.row.src) + ' · Fleet Cycle #' + res.cycleAfter);
+        renderAll();
+      };
+      step();
+      autoTimer = setInterval(step, 700);
+    });
+
+    $('btnCheckInAll').addEventListener('click', function () {
+      var count = 0;
+      state.vehicles.forEach(function (v) {
+        if (!v.turn_active && v.vehicle_status === 'active' && v.driver_status === 'active' && !v.permit_expired) {
+          v.turn_active = true;
+          v.lastTrip = null;
+          count++;
+        }
+      });
+      if (count > 0) {
+        addLog('checkin', 'RFID Check-In All (' + count + ' vehicle' + (count === 1 ? '' : 's') + ')', 'Set turn.is_active = 1 · Logged activation_log entries for Cycle #' + getCurrentCycle(state));
+      } else {
+        addLog('warn', 'No vehicles on trip', 'All eligible vehicles are already active in the queue.');
+      }
+      renderAll();
+    });
+
+    $('btnAddVehicle').addEventListener('click', function () {
+      var parts = (regVehType ? regVehType.value : 'Car|F0').split('|');
+      var res = executeSeedNewVehicle(state, {
+        series: regSeries ? regSeries.value : 'new',
+        turn_no: regOldTurn ? regOldTurn.value : '',
+        type_name: parts[0] || 'Car',
+        capacity: parts[1] || 'F0',
+        actype: regAc ? regAc.value : 'AC',
+      });
+      if (!res.ok) {
+        addLog('warn', 'Registration validation failed', res.error);
+      } else {
+        if (regOldTurn) regOldTurn.value = '';
+        addLog('seed',
+          'Registered ' + res.vehicle.turn_no + ' (' + res.vehicle.registration_no + ' · ' + res.vehicle.type_name + ' ' + res.vehicle.capacity + ')',
+          'seedNewVehicle() inserted vrc=' + (res.seedVrc === null ? 'NULL (first vehicle)' : res.seedVrc) + ' so it starts in the next cycle without jumping ahead.');
+      }
+      renderAll();
+    });
+
+    $('btnResetSim').addEventListener('click', function () {
+      loadPreset(activePreset);
+    });
+
+    $('btnClearLog').addEventListener('click', function () {
+      state.logs = [];
+      renderAll();
+    });
+
+    $('btnRunTests').addEventListener('click', function () {
+      var results = runSelfTests();
+      var passed = results.filter(function (r) { return r.pass; }).length;
+      var panel = $('simTestPanel');
+      var summary = $('simTestSummary');
+      var grid = $('simTestGrid');
+
+      summary.textContent = 'Algorithm Self-Test: ' + passed + ' / ' + results.length + ' Passed';
+      grid.innerHTML = results.map(function (r) {
+        return '<div class="sim-test-item ' + (r.pass ? 'pass' : 'fail') + '">' +
+          '<span class="chip ' + (r.pass ? 'chip-green' : 'chip-yellow') + '">' + (r.pass ? 'PASS' : 'FAIL') + '</span>' +
+          '<div><strong>' + esc(r.name) + '</strong><small>' + esc(r.detail) + '</small></div>' +
+        '</div>';
+      }).join('');
+      panel.hidden = false;
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+
+    $('btnCloseTests').addEventListener('click', function () {
+      $('simTestPanel').hidden = true;
+    });
+
+    document.addEventListener('click', function (ev) {
+      var btn = ev.target instanceof Element ? ev.target.closest('button[data-act][data-vid]') : null;
+      if (!btn) return;
+      var act = btn.getAttribute('data-act');
+      var vid = parseInt(btn.getAttribute('data-vid') || '0', 10);
+      var v = state.vehicles.find(function (x) { return x.vehicle_id === vid; });
+      if (!v) return;
+
+      if (act === 'checkin') {
+        var ci = executeCheckIn(state, vid);
+        if (ci.ok) addLog('checkin', 'RFID Check-In: ' + v.turn_no, 'Set turn.is_active = 1 · Cycle #' + ci.cycle);
+        else addLog('warn', 'Check-in blocked', ci.error);
+      } else if (act === 'cancel') {
+        var cb = executeCancelBill(state, vid);
+        if (cb.ok) {
+          addLog('cancel', 'Cancelled Bill: ' + v.turn_no,
+            'Deleted run_cycle_id #' + cb.deletedId + ', restored vrc=' + (cb.restoredVrc === null ? 'NULL' : cb.restoredVrc) +
+            (cb.refunded > 0 ? ', refunded LKR ' + fmtMoney(cb.refunded) : '') + ', turn restored active.');
+        } else {
+          addLog('warn', 'Cancel blocked', cb.error);
+        }
+      } else if (act === 'suspend') {
+        v.vehicle_status = 'suspended';
+        addLog('warn', 'Suspended ' + v.turn_no, 'Vehicle excluded from queue while status = suspended.');
+      } else if (act === 'activate') {
+        v.vehicle_status = 'active';
+        state.lastMovedId = v.vehicle_id;
+        addLog('checkin', 'Activated ' + v.turn_no, 'Vehicle status restored to active.');
+      } else if (act === 'activate-driver') {
+        v.driver_status = 'active';
+        state.lastMovedId = v.vehicle_id;
+        addLog('checkin', 'Activated Driver for ' + v.turn_no, 'Driver status restored to active.');
+      } else if (act === 'expire') {
+        v.permit_expired = true;
+        addLog('warn', 'Expired Permit: ' + v.turn_no, 'Vehicle excluded until permit expiry_date >= CURDATE().');
+      } else if (act === 'renew') {
+        v.permit_expired = false;
+        state.lastMovedId = v.vehicle_id;
+        addLog('checkin', 'Renewed Permit: ' + v.turn_no, 'Vehicle permit valid again.');
+      } else if (act === 'reset-income') {
+        v.month_income = 0;
+        state.lastMovedId = v.vehicle_id;
+        addLog('checkin', 'Reset Monthly Income: ' + v.turn_no, 'Month income cleared to LKR 0.');
+      }
+      renderAll();
+    });
+
+    loadPreset(activePreset);
+  })();
+  </script>
+</body>
+</html>

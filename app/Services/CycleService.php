@@ -67,6 +67,73 @@ class CycleService
     }
 
     /**
+     * Preview which vehicle `dispatch()` would assign for the selected request options
+     * without acquiring locks or mutating database state.
+     *
+     * @return array{
+     *   vehicle: ?array<string, mixed>,
+     *   normalVehicle: ?array<string, mixed>,
+     *   special: bool,
+     *   error: ?string
+     * }
+     */
+    public function peekDispatch(
+        string $capacity = 'F0',
+        string $actype = 'AC',
+        bool $specialRequest = false,
+        float $fareAmount = 0.0
+    ): array {
+        $db = $this->db();
+        $cycle = $this->currentCycle($db);
+        $monthlyCap = MonthlyIncomeLimit::currentLimit();
+        $fareCheck = $fareAmount > 0.0 ? round($fareAmount, 2) : null;
+
+        $normal = $this->pick($db, $cycle, null, null, $fareCheck, $monthlyCap);
+        if ($normal === null) {
+            $error = ($monthlyCap !== null && $this->pick($db, $cycle, null, null, null, null) !== null)
+                ? 'No eligible vehicle is available under the monthly income limit (LKR ' . number_format($monthlyCap, 2) . ').'
+                : 'No active vehicle available in queue.';
+
+            return [
+                'vehicle' => null,
+                'normalVehicle' => null,
+                'special' => false,
+                'error' => $error,
+            ];
+        }
+
+        $needCapacity = $specialRequest ? $capacity : null;
+        $needAc = $actype === 'AC' ? $actype : null;
+
+        $normalCap = strtoupper(trim((string) ($normal['capacity'] ?? '')));
+        $normalAc = strtoupper(trim((string) ($normal['actype'] ?? '')));
+        $special = ($needCapacity !== null && $normalCap !== $needCapacity)
+            || ($needAc !== null && $normalAc !== $needAc);
+
+        $vehicle = $special ? $this->pick($db, $cycle, $needCapacity, $needAc, $fareCheck, $monthlyCap) : $normal;
+        if ($vehicle === null) {
+            $wanted = implode(' ', array_filter([$needAc, $needCapacity]));
+            $error = ($monthlyCap !== null && $this->pick($db, $cycle, $needCapacity, $needAc, null, null) !== null)
+                ? "No {$wanted} vehicle is available under the monthly income limit (LKR " . number_format($monthlyCap, 2) . ').'
+                : "No {$wanted} vehicle is available right now.";
+
+            return [
+                'vehicle' => null,
+                'normalVehicle' => $normal,
+                'special' => true,
+                'error' => $error,
+            ];
+        }
+
+        return [
+            'vehicle' => $vehicle,
+            'normalVehicle' => $normal,
+            'special' => $special,
+            'error' => null,
+        ];
+    }
+
+    /**
      * Return the current fleet cycle number (latest normal non-special vrc).
      */
     public function currentCycleNumber(): int

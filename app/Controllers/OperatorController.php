@@ -379,7 +379,8 @@ class OperatorController extends Controller
     }
 
     /**
-     * JSON: peek at the next available vehicle in the normal turn queue.
+     * JSON: peek at the next available vehicle matching the current PAX bill selection
+     * (normal queue front, or filtered Special Request / AC / fare-cap vehicle).
      */
     public function nextPaxVehicle(): void
     {
@@ -389,9 +390,44 @@ class OperatorController extends Controller
         }
 
         try {
+            $cycleService = new CycleService();
             $monthlyCap = MonthlyIncomeLimit::currentLimit();
-            $vehicle = $this->formatNextVehicle((new CycleService())->peekNext(), $monthlyCap);
-            $this->json(['ok' => true, 'vehicle' => $vehicle, 'monthlyCap' => $monthlyCap]);
+
+            $hasFilters = isset($_GET['special_request'])
+                || isset($_GET['capacity'])
+                || isset($_GET['actype'])
+                || isset($_GET['fare']);
+
+            if (!$hasFilters) {
+                $vehicle = $this->formatNextVehicle($cycleService->peekNext(), $monthlyCap);
+                $this->json([
+                    'ok' => true,
+                    'vehicle' => $vehicle,
+                    'normalVehicle' => $vehicle,
+                    'special' => false,
+                    'monthlyCap' => $monthlyCap,
+                    'message' => $vehicle === null ? 'No active vehicle available in queue.' : null,
+                ]);
+                return;
+            }
+
+            $specialRequest = filter_var($_GET['special_request'] ?? false, FILTER_VALIDATE_BOOLEAN);
+            $rawAc = strtoupper(trim((string) ($_GET['actype'] ?? '')));
+            $actype = in_array($rawAc, BillPricing::AC_TYPES, true) ? $rawAc : 'NON-AC';
+            $rawCap = strtoupper(trim((string) ($_GET['capacity'] ?? '')));
+            $capacity = in_array($rawCap, BillPricing::CAPACITIES, true) ? $rawCap : 'F0';
+            $rawFare = $_GET['fare'] ?? 0;
+            $fare = is_numeric($rawFare) ? max(0.0, round((float) $rawFare, 2)) : 0.0;
+
+            $preview = $cycleService->peekDispatch($capacity, $actype, $specialRequest, $fare);
+            $this->json([
+                'ok' => true,
+                'vehicle' => $this->formatNextVehicle($preview['vehicle'], $monthlyCap),
+                'normalVehicle' => $this->formatNextVehicle($preview['normalVehicle'], $monthlyCap),
+                'special' => (bool) $preview['special'],
+                'monthlyCap' => $monthlyCap,
+                'message' => $preview['error'],
+            ]);
         } catch (PDOException|RuntimeException $exception) {
             $this->json(['ok' => false, 'error' => 'Could not load the next turn vehicle.'], 500);
         }

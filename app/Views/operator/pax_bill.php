@@ -350,7 +350,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                     <div class="field span2">
                         <div class="pb-next-bar<?= $nextVehicle === null ? ' is-empty' : '' ?>" id="pbNextBar">
                             <div class="pb-next-info">
-                                <small>Next Turn Vehicle</small>
+                                <small id="pbNextLabel">Next Turn Vehicle</small>
                                 <div class="pb-next-main">
                                     <strong id="pbNextVehicleText">
                                         <?php if ($nextVehicle !== null): ?>
@@ -372,6 +372,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                                         <?php endif; ?>
                                     </span>
                                 </div>
+                                <span class="pb-next-note" id="pbNextNote" hidden></span>
                             </div>
                             <label class="pb-special-toggle" for="pbSpecialRequest">
                                 <input type="checkbox" id="pbSpecialRequest">

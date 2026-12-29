@@ -83,14 +83,16 @@ require __DIR__ . '/partials/LayoutStart.php';
               <thead><tr><th>Shift</th><th>Date</th><th>Type</th><th>Operators</th><th class="right">Bills</th><th class="right">Total (LKR)</th><th>Status</th><th class="right">Action</th></tr></thead>
               <tbody>
                 <?php foreach ($rows as $r):
-                    $manual = strtoupper((string) ($r['sale_type'] ?? '')) === 'MANUAL';
+                    $sType = strtoupper((string) ($r['sale_type'] ?? 'SYSTEM'));
+                    $manual = $sType === 'MANUAL';
+                    $combined = $sType === 'COMBINED';
                     $sid = (int) ($r['shift_sale_id'] ?? 0);
                     $mineToApprove = $stepConfig !== null && ($r['status'] ?? '') === $stepConfig['from'];
                 ?>
                   <tr>
                     <td><strong>#<?= $sid ?> <?= e(trim(($r['type_code'] ?? '') . ' ' . ($r['type_name'] ?? ''))) ?></strong></td>
                     <td class="muted"><?= e($r['shift_date'] ?? '') ?></td>
-                    <td><?= chip($manual ? 'Manual' : 'System', $manual ? 'yellow' : 'blue') ?></td>
+                    <td><?= chip($combined ? 'System + Manual' : ($manual ? 'Manual' : 'System'), $combined ? 'purple' : ($manual ? 'yellow' : 'blue')) ?></td>
                     <td><?= $manual ? e($r['entered_by_name'] ?? '—') : count($r['operators'] ?? []) ?></td>
                     <td class="right"><?= (int) ($r['bill_count'] ?? 0) ?></td>
                     <td class="right bold"><?= money($r['total_sales'] ?? 0) ?></td>

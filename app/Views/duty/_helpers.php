@@ -49,9 +49,13 @@ $statusChip = static function (string $status, string $label = '') use ($e): str
     return '<span class="chip ' . $cls . '">' . $e($text) . '</span>';
 };
 
-/** Coloured pill for SYSTEM vs MANUAL shift sale type. */
+/** Coloured pill for SYSTEM, MANUAL, or COMBINED shift sale type. */
 $typeChip = static function (string $saleType) use ($e): string {
-    $isManual = strtoupper(trim($saleType)) === 'MANUAL';
+    $norm = strtoupper(trim($saleType));
+    if ($norm === 'COMBINED') {
+        return '<span class="chip chip-purple">System + Manual</span>';
+    }
+    $isManual = $norm === 'MANUAL';
     $cls = $isManual ? 'chip-manual' : 'chip-system';
     $label = $isManual ? 'Manual' : 'System';
 

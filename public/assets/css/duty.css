@@ -939,11 +939,6 @@ textarea {
   background: var(--blue);
 }
 
-.pay-dot.is-voucher,
-.pay-fill.is-voucher {
-  background: var(--navy);
-}
-
 .pay-track {
   height: 8px;
   border-radius: 99px;

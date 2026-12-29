@@ -16,7 +16,7 @@
  * @var array{bills: int, revenue: float, passengers: int, cancelled: int} $stats
  * @var string|null $dbError
  * @var bool $openCreate
- * @var array{f3: float, drop: float, mile: float, maxPassengers: int} $pricing
+ * @var array{drop: float, mile: float, maxPassengers: int} $pricing
  * @var string $csrfToken
  * @var array{type: string, message: string}|null $flash
  * @var callable $e, $url, $asset
@@ -48,7 +48,7 @@ $nextCap = in_array((string) ($nextVehicle['capacity'] ?? ''), ['F0', 'F1', 'F2'
 $stats = $stats ?? ['bills' => 0, 'revenue' => 0.0, 'passengers' => 0, 'cancelled' => 0];
 $dbError = $dbError ?? null;
 $openCreate = !empty($openCreate);
-$pricing = $pricing ?? ['f3' => 1000.0, 'drop' => 300.0, 'mile' => 130.0, 'maxPassengers' => 8];
+$pricing = $pricing ?? ['drop' => 300.0, 'mile' => 130.0, 'maxPassengers' => 8];
 
 $icons = [
     'bell'   => '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>',
@@ -304,7 +304,6 @@ $money = static fn($v): string => number_format((float) $v, 2);
          data-store-url="<?= $e($url('/operator/pax-bill')) ?>"
          data-next-url="<?= $e($url('/operator/pax-bill/next-vehicle')) ?>"
          data-next-vehicle="<?= $e((string) json_encode($nextVehicle, JSON_UNESCAPED_UNICODE)) ?>"
-         data-f3="<?= $e((string) $pricing['f3']) ?>"
          data-drop="<?= $e((string) $pricing['drop']) ?>"
          data-mile="<?= $e((string) $pricing['mile']) ?>"
          data-max-passengers="<?= (int) $pricing['maxPassengers'] ?>">
@@ -395,7 +394,7 @@ $money = static fn($v): string => number_format((float) $v, 2);
                             <option value="F0"<?= $nextCap === 'F0' ? ' selected' : '' ?>>F0</option>
                             <option value="F1"<?= $nextCap === 'F1' ? ' selected' : '' ?>>F1</option>
                             <option value="F2"<?= $nextCap === 'F2' ? ' selected' : '' ?>>F2</option>
-                            <option value="F3"<?= $nextCap === 'F3' ? ' selected' : '' ?>>F3 (+ LKR <?= $e(number_format($pricing['f3'], 0)) ?> on Special Request)</option>
+                            <option value="F3"<?= $nextCap === 'F3' ? ' selected' : '' ?>>F3</option>
                         </select>
                         <small class="pb-cap-hint" id="pbCapacityHint">Auto-set from next turn vehicle. Tick Special Request to change.</small>
                     </div>

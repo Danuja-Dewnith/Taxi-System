@@ -11,6 +11,7 @@ use App\Controllers\HomeController;
 use App\Controllers\OperatorController;
 use App\Controllers\OwnerController;
 use App\Controllers\PaymentController;
+use App\Controllers\SimulatorController;
 use Core\Router;
 
 /** @var Router $router */
@@ -143,3 +144,19 @@ $router->get('/bookings', [BookingController::class, 'index']);
 $router->get('/bookings/create', [BookingController::class, 'create']);
 $router->post('/bookings', [BookingController::class, 'store']);
 $router->get('/bookings/{id}', [BookingController::class, 'show']);
+
+// Live DB Turn Cycle Simulator (Admin / Operator login required; cycle-only DB checks)
+$router->get('/simulator', [SimulatorController::class, 'index']);
+$router->get('/simulator/api/state', [SimulatorController::class, 'state']);
+$router->get('/simulator/api/preview', [SimulatorController::class, 'preview']);
+$router->post('/simulator/api/dispatch', [SimulatorController::class, 'dispatch']);
+$router->post('/simulator/api/check-in', [SimulatorController::class, 'checkIn']);
+$router->post('/simulator/api/check-in-all', [SimulatorController::class, 'checkInAll']);
+$router->post('/simulator/api/cancel', [SimulatorController::class, 'cancel']);
+$router->post('/simulator/api/register', [SimulatorController::class, 'register']);
+$router->post('/simulator/api/vehicle-status', [SimulatorController::class, 'vehicleStatus']);
+$router->post('/simulator/api/driver-status', [SimulatorController::class, 'driverStatus']);
+$router->post('/simulator/api/permit', [SimulatorController::class, 'permit']);
+$router->post('/simulator/api/reset-income', [SimulatorController::class, 'resetIncome']);
+$router->post('/simulator/api/benchmark', [SimulatorController::class, 'benchmark']);
+$router->post('/simulator/api/cleanup', [SimulatorController::class, 'cleanup']);

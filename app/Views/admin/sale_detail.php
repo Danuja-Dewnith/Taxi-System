@@ -14,7 +14,10 @@
 require_once __DIR__ . '/partials/Helpers.php';
 
 $sid = (int) ($shift['shift_sale_id'] ?? 0);
-$manual = strtoupper((string) ($shift['sale_type'] ?? '')) === 'MANUAL';
+$saleType = strtoupper((string) ($shift['sale_type'] ?? 'SYSTEM'));
+$manual = $saleType === 'MANUAL';
+$combined = $saleType === 'COMBINED';
+$hasManual = $manual || $combined;
 $typeLabel = trim(($shift['type_code'] ?? '') . ' ' . ($shift['type_name'] ?? ''));
 
 $pageTitle = 'Sale detail';
@@ -29,13 +32,14 @@ $totals = [
     ['Cancelled', (string) (int) ($shift['cancelled_count'] ?? 0), false],
     ['Cash', 'LKR ' . money($shift['cash_total'] ?? 0), false],
     ['Card', 'LKR ' . money($shift['card_total'] ?? 0), false],
-    ['Voucher', 'LKR ' . money($shift['voucher_total'] ?? 0), false],
 ];
 
 $status = (string) ($shift['status'] ?? '');
 $history = [
-    [$manual ? 'Manual entry' : ($status === 'open' ? 'Shift open' : 'Shift closed'),
-        $manual ? (($shift['entered_by_name'] ?? '—') . ' · ' . fmt_dt($shift['entered_at'] ?? '')) : ($status === 'open' ? 'In progress' : (($shift['closed_by_name'] ?? '—') . ' · ' . fmt_dt($shift['ended_at'] ?? ''))),
+    [$combined ? 'Shift closed (System + Manual)' : ($manual ? 'Manual entry' : ($status === 'open' ? 'Shift open' : 'Shift closed')),
+        $manual
+            ? (($shift['entered_by_name'] ?? '—') . ' · ' . fmt_dt($shift['entered_at'] ?? ''))
+            : ($status === 'open' ? 'In progress' : (($shift['closed_by_name'] ?? $shift['entered_by_name'] ?? '—') . ' · ' . fmt_dt($shift['ended_at'] ?? ''))),
         $status !== 'open' ? 'done' : 'current'],
     ['ASA SUP approval', !empty($shift['sup_approved_by_name']) ? $shift['sup_approved_by_name'] . ' · ' . fmt_dt($shift['sup_approved_at'] ?? '') : ($status === 'closed' ? 'Waiting' : 'Not yet'), !empty($shift['sup_approved_by']) ? 'done' : ($status === 'closed' ? 'current' : 'pending')],
     ['Duty Manager approval', !empty($shift['mgr_approved_by_name']) ? $shift['mgr_approved_by_name'] . ' · ' . fmt_dt($shift['mgr_approved_at'] ?? '') : ($status === 'sup_approved' ? 'Waiting' : 'Not yet'), !empty($shift['mgr_approved_by']) ? 'done' : ($status === 'sup_approved' ? 'current' : 'pending')],
@@ -47,7 +51,7 @@ require __DIR__ . '/partials/LayoutStart.php';
       <a class="back-link" href="<?= e($url('/admin/sale-approvals')) ?>">&larr; Back to sale approvals</a>
       <div class="detail-head">
         <h2 class="page-title" style="margin:0">Shift #<?= $sid ?> · <?= e($typeLabel) ?>, <?= e($shift['shift_date'] ?? '') ?></h2>
-        <?= chip($manual ? 'Manual' : 'System', $manual ? 'yellow' : 'blue') ?>
+        <?= chip($combined ? 'System + Manual' : ($manual ? 'Manual' : 'System'), $combined ? 'purple' : ($manual ? 'yellow' : 'blue')) ?>
         <?= status_chip($status, (string) ($shift['status_label'] ?? '')) ?>
       </div>
       <p class="detail-sub">
@@ -73,7 +77,13 @@ require __DIR__ . '/partials/LayoutStart.php';
               <?php endforeach; ?>
             </div>
             <div class="bill-range">
-              <?php if ($manual): ?>
+              <?php if ($combined): ?>
+                <?php if (!empty($shift['opening_bill_no'])): ?>
+                  <span><span class="muted">System bills</span> <strong>#<?= (int) $shift['opening_bill_no'] ?> → #<?= (int) ($shift['closing_bill_no'] ?? 0) ?></strong></span>
+                <?php endif; ?>
+                <span><span class="muted">Paper bills</span> <strong><?= e($shift['manual_opening_no'] ?? '—') ?> → <?= e($shift['manual_closing_no'] ?? '—') ?></strong></span>
+                <?php if (!empty($shift['manual_book_no'])): ?><span><span class="muted">Book</span> <strong><?= e($shift['manual_book_no']) ?></strong></span><?php endif; ?>
+              <?php elseif ($manual): ?>
                 <span><span class="muted">Opening paper bill</span> <strong><?= e($shift['manual_opening_no'] ?? '—') ?></strong></span>
                 <span><span class="muted">Closing paper bill</span> <strong><?= e($shift['manual_closing_no'] ?? '—') ?></strong></span>
                 <?php if (!empty($shift['manual_book_no'])): ?><span><span class="muted">Book</span> <strong><?= e($shift['manual_book_no']) ?></strong></span><?php endif; ?>
@@ -87,15 +97,47 @@ require __DIR__ . '/partials/LayoutStart.php';
             </div>
           </section>
 
-          <?php if ($manual): ?>
+          <?php if ($combined): ?>
+            <section class="card table-card">
+              <h3 class="card-title" style="margin-bottom:4px">System vs. Manual Breakdown</h3>
+              <span class="card-sub">Both system bills and manual downtime book totals recorded for this shift</span>
+              <div class="scroll-x" style="margin-top:8px">
+                <table>
+                  <thead><tr><th>Source</th><th class="right">Bills</th><th class="right">Cancelled</th><th class="right">Cash</th><th class="right">Card</th><th class="right">Total (LKR)</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td><?= chip('System', 'blue') ?></td>
+                      <td class="right"><?= (int) ($shift['sys_bill_count'] ?? 0) ?></td>
+                      <td class="right muted"><?= (int) ($shift['sys_cancelled_count'] ?? 0) ?></td>
+                      <td class="right"><?= money($shift['sys_cash_total'] ?? 0) ?></td>
+                      <td class="right"><?= money($shift['sys_card_total'] ?? 0) ?></td>
+                      <td class="right bold"><?= money($shift['sys_total_sales'] ?? 0) ?></td>
+                    </tr>
+                    <tr>
+                      <td><?= chip('Manual', 'yellow') ?></td>
+                      <td class="right"><?= (int) ($shift['man_bill_count'] ?? 0) ?></td>
+                      <td class="right muted"><?= (int) ($shift['man_cancelled_count'] ?? 0) ?></td>
+                      <td class="right"><?= money($shift['man_cash_total'] ?? 0) ?></td>
+                      <td class="right"><?= money($shift['man_card_total'] ?? 0) ?></td>
+                      <td class="right bold"><?= money($shift['man_total_sales'] ?? 0) ?></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          <?php endif; ?>
+
+          <?php if ($hasManual): ?>
             <section class="note-yellow">
-              <strong>Manual shift:</strong> <?= e($shift['manual_reason'] ?? '—') ?><br>
+              <strong><?= $combined ? 'Manual downtime portion:' : 'Manual shift:' ?></strong> <?= e($shift['manual_reason'] ?? '—') ?><br>
               <?php if (!empty($shift['downtime_from']) || !empty($shift['downtime_to'])): ?>
                 <span class="mono">System downtime: <?= e(fmt_dt($shift['downtime_from'] ?? '')) ?> → <?= e(fmt_dt($shift['downtime_to'] ?? '')) ?></span><br>
               <?php endif; ?>
-              Typed in by <strong><?= e($shift['entered_by_name'] ?? '—') ?></strong>. Check the totals against the paper bills.
+              Typed in by <strong><?= e($shift['entered_by_name'] ?? '—') ?></strong>. Check the manual totals against the paper bills.
             </section>
-          <?php else: ?>
+          <?php endif; ?>
+
+          <?php if (!$manual): ?>
             <section class="card table-card">
               <h3 class="card-title" style="margin-bottom:4px">Operators on this shift</h3>
               <span class="card-sub">Added automatically when they issued their first bill</span>

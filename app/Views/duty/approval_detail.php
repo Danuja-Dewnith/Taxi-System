@@ -23,7 +23,10 @@ $csrfToken = (string) ($csrfToken ?? '');
 
 $sid        = (int) ($sale['shift_sale_id'] ?? 0);
 $saleType   = (string) ($sale['sale_type'] ?? 'SYSTEM');
-$isManual   = strtoupper(trim($saleType)) === 'MANUAL';
+$normType   = strtoupper(trim($saleType));
+$isManual   = $normType === 'MANUAL';
+$isCombined = $normType === 'COMBINED';
+$hasManual  = $isManual || $isCombined;
 $status     = (string) ($sale['status'] ?? '');
 $statusLbl  = (string) ($sale['status_label'] ?? '');
 $typeLabel  = trim((string) ($sale['type_code'] ?? '') . ' ' . (string) ($sale['type_name'] ?? 'Shift'));
@@ -49,7 +52,6 @@ $totals = [
     ['Cancelled',   (string) (int) ($sale['cancelled_count'] ?? 0), false],
     ['Cash',        'LKR ' . $money($sale['cash_total'] ?? 0),    false],
     ['Card',        'LKR ' . $money($sale['card_total'] ?? 0),    false],
-    ['Voucher',     'LKR ' . $money($sale['voucher_total'] ?? 0), false],
 ];
 
 $enteredBy = trim((string) ($sale['entered_by_name'] ?? ''));
@@ -60,7 +62,7 @@ $syncBy    = trim((string) ($sale['synced_by_name'] ?? ''));
 
 $history = [
     [
-        $isManual ? 'Manual entry' : 'Shift closed',
+        $isCombined ? 'Shift closed (System + Manual)' : ($isManual ? 'Manual entry' : 'Shift closed'),
         $isManual
             ? (($enteredBy !== '' ? $enteredBy : '—') . ' · ' . $fmtDt($sale['entered_at'] ?? ''))
             : ($status === 'open'
@@ -117,7 +119,9 @@ $history = [
         <?php if ($duration > 0): ?>
             &middot; <?= $duration ?> <?= $duration === 1 ? 'hour' : 'hours' ?>
         <?php endif; ?>
-        <?php if ($isManual): ?>
+        <?php if ($isCombined): ?>
+            &middot; System + Manual<?= $enteredBy !== '' ? ' (manual by ' . $e($enteredBy) . ')' : '' ?>
+        <?php elseif ($isManual): ?>
             &middot; Manual entry<?= $enteredBy !== '' ? ' by ' . $e($enteredBy) : '' ?>
         <?php else: ?>
             &middot; <?= $opCount ?> <?= $opCount === 1 ? 'operator' : 'operators' ?>
@@ -146,7 +150,20 @@ $history = [
             </div>
 
             <div class="bill-footer">
-                <?php if ($isManual): ?>
+                <?php if (!$isManual && !empty($sale['opening_bill_no'])): ?>
+                    <div class="bill-range-row"<?= $isCombined ? ' style="margin-bottom:12px"' : '' ?>>
+                        <span><span class="muted">System bill range</span> <strong>#<?= (int) $sale['opening_bill_no'] ?> &rarr; #<?= (int) ($sale['closing_bill_no'] ?? $sale['opening_bill_no']) ?></strong></span>
+                        <span class="muted">
+                            <?= (int) ($sale['sys_bill_count'] ?? $sale['bill_count'] ?? 0) ?> system bills
+                            &middot;
+                            <?= (int) ($sale['sys_cancelled_count'] ?? $sale['cancelled_count'] ?? 0) ?> cancelled
+                        </span>
+                    </div>
+                <?php elseif (!$hasManual): ?>
+                    <p class="muted">No bills recorded in this shift.</p>
+                <?php endif; ?>
+
+                <?php if ($hasManual): ?>
                     <div class="manual-box">
                         <div class="manual-box-grid">
                             <div>
@@ -183,20 +200,47 @@ $history = [
                             <p><?= $e(trim((string) ($sale['manual_reason'] ?? '')) ?: '—') ?></p>
                         </div>
                     </div>
-                <?php elseif (!empty($sale['opening_bill_no'])): ?>
-                    <div class="bill-range-row">
-                        <span><span class="muted">Bill range</span> <strong>#<?= (int) $sale['opening_bill_no'] ?> &rarr; #<?= (int) ($sale['closing_bill_no'] ?? $sale['opening_bill_no']) ?></strong></span>
-                        <span class="muted">
-                            <?= (int) ($sale['bill_count'] ?? 0) ?> bills included
-                            &middot;
-                            <?= (int) ($sale['cancelled_count'] ?? 0) ?> cancelled (excluded from totals)
-                        </span>
-                    </div>
-                <?php else: ?>
-                    <p class="muted">No bills recorded in this shift.</p>
                 <?php endif; ?>
             </div>
         </section>
+
+        <?php if ($isCombined): ?>
+            <section class="card duty-card duty-table-compact">
+                <div class="card-section-head">
+                    <h3>System vs. Manual Breakdown</h3>
+                    <span class="muted">Separate verification totals combined into this shift</span>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Source</th>
+                                <th class="r">Bills</th>
+                                <th class="r">Cash</th>
+                                <th class="r">Card</th>
+                                <th class="r">Total (LKR)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><span class="chip chip-system">System</span></td>
+                                <td class="r mono"><?= (int) ($sale['sys_bill_count'] ?? 0) ?></td>
+                                <td class="r mono"><?= $e($money($sale['sys_cash_total'] ?? 0)) ?></td>
+                                <td class="r mono"><?= $e($money($sale['sys_card_total'] ?? 0)) ?></td>
+                                <td class="r amount nowrap"><?= $e($money($sale['sys_total_sales'] ?? 0)) ?></td>
+                            </tr>
+                            <tr>
+                                <td><span class="chip chip-manual">Manual</span></td>
+                                <td class="r mono"><?= (int) ($sale['man_bill_count'] ?? 0) ?></td>
+                                <td class="r mono"><?= $e($money($sale['man_cash_total'] ?? 0)) ?></td>
+                                <td class="r mono"><?= $e($money($sale['man_card_total'] ?? 0)) ?></td>
+                                <td class="r amount nowrap"><?= $e($money($sale['man_total_sales'] ?? 0)) ?></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        <?php endif; ?>
 
         <?php if (!$isManual): ?>
             <section class="card duty-card duty-table-compact">

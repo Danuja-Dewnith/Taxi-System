@@ -145,7 +145,9 @@ $kpiIcon = static fn(string $k): string =>
                     <?php foreach ($rows as $r):
                         $sid        = (int) ($r['shift_sale_id'] ?? 0);
                         $saleType   = (string) ($r['sale_type'] ?? 'SYSTEM');
-                        $isManual   = strtoupper(trim($saleType)) === 'MANUAL';
+                        $normType   = strtoupper(trim($saleType));
+                        $isManual   = $normType === 'MANUAL';
+                        $isCombined = $normType === 'COMBINED';
                         $status     = (string) ($r['status'] ?? '');
                         $statusLbl  = (string) ($r['status_label'] ?? '');
                         $canReview  = $status === 'sup_approved';
@@ -153,7 +155,11 @@ $kpiIcon = static fn(string $k): string =>
                         $bills      = (int) ($r['bill_count'] ?? 0);
                         $cancelled  = (int) ($r['cancelled_count'] ?? 0);
 
-                        if ($isManual) {
+                        if ($isCombined) {
+                            $closedBy = trim((string) ($r['closed_by_name'] ?? ''));
+                            $reason = trim((string) ($r['manual_reason'] ?? ''));
+                            $subline = trim(($closedBy !== '' ? 'Closed by ' . $closedBy : 'System + Manual') . ($reason !== '' ? ' · ' . $reason : ''));
+                        } elseif ($isManual) {
                             $reason = trim((string) ($r['manual_reason'] ?? ''));
                             $enteredBy = trim((string) ($r['entered_by_name'] ?? ''));
                             $subline = $reason !== ''

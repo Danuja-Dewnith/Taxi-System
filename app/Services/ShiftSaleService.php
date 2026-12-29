@@ -197,18 +197,22 @@ class ShiftSaleService
             }
 
             $newId = ShiftSale::create([
-                'shift_type_id'   => (int) $type['shift_type_id'],
-                'sale_type'       => 'SYSTEM',
-                'shift_date'      => substr($now, 0, 10),
-                'started_at'      => $now,
-                'ended_at'        => null,
-                'bill_count'      => 0,
-                'cancelled_count' => 0,
-                'cash_total'      => 0.00,
-                'card_total'      => 0.00,
-                'voucher_total'   => 0.00,
-                'total_sales'     => 0.00,
-                'status'          => 'open',
+                'shift_type_id'          => (int) $type['shift_type_id'],
+                'sale_type'              => 'SYSTEM',
+                'shift_date'             => substr($now, 0, 10),
+                'started_at'             => $now,
+                'ended_at'               => null,
+                'system_bill_count'      => 0,
+                'system_cancelled_count' => 0,
+                'system_cash_total'      => 0.00,
+                'system_card_total'      => 0.00,
+                'system_total_sales'     => 0.00,
+                'bill_count'             => 0,
+                'cancelled_count'        => 0,
+                'cash_total'             => 0.00,
+                'card_total'             => 0.00,
+                'total_sales'            => 0.00,
+                'status'                 => 'open',
             ]);
 
             $created = ShiftSale::findById($newId);
@@ -222,21 +226,35 @@ class ShiftSaleService
 
     /**
      * Close the currently open SYSTEM shift, snapshot its bill totals over `[started_at, ended_at)`,
+     * optionally merge manual downtime sales for that same shift (`COMBINED` or `MANUAL`),
      * and atomically open the next SYSTEM shift starting at `ended_at`.
      *
      * @param array<string, mixed> $user
+     * @param array<string, mixed>|null $manualInput Optional manual downtime sales payload
      * @return array{closed: array<string, mixed>, opened: array<string, mixed>}
      */
-    public function closeShift(int $shiftSaleId, array $user, ?int $nextShiftTypeId = null, string $remark = ''): array
-    {
+    public function closeShift(
+        int $shiftSaleId,
+        array $user,
+        ?int $nextShiftTypeId = null,
+        string $remark = '',
+        ?array $manualInput = null
+    ): array {
         $userId = (int) ($user['user_id'] ?? 0);
         if ($userId <= 0) {
             throw new DomainException('Invalid operator account.');
         }
 
-        return $this->locked(function (PDO $db) use ($shiftSaleId, $userId, $nextShiftTypeId, $remark): array {
+        $cleanRemark = trim($remark);
+        if (mb_strlen($cleanRemark) > 1000) {
+            throw new DomainException('Closing remark must be 1000 characters or fewer.');
+        }
+
+        $manual = $manualInput !== null ? $this->validateManualFields($manualInput) : null;
+
+        return $this->locked(function (PDO $db) use ($shiftSaleId, $userId, $nextShiftTypeId, $cleanRemark, $manual): array {
             $open = ShiftSale::findById($shiftSaleId);
-            if ($open === null || (string) ($open['sale_type'] ?? '') !== 'SYSTEM' || (string) ($open['status'] ?? '') !== 'open') {
+            if ($open === null || (string) ($open['sale_type'] ?? '') !== ShiftSale::SYSTEM || (string) ($open['status'] ?? '') !== ShiftSale::OPEN) {
                 throw new DomainException('That shift is no longer open. Refresh the page to see the current shift.');
             }
 
@@ -252,32 +270,71 @@ class ShiftSaleService
                 throw new DomainException('No active shift type is available to open the next shift.');
             }
 
-            $cleanRemark = trim($remark);
-            if (mb_strlen($cleanRemark) > 1000) {
-                throw new DomainException('Closing remark must be 1000 characters or fewer.');
-            }
-
             $db->beginTransaction();
             try {
                 $totals = $this->windowTotals($db, $startedAt, $endedAt);
 
-                $updatePayload = [
-                    'ended_at'        => $endedAt,
-                    'opening_bill_no' => $totals['opening_bill_no'],
-                    'closing_bill_no' => $totals['closing_bill_no'],
-                    'bill_count'      => $totals['bill_count'],
-                    'cancelled_count' => $totals['cancelled_count'],
-                    'cash_total'      => $totals['cash_total'],
-                    'card_total'      => $totals['card_total'],
-                    'voucher_total'   => $totals['voucher_total'],
-                    'total_sales'     => $totals['total_sales'],
-                    'status'          => 'closed',
-                    'closed_by'       => $userId,
-                    'remark'          => $cleanRemark !== '' ? $cleanRemark : ($open['remark'] ?? null),
-                ];
+                if ($manual !== null) {
+                    $hasSystemBills = $totals['opening_bill_no'] !== null
+                        || $totals['bill_count'] > 0
+                        || $totals['cancelled_count'] > 0;
+                    $saleType = $hasSystemBills ? ShiftSale::COMBINED : ShiftSale::MANUAL;
+
+                    $updatePayload = [
+                        'sale_type'              => $saleType,
+                        'ended_at'               => $endedAt,
+                        'opening_bill_no'        => $hasSystemBills ? $totals['opening_bill_no'] : null,
+                        'closing_bill_no'        => $hasSystemBills ? $totals['closing_bill_no'] : null,
+                        'system_bill_count'      => $hasSystemBills ? $totals['bill_count'] : 0,
+                        'system_cancelled_count' => $hasSystemBills ? $totals['cancelled_count'] : 0,
+                        'system_cash_total'      => $hasSystemBills ? $totals['cash_total'] : 0.00,
+                        'system_card_total'      => $hasSystemBills ? $totals['card_total'] : 0.00,
+                        'system_total_sales'     => $hasSystemBills ? $totals['total_sales'] : 0.00,
+                        'manual_book_no'         => $manual['manual_book_no'],
+                        'manual_opening_no'      => $manual['manual_opening_no'],
+                        'manual_closing_no'      => $manual['manual_closing_no'],
+                        'downtime_from'          => $manual['downtime_from'],
+                        'downtime_to'            => $manual['downtime_to'],
+                        'manual_reason'          => $manual['manual_reason'],
+                        'manual_bill_count'      => $manual['manual_bill_count'],
+                        'manual_cancelled_count' => $manual['manual_cancelled_count'],
+                        'manual_cash_total'      => $manual['manual_cash_total'],
+                        'manual_card_total'      => $manual['manual_card_total'],
+                        'manual_total_sales'     => $manual['manual_total_sales'],
+                        'bill_count'             => $totals['bill_count'] + $manual['manual_bill_count'],
+                        'cancelled_count'        => $totals['cancelled_count'] + $manual['manual_cancelled_count'],
+                        'cash_total'             => round($totals['cash_total'] + $manual['manual_cash_total'], 2),
+                        'card_total'             => round($totals['card_total'] + $manual['manual_card_total'], 2),
+                        'total_sales'            => round($totals['total_sales'] + $manual['manual_total_sales'], 2),
+                        'status'                 => ShiftSale::CLOSED,
+                        'closed_by'              => $userId,
+                        'entered_by'             => $userId,
+                        'entered_at'             => $endedAt,
+                        'remark'                 => $cleanRemark !== '' ? $cleanRemark : ($open['remark'] ?? null),
+                    ];
+                } else {
+                    $updatePayload = [
+                        'ended_at'               => $endedAt,
+                        'opening_bill_no'        => $totals['opening_bill_no'],
+                        'closing_bill_no'        => $totals['closing_bill_no'],
+                        'system_bill_count'      => $totals['bill_count'],
+                        'system_cancelled_count' => $totals['cancelled_count'],
+                        'system_cash_total'      => $totals['cash_total'],
+                        'system_card_total'      => $totals['card_total'],
+                        'system_total_sales'     => $totals['total_sales'],
+                        'bill_count'             => $totals['bill_count'],
+                        'cancelled_count'        => $totals['cancelled_count'],
+                        'cash_total'             => $totals['cash_total'],
+                        'card_total'             => $totals['card_total'],
+                        'total_sales'            => $totals['total_sales'],
+                        'status'                 => ShiftSale::CLOSED,
+                        'closed_by'              => $userId,
+                        'remark'                 => $cleanRemark !== '' ? $cleanRemark : ($open['remark'] ?? null),
+                    ];
+                }
 
                 $affected = ShiftSale::updateWhere(
-                    ['shift_sale_id' => $shiftSaleId, 'status' => 'open'],
+                    ['shift_sale_id' => $shiftSaleId, 'status' => ShiftSale::OPEN],
                     $updatePayload,
                     1
                 );
@@ -288,18 +345,22 @@ class ShiftSaleService
                 ShiftOperator::markShiftClosed($shiftSaleId, $endedAt);
 
                 $nextId = ShiftSale::create([
-                    'shift_type_id'   => (int) $nextType['shift_type_id'],
-                    'sale_type'       => 'SYSTEM',
-                    'shift_date'      => substr($endedAt, 0, 10),
-                    'started_at'      => $endedAt,
-                    'ended_at'        => null,
-                    'bill_count'      => 0,
-                    'cancelled_count' => 0,
-                    'cash_total'      => 0.00,
-                    'card_total'      => 0.00,
-                    'voucher_total'   => 0.00,
-                    'total_sales'     => 0.00,
-                    'status'          => 'open',
+                    'shift_type_id'          => (int) $nextType['shift_type_id'],
+                    'sale_type'              => ShiftSale::SYSTEM,
+                    'shift_date'             => substr($endedAt, 0, 10),
+                    'started_at'             => $endedAt,
+                    'ended_at'               => null,
+                    'system_bill_count'      => 0,
+                    'system_cancelled_count' => 0,
+                    'system_cash_total'      => 0.00,
+                    'system_card_total'      => 0.00,
+                    'system_total_sales'     => 0.00,
+                    'bill_count'             => 0,
+                    'cancelled_count'        => 0,
+                    'cash_total'             => 0.00,
+                    'card_total'             => 0.00,
+                    'total_sales'            => 0.00,
+                    'status'                 => ShiftSale::OPEN,
                 ]);
 
                 $db->commit();
@@ -337,19 +398,7 @@ class ShiftSaleService
 
         $shiftTypeId = (int) ($input['shift_type_id'] ?? 0);
         $shiftDate = trim((string) ($input['shift_date'] ?? ''));
-        $bookNo = trim((string) ($input['manual_book_no'] ?? ''));
-        $openNo = trim((string) ($input['manual_opening_no'] ?? ''));
-        $closeNo = trim((string) ($input['manual_closing_no'] ?? ''));
-        $reason = trim((string) ($input['manual_reason'] ?? ''));
         $remark = trim((string) ($input['remark'] ?? ''));
-        $downFrom = $this->normalizeDateTime((string) ($input['downtime_from'] ?? ''));
-        $downTo = $this->normalizeDateTime((string) ($input['downtime_to'] ?? ''));
-
-        $billCountRaw = $input['bill_count'] ?? 0;
-        $cancelCountRaw = $input['cancelled_count'] ?? 0;
-        $cashRaw = $input['cash_total'] ?? 0;
-        $cardRaw = $input['card_total'] ?? 0;
-        $voucherRaw = $input['voucher_total'] ?? 0;
 
         $type = ShiftType::findById($shiftTypeId);
         if ($type === null || (int) ($type['is_active'] ?? 0) !== 1) {
@@ -358,6 +407,102 @@ class ShiftSaleService
         if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $shiftDate) !== 1 || strtotime($shiftDate) === false) {
             throw new DomainException('Enter a valid Shift Date (YYYY-MM-DD).');
         }
+        if (mb_strlen($remark) > 1000) {
+            throw new DomainException('Remark must be 1000 characters or fewer.');
+        }
+
+        $manual = $this->validateManualFields($input);
+
+        // Derive started_at / ended_at from downtime window if given, else shift_date + shift_type window.
+        $startTime = (string) ($type['start_time'] ?? '06:00:00');
+        $endTime = (string) ($type['end_time'] ?? '14:00:00');
+        $startedAt = $manual['downtime_from'] ?? ($shiftDate . ' ' . $startTime);
+        if ($manual['downtime_to'] !== null) {
+            $endedAt = $manual['downtime_to'];
+        } else {
+            $endDate = ($endTime <= $startTime)
+                ? date('Y-m-d', strtotime($shiftDate . ' +1 day'))
+                : $shiftDate;
+            $endedAt = $endDate . ' ' . $endTime;
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $newId = ShiftSale::create([
+            'shift_type_id'          => $shiftTypeId,
+            'sale_type'              => ShiftSale::MANUAL,
+            'shift_date'             => $shiftDate,
+            'started_at'             => $startedAt,
+            'ended_at'               => $endedAt,
+            'opening_bill_no'        => null,
+            'closing_bill_no'        => null,
+            'system_bill_count'      => 0,
+            'system_cancelled_count' => 0,
+            'system_cash_total'      => 0.00,
+            'system_card_total'      => 0.00,
+            'system_total_sales'     => 0.00,
+            'manual_book_no'         => $manual['manual_book_no'],
+            'manual_opening_no'      => $manual['manual_opening_no'],
+            'manual_closing_no'      => $manual['manual_closing_no'],
+            'downtime_from'          => $manual['downtime_from'],
+            'downtime_to'            => $manual['downtime_to'],
+            'manual_reason'          => $manual['manual_reason'],
+            'manual_bill_count'      => $manual['manual_bill_count'],
+            'manual_cancelled_count' => $manual['manual_cancelled_count'],
+            'manual_cash_total'      => $manual['manual_cash_total'],
+            'manual_card_total'      => $manual['manual_card_total'],
+            'manual_total_sales'     => $manual['manual_total_sales'],
+            'bill_count'             => $manual['manual_bill_count'],
+            'cancelled_count'        => $manual['manual_cancelled_count'],
+            'cash_total'             => $manual['manual_cash_total'],
+            'card_total'             => $manual['manual_card_total'],
+            'total_sales'            => $manual['manual_total_sales'],
+            'status'                 => ShiftSale::CLOSED,
+            'closed_by'              => null,
+            'entered_by'             => $userId,
+            'entered_at'             => $now,
+            'remark'                 => $remark !== '' ? $remark : null,
+        ]);
+
+        $created = ShiftSale::findById($newId);
+        if ($created === null) {
+            throw new RuntimeException('Could not load saved manual shift sale.');
+        }
+        $enriched = $this->enrichShifts([$created]);
+        return $enriched[0] ?? $created;
+    }
+
+    /**
+     * Validate manual downtime book details, counts, and monetary totals.
+     *
+     * @param array<string, mixed> $input
+     * @return array{
+     *   manual_book_no: ?string,
+     *   manual_opening_no: string,
+     *   manual_closing_no: string,
+     *   downtime_from: ?string,
+     *   downtime_to: ?string,
+     *   manual_reason: string,
+     *   manual_bill_count: int,
+     *   manual_cancelled_count: int,
+     *   manual_cash_total: float,
+     *   manual_card_total: float,
+     *   manual_total_sales: float
+     * }
+     */
+    private function validateManualFields(array $input): array
+    {
+        $bookNo = trim((string) ($input['manual_book_no'] ?? ''));
+        $openNo = trim((string) ($input['manual_opening_no'] ?? ''));
+        $closeNo = trim((string) ($input['manual_closing_no'] ?? ''));
+        $reason = trim((string) ($input['manual_reason'] ?? ''));
+        $downFrom = $this->normalizeDateTime((string) ($input['downtime_from'] ?? ''));
+        $downTo = $this->normalizeDateTime((string) ($input['downtime_to'] ?? ''));
+
+        $billCountRaw = $input['manual_bill_count'] ?? ($input['bill_count'] ?? 0);
+        $cancelCountRaw = $input['manual_cancelled_count'] ?? ($input['cancelled_count'] ?? 0);
+        $cashRaw = $input['manual_cash_total'] ?? ($input['cash_total'] ?? 0);
+        $cardRaw = $input['manual_card_total'] ?? ($input['card_total'] ?? 0);
+
         if ($openNo === '' || $closeNo === '') {
             throw new DomainException('Manual Opening Bill No and Closing Bill No are required.');
         }
@@ -370,79 +515,38 @@ class ShiftSaleService
         if (mb_strlen($reason) > 255) {
             throw new DomainException('Manual reason must be 255 characters or fewer.');
         }
-        if (mb_strlen($remark) > 1000) {
-            throw new DomainException('Remark must be 1000 characters or fewer.');
-        }
         if ($downFrom !== null && $downTo !== null && $downTo < $downFrom) {
             throw new DomainException('Downtime To must be on or after Downtime From.');
         }
 
         if (!is_numeric($billCountRaw) || (int) $billCountRaw < 0 || (int) $billCountRaw != $billCountRaw) {
-            throw new DomainException('Bill count must be a non-negative whole number.');
+            throw new DomainException('Manual bill count must be a non-negative whole number.');
         }
         if (!is_numeric($cancelCountRaw) || (int) $cancelCountRaw < 0 || (int) $cancelCountRaw != $cancelCountRaw) {
-            throw new DomainException('Cancelled count must be a non-negative whole number.');
+            throw new DomainException('Manual cancelled count must be a non-negative whole number.');
         }
-        foreach (['Cash total' => $cashRaw, 'Card total' => $cardRaw, 'Voucher total' => $voucherRaw] as $lbl => $val) {
+        foreach (['Manual cash total' => $cashRaw, 'Manual card total' => $cardRaw] as $lbl => $val) {
             if (!is_numeric($val) || (float) $val < 0) {
                 throw new DomainException("{$lbl} must be a non-negative amount.");
             }
         }
 
-        $billCount = (int) $billCountRaw;
-        $cancelCount = (int) $cancelCountRaw;
         $cash = round((float) $cashRaw, 2);
         $card = round((float) $cardRaw, 2);
-        $voucher = round((float) $voucherRaw, 2);
-        $total = round($cash + $card + $voucher, 2);
 
-        // Derive started_at / ended_at from downtime window if given, else shift_date + shift_type window.
-        $startTime = (string) ($type['start_time'] ?? '06:00:00');
-        $endTime = (string) ($type['end_time'] ?? '14:00:00');
-        $startedAt = $downFrom ?? ($shiftDate . ' ' . $startTime);
-        if ($downTo !== null) {
-            $endedAt = $downTo;
-        } else {
-            $endDate = ($endTime <= $startTime)
-                ? date('Y-m-d', strtotime($shiftDate . ' +1 day'))
-                : $shiftDate;
-            $endedAt = $endDate . ' ' . $endTime;
-        }
-
-        $now = date('Y-m-d H:i:s');
-        $newId = ShiftSale::create([
-            'shift_type_id'     => $shiftTypeId,
-            'sale_type'         => 'MANUAL',
-            'shift_date'        => $shiftDate,
-            'started_at'        => $startedAt,
-            'ended_at'          => $endedAt,
-            'opening_bill_no'   => null,
-            'closing_bill_no'   => null,
-            'manual_book_no'    => $bookNo !== '' ? $bookNo : null,
-            'manual_opening_no' => $openNo,
-            'manual_closing_no' => $closeNo,
-            'downtime_from'     => $downFrom,
-            'downtime_to'       => $downTo,
-            'manual_reason'     => $reason,
-            'bill_count'        => $billCount,
-            'cancelled_count'   => $cancelCount,
-            'cash_total'        => $cash,
-            'card_total'        => $card,
-            'voucher_total'     => $voucher,
-            'total_sales'       => $total,
-            'status'            => 'closed',
-            'closed_by'         => null,
-            'entered_by'        => $userId,
-            'entered_at'        => $now,
-            'remark'            => $remark !== '' ? $remark : null,
-        ]);
-
-        $created = ShiftSale::findById($newId);
-        if ($created === null) {
-            throw new RuntimeException('Could not load saved manual shift sale.');
-        }
-        $enriched = $this->enrichShifts([$created]);
-        return $enriched[0] ?? $created;
+        return [
+            'manual_book_no'         => $bookNo !== '' ? $bookNo : null,
+            'manual_opening_no'      => $openNo,
+            'manual_closing_no'      => $closeNo,
+            'downtime_from'          => $downFrom,
+            'downtime_to'            => $downTo,
+            'manual_reason'          => $reason,
+            'manual_bill_count'      => (int) $billCountRaw,
+            'manual_cancelled_count' => (int) $cancelCountRaw,
+            'manual_cash_total'      => $cash,
+            'manual_card_total'      => $card,
+            'manual_total_sales'     => round($cash + $card, 2),
+        ];
     }
 
     /**
@@ -703,6 +807,82 @@ class ShiftSaleService
             $rows[$idx]['status_label'] = self::STATUS_LABELS[(string) ($r['status'] ?? '')] ?? ucfirst((string) ($r['status'] ?? ''));
             $rows[$idx]['operators'] = $opsByShift[$sid] ?? [];
 
+            $saleType = strtoupper(trim((string) ($r['sale_type'] ?? ShiftSale::SYSTEM)));
+            $isManualOnly = $saleType === ShiftSale::MANUAL;
+            $isCombined = $saleType === ShiftSale::COMBINED;
+            $hasManual = $isManualOnly || $isCombined;
+            $hasSystem = !$isManualOnly;
+
+            if ($isManualOnly) {
+                $hasStoredManual = (int) ($r['manual_bill_count'] ?? 0) > 0
+                    || (int) ($r['manual_cancelled_count'] ?? 0) > 0
+                    || (float) ($r['manual_cash_total'] ?? 0) > 0.0
+                    || (float) ($r['manual_card_total'] ?? 0) > 0.0
+                    || (float) ($r['manual_total_sales'] ?? 0) > 0.0;
+                $manBills = $hasStoredManual ? (int) ($r['manual_bill_count'] ?? 0) : (int) ($r['bill_count'] ?? 0);
+                $manCancelled = $hasStoredManual ? (int) ($r['manual_cancelled_count'] ?? 0) : (int) ($r['cancelled_count'] ?? 0);
+                $manCash = round((float) ($hasStoredManual ? ($r['manual_cash_total'] ?? 0) : ($r['cash_total'] ?? 0)), 2);
+                $manCard = round((float) ($hasStoredManual ? ($r['manual_card_total'] ?? 0) : ($r['card_total'] ?? 0)), 2);
+                $manTotal = round((float) ($hasStoredManual ? ($r['manual_total_sales'] ?? 0) : ($r['total_sales'] ?? 0)), 2);
+
+                $sysBills = 0;
+                $sysCancelled = 0;
+                $sysCash = 0.0;
+                $sysCard = 0.0;
+                $sysTotal = 0.0;
+            } else {
+                if ($isCombined) {
+                    $manBills = (int) ($r['manual_bill_count'] ?? 0);
+                    $manCancelled = (int) ($r['manual_cancelled_count'] ?? 0);
+                    $manCash = round((float) ($r['manual_cash_total'] ?? 0), 2);
+                    $manCard = round((float) ($r['manual_card_total'] ?? 0), 2);
+                    $manTotal = round((float) ($r['manual_total_sales'] ?? 0), 2);
+                } else {
+                    $manBills = 0;
+                    $manCancelled = 0;
+                    $manCash = 0.0;
+                    $manCard = 0.0;
+                    $manTotal = 0.0;
+                }
+
+                $sysBills = (int) ($r['system_bill_count'] ?? 0);
+                $sysCancelled = (int) ($r['system_cancelled_count'] ?? 0);
+                $sysCash = round((float) ($r['system_cash_total'] ?? 0), 2);
+                $sysCard = round((float) ($r['system_card_total'] ?? 0), 2);
+                $sysTotal = round((float) ($r['system_total_sales'] ?? 0), 2);
+
+                $hasStoredSystem = $sysBills > 0 || $sysCancelled > 0 || $sysCash > 0.0 || $sysCard > 0.0 || $sysTotal > 0.0;
+                if (!$hasStoredSystem) {
+                    $fallbackBills = max(0, (int) ($r['bill_count'] ?? 0) - $manBills);
+                    $fallbackCancelled = max(0, (int) ($r['cancelled_count'] ?? 0) - $manCancelled);
+                    $fallbackCash = round(max(0.0, (float) ($r['cash_total'] ?? 0) - $manCash), 2);
+                    $fallbackCard = round(max(0.0, (float) ($r['card_total'] ?? 0) - $manCard), 2);
+                    $fallbackTotal = round(max(0.0, (float) ($r['total_sales'] ?? 0) - $manTotal), 2);
+
+                    if ($fallbackBills > 0 || $fallbackCancelled > 0 || $fallbackCash > 0.0 || $fallbackCard > 0.0 || $fallbackTotal > 0.0) {
+                        $sysBills = $fallbackBills;
+                        $sysCancelled = $fallbackCancelled;
+                        $sysCash = $fallbackCash;
+                        $sysCard = $fallbackCard;
+                        $sysTotal = $fallbackTotal;
+                    }
+                }
+            }
+
+            $rows[$idx]['has_system'] = $hasSystem;
+            $rows[$idx]['has_manual'] = $hasManual;
+            $rows[$idx]['is_combined'] = $isCombined;
+            $rows[$idx]['man_bill_count'] = $manBills;
+            $rows[$idx]['man_cancelled_count'] = $manCancelled;
+            $rows[$idx]['man_cash_total'] = $manCash;
+            $rows[$idx]['man_card_total'] = $manCard;
+            $rows[$idx]['man_total_sales'] = $manTotal;
+            $rows[$idx]['sys_bill_count'] = $sysBills;
+            $rows[$idx]['sys_cancelled_count'] = $sysCancelled;
+            $rows[$idx]['sys_cash_total'] = $sysCash;
+            $rows[$idx]['sys_card_total'] = $sysCard;
+            $rows[$idx]['sys_total_sales'] = $sysTotal;
+
             $sentBack = ((string) ($r['status'] ?? '') === ShiftSale::CLOSED)
                 ? $this->parseLatestSentBack(isset($r['remark']) ? (string) $r['remark'] : null)
                 : ['reason' => null, 'meta' => null];
@@ -762,7 +942,6 @@ class ShiftSaleService
      *   cancelled_count: int,
      *   cash_total: float,
      *   card_total: float,
-     *   voucher_total: float,
      *   total_sales: float
      * }
      */
@@ -776,8 +955,7 @@ class ShiftSaleService
                 COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') = 'Y' THEN 1 ELSE 0 END), 0) AS cancelled_count,
                 COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') <> 'Y' THEN price ELSE 0 END), 0) AS total_sales,
                 COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') <> 'Y' AND UPPER(TRIM(COALESCE(BillType, ''))) = 'CASH' THEN price ELSE 0 END), 0) AS cash_total,
-                COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') <> 'Y' AND UPPER(TRIM(COALESCE(BillType, ''))) = 'CARD' THEN price ELSE 0 END), 0) AS card_total,
-                COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') <> 'Y' AND UPPER(TRIM(COALESCE(BillType, ''))) = 'VOUCHER' THEN price ELSE 0 END), 0) AS voucher_total
+                COALESCE(SUM(CASE WHEN COALESCE(CancelState, 'N') <> 'Y' AND UPPER(TRIM(COALESCE(BillType, ''))) = 'CARD' THEN price ELSE 0 END), 0) AS card_total
              FROM billdetail
              WHERE bdate IS NOT NULL
                AND TIMESTAMP(bdate, COALESCE(btime, '00:00:00')) >= ?
@@ -796,7 +974,6 @@ class ShiftSaleService
             'cancelled_count' => (int) ($row['cancelled_count'] ?? 0),
             'cash_total'      => round((float) ($row['cash_total'] ?? 0), 2),
             'card_total'      => round((float) ($row['card_total'] ?? 0), 2),
-            'voucher_total'   => round((float) ($row['voucher_total'] ?? 0), 2),
             'total_sales'     => round((float) ($row['total_sales'] ?? 0), 2),
         ];
     }

@@ -578,7 +578,7 @@ class OperatorController extends Controller
                 return;
             }
 
-            $basePricing = BillPricing::calculate($destination, $actype, 'F0', 0, 0.0);
+            $basePricing = BillPricing::calculate($destination, $actype, 0, 0.0);
             if ($basePricing['base'] <= 0) {
                 $this->json(['error' => 'This destination has no price set. Please contact the supervisor.'], 422);
                 return;
@@ -606,14 +606,7 @@ class OperatorController extends Controller
             $cycleService = new CycleService();
             $operatorUserId = (int) ($operator['user_id'] ?? 0);
             $finalCapacity = $capacity;
-            $finalPricing = BillPricing::calculate(
-                $destination,
-                $actype,
-                $specialRequest ? $capacity : 'F0',
-                $extDrops,
-                $extMiles,
-                $specialRequest
-            );
+            $finalPricing = BillPricing::calculate($destination, $actype, $extDrops, $extMiles);
             $fareAmount = (float) $finalPricing['total'];
 
             $result = $cycleService->dispatch(
@@ -649,7 +642,7 @@ class OperatorController extends Controller
                     $finalCapacity = $specialRequest
                         ? $capacity
                         : (in_array($assignedCap, BillPricing::CAPACITIES, true) ? $assignedCap : 'F0');
-                    $finalPricing = BillPricing::calculate($destination, $actype, $finalCapacity, $extDrops, $extMiles, $specialRequest);
+                    $finalPricing = BillPricing::calculate($destination, $actype, $extDrops, $extMiles);
 
                     return BillDetail::issue(
                         [
@@ -2527,13 +2520,26 @@ class OperatorController extends Controller
             ? (int) $_POST['next_shift_type_id']
             : null;
         $remark = trim((string) ($_POST['remark'] ?? ''));
+        $includeManual = !empty($_POST['include_manual']) && (string) $_POST['include_manual'] === '1';
+        $manualInput = $includeManual ? [
+            'manual_book_no'         => $_POST['manual_book_no'] ?? '',
+            'manual_opening_no'      => $_POST['manual_opening_no'] ?? '',
+            'manual_closing_no'      => $_POST['manual_closing_no'] ?? '',
+            'downtime_from'          => $_POST['downtime_from'] ?? '',
+            'downtime_to'            => $_POST['downtime_to'] ?? '',
+            'manual_reason'          => $_POST['manual_reason'] ?? '',
+            'manual_bill_count'      => $_POST['manual_bill_count'] ?? 0,
+            'manual_cancelled_count' => $_POST['manual_cancelled_count'] ?? 0,
+            'manual_cash_total'      => $_POST['manual_cash_total'] ?? 0,
+            'manual_card_total'      => $_POST['manual_card_total'] ?? 0,
+        ] : null;
 
         if ($shiftSaleId <= 0) {
             $this->redirect('/operator/sale-end', 'error', 'No active shift selected to close.');
         }
 
         try {
-            $res = (new ShiftSaleService())->closeShift($shiftSaleId, $operator, $nextTypeId, $remark);
+            $res = (new ShiftSaleService())->closeShift($shiftSaleId, $operator, $nextTypeId, $remark, $manualInput);
             $closed = $res['closed'];
             $opened = $res['opened'];
 
@@ -2541,13 +2547,19 @@ class OperatorController extends Controller
             $openedLabel = trim(((string) ($opened['type_code'] ?? '')) . ' ' . ((string) ($opened['type_name'] ?? '')), ' ');
             $openedId = (int) ($opened['shift_sale_id'] ?? 0);
             $totalFormatted = number_format((float) ($closed['total_sales'] ?? 0), 2);
+            $closedType = strtoupper((string) ($closed['sale_type'] ?? 'SYSTEM'));
+            $typeSuffix = $closedType === 'COMBINED'
+                ? ' (System + Manual)'
+                : ($closedType === 'MANUAL' ? ' (Manual)' : '');
 
             Security::auditLog('shift_closed', [
                 'operator' => $operator['username'] ?? 'operator',
                 'closed_shift_id' => $shiftSaleId,
                 'opened_shift_id' => $openedId,
+                'sale_type' => $closedType,
                 'bill_count' => (int) ($closed['bill_count'] ?? 0),
                 'total_sales' => (float) ($closed['total_sales'] ?? 0),
+                'manual_total_sales' => (float) ($closed['man_total_sales'] ?? 0),
             ]);
             $this->logActivity(
                 $operator,
@@ -2555,13 +2567,17 @@ class OperatorController extends Controller
                 'shift_sales',
                 'shift_sale',
                 $shiftSaleId,
-                "Closed shift #{$shiftSaleId} ({$closedLabel}, LKR {$totalFormatted}) and opened shift #{$openedId} ({$openedLabel})",
+                "Closed shift #{$shiftSaleId} ({$closedLabel}{$typeSuffix}, LKR {$totalFormatted}) and opened shift #{$openedId} ({$openedLabel})",
                 ['status' => 'open'],
                 [
                     'status' => 'closed',
+                    'sale_type' => $closedType,
                     'bill_count' => (int) ($closed['bill_count'] ?? 0),
                     'cancelled_count' => (int) ($closed['cancelled_count'] ?? 0),
                     'total_sales' => (float) ($closed['total_sales'] ?? 0),
+                    'manual_total_sales' => (float) ($closed['man_total_sales'] ?? 0),
+                    'manual_opening_no' => $closed['manual_opening_no'] ?? null,
+                    'manual_closing_no' => $closed['manual_closing_no'] ?? null,
                     'next_shift_id' => $openedId,
                 ]
             );
@@ -2569,7 +2585,7 @@ class OperatorController extends Controller
             $this->redirect(
                 '/operator/sale-end',
                 'success',
-                "Shift #{$shiftSaleId} ({$closedLabel}) closed with LKR {$totalFormatted} total sales. Shift #{$openedId} ({$openedLabel}) is now open."
+                "Shift #{$shiftSaleId} ({$closedLabel}{$typeSuffix}) closed with LKR {$totalFormatted} total sales. Shift #{$openedId} ({$openedLabel}) is now open."
             );
         } catch (DomainException $exception) {
             $this->redirect('/operator/sale-end', 'error', $exception->getMessage());

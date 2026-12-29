@@ -472,7 +472,7 @@ $statusBadge = static function (string $status): array {
                     </fieldset>
 
                     <div class="field mono-in">
-                        <label class="lbl" for="mpReceiptNo">Receipt No <span class="req">*</span></label>
+                        <label class="lbl" for="mpReceiptNo">Receipt No/Reference No <span class="req">*</span></label>
                         <input type="text" id="mpReceiptNo" name="receipt_no" placeholder="e.g. RCP-2026-001" maxlength="40" autocomplete="off" required>
                     </div>
 

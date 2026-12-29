@@ -10,21 +10,27 @@
 --   - `admin_user_account` : Admin & Operator staff credentials
 --   - `user_account`       : Driver & Owner portal credentials
 --
--- Seeded Login Accounts (salted SHA-512 `$6$rounds=100000` hashes, a unique random salt per account):
---   /admin/login  (Operator portal): operator   / oper123   (access_level: OPERATOR)
+-- Seeded Login Accounts (salted SHA-512 `$6$rounds=100000` hashes, a unique random salt per account; `sync01` uses PBKDF2 and auto-upgrades on login):
+--   /admin/login  (Operator portal): operator   / oper123   (access_level: ASA_USER)
 --   /admin/login  (Operator portal): asa001     / oper123   (access_level: ASA_USER)
---   /admin/login  (Admin portal)   : admin      / admin123  (access_level: ADMIN)
+--   /admin/login  (Admin portal)   : Admin      / Admin123  (access_level: ADMIN)
 --   /admin/login  (Admin portal)   : asa_sup01  / admin123  (access_level: ASA_SUP)
---   /admin/login  (Admin portal)   : manager01  / admin123  (access_level: DUTY_MANAGER)
---   /admin/login  (Admin portal)   : sync01     / sync123   (access_level: SYNC)
+--   /admin/login  (Duty Manager)   : manager01  / admin123  (access_level: DUTY_MANAGER -> /duty/approvals)
+--   /admin/login  (ERP Sync)       : sync01     / sync123   (access_level: SYNC)
 --   /driver/login (Active driver)  : kamal      / driver123 (or NIC 199421801452)
 --   /driver/login (Active driver)  : nimal      / driver123 (or NIC 881234567V)
---   /driver/login (First-login)    : 199012345678 / 199012345678 (prompts /driver/first-login)
---   /driver/login (Suspended)      : dinesh     / driver123 (blocked: suspended vehicle)
+--   /driver/login (First-login)    : DRV-00003  / 199012345678 (or NIC 199012345678 -> /driver/first-login)
+--   /driver/login (Suspended)      : dinesh     / driver123 (or NIC 198734509876; blocked: suspended vehicle)
 --   /owner/login  (Active owner)   : sunil      / owner123  (or NIC 197512304512)
 --   /owner/login  (Active owner)   : rohan      / owner123  (or NIC 782345671V)
---   /owner/login  (First-login)    : 198109803344 / 198109803344 (prompts /owner/first-login)
---   /pay          (No login needed): Driver NICs (199421801452, 881234567V) or Owner NICs (197512304512, 782345671V)
+--   /owner/login  (First-login)    : OWN-00003  / 198109803344 (or NIC 198109803344 -> /owner/first-login)
+--   /owner/login  (Suspended veh.) : mahesh     / owner123  (or NIC 801456789V; vehicle WP PH-5540)
+--   /pay          (No login needed): NIC + vehicle plate (e.g. 199421801452 + WP CAB-4821)
+--
+-- Post-import steps:
+--   1. Set `NIC_HASH_KEY` (64 random hex chars) in `.env` and run `php scripts/migrate-nics.php`.
+--   2. Configure each owner's `monthly_fee` via `/admin/monthly-fee` before testing `/pay` or `/operator/manual-payment`.
+--   3. Verify setup with `php scripts/test-db.php`.
 -- ============================================================
 
 CREATE DATABASE IF NOT EXISTS `taxi_f`
@@ -499,23 +505,32 @@ CREATE TABLE `shift_type` (
 CREATE TABLE `shift_sale` (
     `shift_sale_id`     BIGINT        NOT NULL AUTO_INCREMENT,
     `shift_type_id`     INT           NOT NULL,
-    `sale_type`         ENUM('SYSTEM','MANUAL') NOT NULL DEFAULT 'SYSTEM',
+    `sale_type`         ENUM('SYSTEM','MANUAL','COMBINED') NOT NULL DEFAULT 'SYSTEM',
     `shift_date`        DATE          NOT NULL,
     `started_at`        DATETIME      NOT NULL,
     `ended_at`          DATETIME      DEFAULT NULL,
-    `opening_bill_no`   INT           DEFAULT NULL,
-    `closing_bill_no`   INT           DEFAULT NULL,
-    `manual_book_no`    VARCHAR(30)   DEFAULT NULL,
+    `opening_bill_no`        INT           DEFAULT NULL,
+    `closing_bill_no`        INT           DEFAULT NULL,
+    `system_bill_count`      INT           NOT NULL DEFAULT 0,
+    `system_cancelled_count` INT           NOT NULL DEFAULT 0,
+    `system_cash_total`      DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `system_card_total`      DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `system_total_sales`     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `manual_book_no`         VARCHAR(30)   DEFAULT NULL,
     `manual_opening_no` VARCHAR(30)   DEFAULT NULL,
     `manual_closing_no` VARCHAR(30)   DEFAULT NULL,
     `downtime_from`     DATETIME      DEFAULT NULL,
     `downtime_to`       DATETIME      DEFAULT NULL,
-    `manual_reason`     VARCHAR(255)  DEFAULT NULL,
+    `manual_reason`          VARCHAR(255)  DEFAULT NULL,
+    `manual_bill_count`      INT           NOT NULL DEFAULT 0,
+    `manual_cancelled_count` INT           NOT NULL DEFAULT 0,
+    `manual_cash_total`      DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `manual_card_total`      DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+    `manual_total_sales`     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
     `bill_count`        INT           NOT NULL DEFAULT 0,
     `cancelled_count`   INT           NOT NULL DEFAULT 0,
     `cash_total`        DECIMAL(14,2) NOT NULL DEFAULT 0.00,
     `card_total`        DECIMAL(14,2) NOT NULL DEFAULT 0.00,
-    `voucher_total`     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
     `total_sales`       DECIMAL(14,2) NOT NULL DEFAULT 0.00,
     `status`            ENUM('open','closed','sup_approved','manager_approved','synced') NOT NULL DEFAULT 'open',
     `closed_by`         INT           DEFAULT NULL,
@@ -550,6 +565,9 @@ CREATE TABLE `shift_sale` (
      OR (`sale_type` = 'MANUAL' AND `opening_bill_no` IS NULL AND `closing_bill_no` IS NULL
          AND `manual_opening_no` IS NOT NULL AND `manual_closing_no` IS NOT NULL
          AND `manual_reason` IS NOT NULL)
+     OR (`sale_type` = 'COMBINED'
+         AND `manual_opening_no` IS NOT NULL AND `manual_closing_no` IS NOT NULL
+         AND `manual_reason` IS NOT NULL)
     )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -565,7 +583,7 @@ CREATE TABLE `shift_operator` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================
--- 18B. SYSTEM SETTINGS (PAX Billing Rates & Limits)
+-- 18C. SYSTEM SETTINGS (PAX Billing Rates & Limits)
 -- ============================================================
 
 CREATE TABLE `settings` (
@@ -711,7 +729,6 @@ INSERT INTO `monthlyincome` (`value`) VALUES
 INSERT INTO `settings` (`parameter`, `value`) VALUES
     ('extra_drop_rate', '300.00'),
     ('extra_km_rate',   '130.00'),
-    ('f3_surcharge',    '1000.00'),
     ('max_passengers',  '8'),
     ('max_extra_drops', '20'),
     ('max_extra_km',    '500'),

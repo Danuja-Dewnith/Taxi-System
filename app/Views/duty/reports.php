@@ -188,17 +188,15 @@ $kpiIcon = static fn(string $k): string =>
     $avgBill    = (float) ($kpis['avg'] ?? 0.0);
     $cashTotal  = (float) ($kpis['cash'] ?? 0.0);
     $cardTotal  = (float) ($kpis['card'] ?? 0.0);
-    $vouchTotal = (float) ($kpis['voucher'] ?? 0.0);
 
-    $payDenom = $cashTotal + $cardTotal + $vouchTotal;
+    $payDenom = $cashTotal + $cardTotal;
     if ($payDenom <= 0.0 && $totalSales > 0.0) {
         $payDenom = $totalSales;
     }
 
     $payItems = [
-        ['Cash',    $cashTotal,  'is-cash'],
-        ['Card',    $cardTotal,  'is-card'],
-        ['Voucher', $vouchTotal, 'is-voucher'],
+        ['Cash', $cashTotal, 'is-cash'],
+        ['Card', $cardTotal, 'is-card'],
     ];
 
     $chartTitle = trim((string) ($report['chartTitle'] ?? '')) ?: 'Sales trend';
@@ -324,7 +322,6 @@ $kpiIcon = static fn(string $k): string =>
                             <th class="r">Bills</th>
                             <th class="r">Cash (LKR)</th>
                             <th class="r">Card (LKR)</th>
-                            <th class="r">Voucher (LKR)</th>
                             <th class="r">Total (LKR)</th>
                         </tr>
                     </thead>
@@ -336,7 +333,6 @@ $kpiIcon = static fn(string $k): string =>
                                 <td class="r mono"><?= (int) ($row['bills'] ?? 0) ?></td>
                                 <td class="r nowrap"><?= $e($money($row['cash'] ?? 0)) ?></td>
                                 <td class="r nowrap"><?= $e($money($row['card'] ?? 0)) ?></td>
-                                <td class="r nowrap"><?= $e($money($row['voucher'] ?? 0)) ?></td>
                                 <td class="r amount nowrap"><?= $e($money($row['total'] ?? 0)) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -347,7 +343,6 @@ $kpiIcon = static fn(string $k): string =>
                             <td class="r mono"><strong><?= number_format($totalBills) ?></strong></td>
                             <td class="r nowrap"><strong><?= $e($money($cashTotal)) ?></strong></td>
                             <td class="r nowrap"><strong><?= $e($money($cardTotal)) ?></strong></td>
-                            <td class="r nowrap"><strong><?= $e($money($vouchTotal)) ?></strong></td>
                             <td class="r amount nowrap"><strong><?= $e($money($totalSales)) ?></strong></td>
                         </tr>
                     </tfoot>

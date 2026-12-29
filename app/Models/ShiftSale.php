@@ -27,7 +27,10 @@ class ShiftSale extends Model
         self::MANAGER_APPROVED,
         self::SYNCED,
     ];
-    public const SALE_TYPES = ['SYSTEM', 'MANUAL'];
+    public const SYSTEM = 'SYSTEM';
+    public const MANUAL = 'MANUAL';
+    public const COMBINED = 'COMBINED';
+    public const SALE_TYPES = [self::SYSTEM, self::MANUAL, self::COMBINED];
 
     /** @var array<int, string> */
     protected static array $fillable = [
@@ -38,17 +41,26 @@ class ShiftSale extends Model
         'ended_at',
         'opening_bill_no',
         'closing_bill_no',
+        'system_bill_count',
+        'system_cancelled_count',
+        'system_cash_total',
+        'system_card_total',
+        'system_total_sales',
         'manual_book_no',
         'manual_opening_no',
         'manual_closing_no',
         'downtime_from',
         'downtime_to',
         'manual_reason',
+        'manual_bill_count',
+        'manual_cancelled_count',
+        'manual_cash_total',
+        'manual_card_total',
+        'manual_total_sales',
         'bill_count',
         'cancelled_count',
         'cash_total',
         'card_total',
-        'voucher_total',
         'total_sales',
         'status',
         'closed_by',

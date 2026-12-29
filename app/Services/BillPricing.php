@@ -10,15 +10,15 @@ use App\Models\Setting;
  * Passenger bill price calculation (server side is the single source of truth;
  * the pop-up only shows a live preview using the same numbers).
  *
- *   total = base fare + F3 capacity surcharge + extra drops x rate + extra km x rate
+ *   total = base fare + extra drops x rate + extra km x rate
  *
  * Base fare is the destination's `acprice` for an AC taxi, or `price` for a non-AC taxi.
+ * No extra surcharge is added based on vehicle type / capacity (`F0`–`F3`).
  * Live rates & limits are stored in the `settings` table (`id`, `parameter`, `value`);
  * the constants below serve as safe fallback defaults if a row is missing.
  */
 final class BillPricing
 {
-    public const F3_SURCHARGE = 1000.00;
     public const EXTRA_DROP_RATE = 300.00;
     public const EXTRA_MILE_RATE = 130.00;
 
@@ -33,7 +33,6 @@ final class BillPricing
 
     public const PARAM_EXTRA_DROP_RATE = 'extra_drop_rate';
     public const PARAM_EXTRA_KM_RATE   = 'extra_km_rate';
-    public const PARAM_F3_SURCHARGE    = 'f3_surcharge';
     public const PARAM_MAX_PASSENGERS  = 'max_passengers';
     public const PARAM_MAX_EXTRA_DROPS = 'max_extra_drops';
     public const PARAM_MAX_EXTRA_KM    = 'max_extra_km';
@@ -75,16 +74,6 @@ final class BillPricing
                 'max'     => 100000.0,
                 'default' => '130.00',
                 'help'    => 'Charge added per extra kilometer on a PAX bill.',
-            ],
-            self::PARAM_F3_SURCHARGE => [
-                'label'   => 'F3 Special Request Surcharge',
-                'group'   => 'rates',
-                'unit'    => 'LKR',
-                'type'    => 'decimal',
-                'min'     => 0.0,
-                'max'     => 100000.0,
-                'default' => '1000.00',
-                'help'    => 'Extra surcharge applied when a passenger requests an F3 vehicle as a Special Request.',
             ],
             self::PARAM_MAX_PASSENGERS => [
                 'label'   => 'Max Passengers per Bill',
@@ -139,11 +128,6 @@ final class BillPricing
         return round(Setting::getFloat(self::PARAM_EXTRA_KM_RATE, self::EXTRA_MILE_RATE, 0.0, 100000.0), 2);
     }
 
-    public static function f3Surcharge(): float
-    {
-        return round(Setting::getFloat(self::PARAM_F3_SURCHARGE, self::F3_SURCHARGE, 0.0, 100000.0), 2);
-    }
-
     public static function maxPassengers(): int
     {
         return Setting::getInt(self::PARAM_MAX_PASSENGERS, self::MAX_PASSENGERS, 1, 50);
@@ -168,7 +152,6 @@ final class BillPricing
      * Live pricing & limit config for the PAX Bill UI and JS live preview.
      *
      * @return array{
-     *     f3: float,
      *     drop: float,
      *     mile: float,
      *     maxPassengers: int,
@@ -180,7 +163,6 @@ final class BillPricing
     public static function config(): array
     {
         return [
-            'f3'            => self::f3Surcharge(),
             'drop'          => self::extraDropRate(),
             'mile'          => self::extraKmRate(),
             'maxPassengers' => self::maxPassengers(),
@@ -192,25 +174,22 @@ final class BillPricing
 
     /**
      * @param array<string, mixed>|null $destination Row from the `Destination` table
-     * @return array{base: float, capacity_charge: float, drops_charge: float, miles_charge: float, total: float}
+     * @return array{base: float, drops_charge: float, miles_charge: float, total: float}
      */
-    public static function calculate(?array $destination, string $actype, string $capacity, int $extDrops, float $extMiles, bool $specialRequest = false): array
+    public static function calculate(?array $destination, string $actype, int $extDrops = 0, float $extMiles = 0.0): array
     {
         $price = (float) ($destination['price'] ?? 0);
         $acPrice = (float) ($destination['acprice'] ?? 0);
 
         $base = $actype === 'AC' ? ($acPrice > 0 ? $acPrice : $price) : $price;
-        // The F3 surcharge applies only when the passenger asked for an F3 (Special Request).
-        $capacityCharge = ($specialRequest && $capacity === 'F3') ? self::f3Surcharge() : 0.0;
         $dropsCharge = max(0, $extDrops) * self::extraDropRate();
         $milesCharge = max(0.0, $extMiles) * self::extraKmRate();
 
         return [
             'base' => round($base, 2),
-            'capacity_charge' => round($capacityCharge, 2),
             'drops_charge' => round($dropsCharge, 2),
             'miles_charge' => round($milesCharge, 2),
-            'total' => round($base + $capacityCharge + $dropsCharge + $milesCharge, 2),
+            'total' => round($base + $dropsCharge + $milesCharge, 2),
         ];
     }
 }

@@ -52,7 +52,7 @@ require __DIR__ . '/partials/LayoutStart.php';
       <div class="row-wrap" style="align-items:flex-start">
         <div style="flex:1 1 360px">
           <h2 class="page-title">System settings</h2>
-          <p class="page-sub" style="max-width:680px">Manage all parameters stored in the <code>settings</code> table (extra drop rate, extra KM rate, F3 surcharge, bill limits, and custom parameters). Saved changes take effect immediately.</p>
+          <p class="page-sub" style="max-width:680px">Manage all parameters stored in the <code>settings</code> table (extra drop rate, extra KM rate, bill limits, and custom parameters). Saved changes take effect immediately.</p>
         </div>
         <div class="actions">
           <a class="btn btn-primary" href="<?= e($url('/admin/settings/create')) ?>">

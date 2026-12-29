@@ -65,7 +65,6 @@
   var csrf = app.dataset.csrf || '';
   var storeUrl = app.dataset.storeUrl || '';
   var nextUrl = app.dataset.nextUrl || '';
-  var F3 = parseFloat(app.dataset.f3) || 0;
   var DROP = parseFloat(app.dataset.drop) || 0;
   var MILE = parseFloat(app.dataset.mile) || 0;
   var MAX_PAX = parseInt(app.dataset.maxPassengers, 10) || 8;
@@ -211,11 +210,9 @@
     var price = parseFloat(opt.dataset.price) || 0;
     var acPrice = parseFloat(opt.dataset.acprice) || 0;
     var base = acType.value === 'AC' ? (acPrice > 0 ? acPrice : price) : price;
-    var isSpecialReq = Boolean(specialRequest && specialRequest.checked);
-    var f3 = (isSpecialReq && capacity.value === 'F3') ? F3 : 0;
     var d = Math.max(0, parseInt(drops.value, 10) || 0) * DROP;
     var m = Math.max(0, parseFloat(miles.value) || 0) * MILE;
-    return Math.round((base + f3 + d + m) * 100) / 100;
+    return Math.round((base + d + m) * 100) / 100;
   }
 
   function buildNextVehicleUrl() {
@@ -429,14 +426,11 @@
     var price = parseFloat(opt.dataset.price) || 0;
     var acPrice = parseFloat(opt.dataset.acprice) || 0;
     var base = acType.value === 'AC' ? (acPrice > 0 ? acPrice : price) : price;
-    var isSpecialReq = Boolean(specialRequest && specialRequest.checked);
-    var f3 = (isSpecialReq && capacity.value === 'F3') ? F3 : 0;
     var d = Math.max(0, parseInt(drops.value, 10) || 0) * DROP;
     var m = Math.max(0, parseFloat(miles.value) || 0) * MILE;
-    var total = base + f3 + d + m;
+    var total = base + d + m;
 
     var parts = ['Fare ' + base.toLocaleString('en-US')];
-    if (f3) parts.push('F3 +' + f3.toLocaleString('en-US'));
     if (d) parts.push('drops +' + d.toLocaleString('en-US'));
     if (m) parts.push('km +' + m.toLocaleString('en-US'));
     totalEl.textContent = money(total);

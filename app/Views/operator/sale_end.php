@@ -1,6 +1,6 @@
 <?php
 /**
- * Operator: Sale End — Current Shift Summary, Close Shift (Auto-Open Next), Manual Downtime Sales, & Shift History.
+ * Operator: Sale End — Current Shift Summary, Unified Tabbed Close Shift (System + Manual Downtime), & Shift History.
  *
  * @var string $title, $name, $initials, $role, $activeNav, $today, $csrfToken
  * @var int $unread
@@ -75,6 +75,12 @@ $suggestedFirstId = (int) ($suggestedFirstType['shift_type_id'] ?? 0);
 $suggestedNextId = (int) ($suggestedNextType['shift_type_id'] ?? 0);
 $openShiftId = (int) ($openShift['shift_sale_id'] ?? 0);
 $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators'] : [];
+$liveSysTotal = (float) ($liveSummary['total_sales'] ?? 0);
+$liveHasSysBills = $liveSummary !== null && (
+    $liveSummary['opening_bill_no'] !== null
+    || (int) ($liveSummary['bill_count'] ?? 0) > 0
+    || (int) ($liveSummary['cancelled_count'] ?? 0) > 0
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -126,12 +132,9 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
             <div class="page-head">
                 <div>
                     <h2>Shift Handover &amp; Sale End</h2>
-                    <p>Monitor the live shift, close Sale End to automatically open the next shift, or record manual downtime sales for approval.</p>
+                    <p>Monitor the live shift and press Close Shift (Sale End) to finalize system sales (plus optional manual downtime sales in the Manual Sale tab) and automatically open the next shift.</p>
                 </div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap">
-                    <button type="button" class="btn-line pill" id="btnOpenManualModal">
-                        <?= $icon('plus') ?>Record Manual Sales
-                    </button>
                     <?php if ($openShift !== null): ?>
                         <button type="button" class="btn-confirm-yellow" id="btnOpenCloseModal">
                             <?= $icon('check') ?>Close Shift (Sale End)
@@ -214,10 +217,10 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                 <section class="stats">
                     <article class="card stat highlight">
                         <div>
-                            <small>Running Total Sales</small>
+                            <small>Running System Sales</small>
                             <strong>LKR <?= $e($money($liveSummary['total_sales'] ?? 0)) ?></strong>
                             <span class="sub muted">
-                                Cash <?= $e($money($liveSummary['cash_total'] ?? 0)) ?> · Card <?= $e($money($liveSummary['card_total'] ?? 0)) ?> · Voucher <?= $e($money($liveSummary['voucher_total'] ?? 0)) ?>
+                                Cash <?= $e($money($liveSummary['cash_total'] ?? 0)) ?> · Card <?= $e($money($liveSummary['card_total'] ?? 0)) ?>
                             </span>
                         </div>
                         <span class="tile tone-yellow"><?= $icon('cash') ?></span>
@@ -286,7 +289,7 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                                 <th>Bill / Book Range</th>
                                 <th>Operators / Source</th>
                                 <th>Bills</th>
-                                <th>Cash / Card / Voucher</th>
+                                <th>Cash / Card</th>
                                 <th class="r">Total (LKR)</th>
                                 <th>Status</th>
                             </tr>
@@ -295,13 +298,16 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                         <?php foreach ($recentShifts as $s): ?>
                             <?php
                             $sid = (int) ($s['shift_sale_id'] ?? 0);
-                            $isManual = strtoupper((string) ($s['sale_type'] ?? 'SYSTEM')) === 'MANUAL';
+                            $saleType = strtoupper((string) ($s['sale_type'] ?? 'SYSTEM'));
+                            $isManual = $saleType === 'MANUAL';
+                            $isCombined = $saleType === 'COMBINED';
                             $stKey = (string) ($s['status'] ?? 'open');
                             $ops = is_array($s['operators'] ?? null) ? $s['operators'] : [];
                             $opNames = array_map(static fn(array $o): string => (string) ($o['name'] ?? $o['username'] ?? ''), $ops);
                             $searchBlob = strtolower(implode(' ', [
                                 '#' . $sid,
-                                (string) ($s['sale_type'] ?? ''),
+                                $saleType,
+                                $isCombined ? 'system manual combined' : '',
                                 (string) ($s['type_code'] ?? ''),
                                 (string) ($s['type_name'] ?? ''),
                                 (string) ($s['shift_date'] ?? ''),
@@ -313,12 +319,14 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                                 (string) ($s['entered_by_name'] ?? ''),
                                 implode(' ', $opNames),
                             ]));
+                            $chipClass = $isCombined ? 'comb' : ($isManual ? 'susp' : 'reg');
+                            $chipLabel = $isCombined ? 'SYS + MAN' : ($isManual ? 'MANUAL' : 'SYSTEM');
                             ?>
                             <tr data-status="<?= $e($stKey) ?>" data-search="<?= $e($searchBlob) ?>">
                                 <td>
                                     <strong class="mono">#<?= $sid ?></strong>
                                     <div style="margin-top:3px">
-                                        <span class="chip <?= $isManual ? 'susp' : 'reg' ?>"><?= $isManual ? 'MANUAL' : 'SYSTEM' ?></span>
+                                        <span class="chip <?= $chipClass ?>"><?= $chipLabel ?></span>
                                     </div>
                                 </td>
                                 <td>
@@ -330,7 +338,18 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                                     <div class="mono">→ <?= $s['ended_at'] !== null ? $e($fmtDt((string) $s['ended_at'])) : 'Running' ?></div>
                                 </td>
                                 <td>
-                                    <?php if ($isManual): ?>
+                                    <?php if ($isCombined): ?>
+                                        <?php if (!empty($s['opening_bill_no'])): ?>
+                                            <div><span class="muted" style="font-size:11px">Sys:</span> <strong class="mono">#<?= (int) $s['opening_bill_no'] ?> → #<?= (int) $s['closing_bill_no'] ?></strong></div>
+                                        <?php endif; ?>
+                                        <div><span class="muted" style="font-size:11px">Man:</span> <strong class="mono"><?= $e((string) ($s['manual_opening_no'] ?? '—')) ?> → <?= $e((string) ($s['manual_closing_no'] ?? '—')) ?></strong></div>
+                                        <?php if (!empty($s['manual_book_no'])): ?>
+                                            <div class="muted" style="font-size:11px">Book: <?= $e((string) $s['manual_book_no']) ?></div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($s['manual_reason'])): ?>
+                                            <div class="muted" style="font-size:11px;max-width:200px;white-space:normal"><?= $e((string) $s['manual_reason']) ?></div>
+                                        <?php endif; ?>
+                                    <?php elseif ($isManual): ?>
                                         <strong class="mono"><?= $e((string) ($s['manual_opening_no'] ?? '—')) ?> → <?= $e((string) ($s['manual_closing_no'] ?? '—')) ?></strong>
                                         <?php if (!empty($s['manual_book_no'])): ?>
                                             <div class="muted" style="font-size:11px">Book: <?= $e((string) $s['manual_book_no']) ?></div>
@@ -345,7 +364,12 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                                     <?php endif; ?>
                                 </td>
                                 <td style="font-size:12px">
-                                    <?php if ($isManual): ?>
+                                    <?php if ($isCombined): ?>
+                                        <?php if ($opNames !== []): ?>
+                                            <div><?= $e(implode(', ', $opNames)) ?></div>
+                                        <?php endif; ?>
+                                        <div class="muted" style="font-size:11px">Manual by <strong><?= $e((string) ($s['entered_by_name'] ?? '—')) ?></strong></div>
+                                    <?php elseif ($isManual): ?>
                                         <span class="muted">Entered by <strong><?= $e((string) ($s['entered_by_name'] ?? '—')) ?></strong></span>
                                     <?php elseif ($opNames !== []): ?>
                                         <?= $e(implode(', ', $opNames)) ?>
@@ -355,17 +379,25 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
                                 </td>
                                 <td class="mono">
                                     <strong><?= (int) ($s['bill_count'] ?? 0) ?></strong>
+                                    <?php if ($isCombined): ?>
+                                        <div class="muted" style="font-size:10.5px">S:<?= (int) ($s['sys_bill_count'] ?? 0) ?> + M:<?= (int) ($s['man_bill_count'] ?? 0) ?></div>
+                                    <?php endif; ?>
                                     <?php if ((int) ($s['cancelled_count'] ?? 0) > 0): ?>
                                         <div class="muted" style="font-size:11px"><?= (int) $s['cancelled_count'] ?> cancelled</div>
                                     <?php endif; ?>
                                 </td>
                                 <td class="muted mono" style="font-size:11.5px">
                                     C: <?= $e($money($s['cash_total'] ?? 0)) ?><br>
-                                    D: <?= $e($money($s['card_total'] ?? 0)) ?><br>
-                                    V: <?= $e($money($s['voucher_total'] ?? 0)) ?>
+                                    D: <?= $e($money($s['card_total'] ?? 0)) ?>
                                 </td>
                                 <td class="r amount mono">
                                     <strong><?= $e($money($s['total_sales'] ?? 0)) ?></strong>
+                                    <?php if ($isCombined): ?>
+                                        <div class="muted" style="font-size:10.5px;font-weight:500">
+                                            S: <?= $e($money($s['sys_total_sales'] ?? 0)) ?><br>
+                                            M: <?= $e($money($s['man_total_sales'] ?? 0)) ?>
+                                        </div>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <span class="chip <?= $statusChipClass($stKey) ?>"><?= $e((string) ($s['status_label'] ?? ucfirst($stKey))) ?></span>
@@ -395,164 +427,187 @@ $liveOps = is_array($liveSummary['operators'] ?? null) ? $liveSummary['operators
     </div>
 </div>
 
-<!-- ==================== MODAL 1: CLOSE SHIFT (SALE END) ==================== -->
+<!-- ==================== UNIFIED TABBED SALE END MODAL (SYSTEM + MANUAL) ==================== -->
 <?php if ($openShift !== null && $liveSummary !== null): ?>
 <div class="modal-backdrop" id="closeShiftModal" role="dialog" aria-modal="true" aria-labelledby="closeShiftTitle" hidden>
-    <div class="modal modal-md">
+    <div class="modal modal-lg"
+         id="saleEndModalBox"
+         data-sys-total="<?= $e(number_format($liveSysTotal, 2, '.', '')) ?>"
+         data-has-sys-bills="<?= $liveHasSysBills ? '1' : '0' ?>">
         <header class="modal-head">
             <div>
                 <h2 id="closeShiftTitle">Confirm Sale End — Shift #<?= $openShiftId ?></h2>
-                <p>Closing this shift locks its totals for approval and automatically opens the next shift.</p>
+                <p>Close <strong><?= $e((string) ($openShift['type_code'] ?? '')) ?> · <?= $e((string) ($openShift['type_name'] ?? 'Shift')) ?></strong> (<?= $e((string) ($openShift['shift_date'] ?? $today)) ?>) with System totals, Manual downtime totals, or both combined.</p>
             </div>
             <button type="button" class="modal-close" data-close-modal aria-label="Close popup">&times;</button>
         </header>
-        <form method="post" action="<?= $e($url('/operator/sale-end/close')) ?>" id="closeShiftForm">
+
+        <form method="post" action="<?= $e($url('/operator/sale-end/close')) ?>" id="closeShiftForm" novalidate>
             <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
             <input type="hidden" name="shift_sale_id" value="<?= $openShiftId ?>">
-            <div class="modal-body">
-                <section class="form-card">
-                    <div class="confirm-row"><span>Closing Shift</span><strong>#<?= $openShiftId ?> · <?= $e((string) ($openShift['type_code'] ?? '')) ?> <?= $e((string) ($openShift['type_name'] ?? '')) ?></strong></div>
-                    <div class="confirm-row"><span>Issued / Cancelled Bills</span><strong class="mono"><?= (int) ($liveSummary['bill_count'] ?? 0) ?> issued · <?= (int) ($liveSummary['cancelled_count'] ?? 0) ?> cancelled</strong></div>
-                    <div class="confirm-row"><span>Cash / Card / Voucher</span><strong class="mono">LKR <?= $e($money($liveSummary['cash_total'] ?? 0)) ?> / <?= $e($money($liveSummary['card_total'] ?? 0)) ?> / <?= $e($money($liveSummary['voucher_total'] ?? 0)) ?></strong></div>
-                    <div class="confirm-row total"><span>Running Total Sales</span><strong class="mono">LKR <?= $e($money($liveSummary['total_sales'] ?? 0)) ?></strong></div>
-                </section>
 
-                <section class="form-card">
-                    <div class="grid2">
-                        <label class="field span2">
-                            <span class="lbl">Next Shift to Open Automatically <span class="req">*</span></span>
-                            <select name="next_shift_type_id" required>
-                                <?php foreach ($shiftTypes as $st): ?>
-                                    <?php $tid = (int) ($st['shift_type_id'] ?? 0); ?>
-                                    <option value="<?= $tid ?>"<?= $tid === $suggestedNextId ? ' selected' : '' ?>>
-                                        <?= $e((string) ($st['code'] ?? '')) ?> — <?= $e((string) ($st['name'] ?? '')) ?> (<?= $e(substr((string) ($st['start_time'] ?? ''), 0, 5)) ?>–<?= $e(substr((string) ($st['end_time'] ?? ''), 0, 5)) ?>, <?= (int) ($st['duration_hours'] ?? 0) ?>h)
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                        <label class="field span2">
-                            <span class="lbl">Closing Remark <span class="opt">(Optional)</span></span>
-                            <textarea name="remark" rows="2" maxlength="1000" placeholder="Handover notes, drawer variance notes..."></textarea>
-                        </label>
-                    </div>
-                </section>
+            <!-- Modal Tab Bar -->
+            <div class="se-tabs" role="tablist" aria-label="Sale End sections">
+                <button type="button"
+                        class="se-tab is-active"
+                        id="seTabBtnSystem"
+                        role="tab"
+                        aria-selected="true"
+                        aria-controls="sePanelSystem"
+                        data-se-tab="system">
+                    <span>1. System Sale</span>
+                    <span class="se-tab-badge mono">LKR <?= $e($money($liveSysTotal)) ?></span>
+                </button>
+                <button type="button"
+                        class="se-tab"
+                        id="seTabBtnManual"
+                        role="tab"
+                        aria-selected="false"
+                        aria-controls="sePanelManual"
+                        data-se-tab="manual">
+                    <span>2. Manual Sale (Downtime)</span>
+                    <span class="se-tab-badge mono" id="seManualTabBadge">Optional</span>
+                </button>
             </div>
+
+            <div class="modal-body">
+                <div class="se-modal-err" id="seModalError" role="alert" hidden></div>
+
+                <!-- TAB 1: SYSTEM SALE -->
+                <div id="sePanelSystem" role="tabpanel" aria-labelledby="seTabBtnSystem" style="display:flex;flex-direction:column;gap:14px">
+                    <section class="form-card">
+                        <div class="confirm-row"><span>Closing Shift</span><strong>#<?= $openShiftId ?> · <?= $e((string) ($openShift['type_code'] ?? '')) ?> <?= $e((string) ($openShift['type_name'] ?? '')) ?> (<?= $e((string) ($openShift['shift_date'] ?? $today)) ?>)</strong></div>
+                        <div class="confirm-row"><span>System Bill Range</span><strong class="mono"><?= $liveSummary['opening_bill_no'] !== null ? ('#' . (int) $liveSummary['opening_bill_no'] . ' → #' . (int) $liveSummary['closing_bill_no']) : 'No system bills' ?></strong></div>
+                        <div class="confirm-row"><span>System Issued / Cancelled Bills</span><strong class="mono"><?= (int) ($liveSummary['bill_count'] ?? 0) ?> issued · <?= (int) ($liveSummary['cancelled_count'] ?? 0) ?> cancelled</strong></div>
+                        <div class="confirm-row"><span>System Cash / Card</span><strong class="mono">LKR <?= $e($money($liveSummary['cash_total'] ?? 0)) ?> / <?= $e($money($liveSummary['card_total'] ?? 0)) ?></strong></div>
+                        <div class="confirm-row total"><span>System Sales Subtotal</span><strong class="mono">LKR <?= $e($money($liveSysTotal)) ?></strong></div>
+                    </section>
+
+                    <p class="se-tip">
+                        Was the system down during part or all of this shift? Open the <strong>2. Manual Sale (Downtime)</strong> tab above to attach paper-book sales to <strong>Shift #<?= $openShiftId ?></strong> before closing.
+                    </p>
+
+                    <section class="form-card">
+                        <div class="grid2">
+                            <label class="field span2">
+                                <span class="lbl">Next Shift to Open Automatically <span class="req">*</span></span>
+                                <select name="next_shift_type_id" id="seNextShiftType" required>
+                                    <?php foreach ($shiftTypes as $st): ?>
+                                        <?php $tid = (int) ($st['shift_type_id'] ?? 0); ?>
+                                        <option value="<?= $tid ?>"<?= $tid === $suggestedNextId ? ' selected' : '' ?>>
+                                            <?= $e((string) ($st['code'] ?? '')) ?> — <?= $e((string) ($st['name'] ?? '')) ?> (<?= $e(substr((string) ($st['start_time'] ?? ''), 0, 5)) ?>–<?= $e(substr((string) ($st['end_time'] ?? ''), 0, 5)) ?>, <?= (int) ($st['duration_hours'] ?? 0) ?>h)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label class="field span2">
+                                <span class="lbl">Closing Remark <span class="opt">(Optional)</span></span>
+                                <textarea name="remark" rows="2" maxlength="1000" placeholder="Handover notes, drawer variance notes..."></textarea>
+                            </label>
+                        </div>
+                    </section>
+                </div>
+
+                <!-- TAB 2: MANUAL SALE (DOWNTIME) -->
+                <div id="sePanelManual" role="tabpanel" aria-labelledby="seTabBtnManual" hidden style="display:flex;flex-direction:column;gap:14px">
+                    <label class="se-manual-toggle" id="seManualToggleBox" for="seIncludeManual">
+                        <input type="checkbox" name="include_manual" id="seIncludeManual" value="1">
+                        <span>
+                            <strong>Include Manual Downtime Sales for Shift #<?= $openShiftId ?> (<?= $e((string) ($openShift['type_code'] ?? '')) ?> · <?= $e((string) ($openShift['shift_date'] ?? $today)) ?>)</strong>
+                            <small>Check this when paper bills were written during system downtime in this shift. Both System and Manual figures will be saved together under this shift for single-step approval.</small>
+                        </span>
+                    </label>
+
+                    <div id="seManualFieldsWrap" class="se-manual-fields is-dim" style="display:flex;flex-direction:column;gap:14px">
+                        <section class="form-card">
+                            <header>
+                                <span class="step">01</span>
+                                <div class="grow"><h3>Manual Book &amp; Downtime Details</h3></div>
+                                <span class="req-note"><span class="req">*</span> Required when included</span>
+                            </header>
+                            <div class="grid2">
+                                <label class="field mono-in">
+                                    <span class="lbl">Manual Book No <span class="opt">(Optional)</span></span>
+                                    <input type="text" name="manual_book_no" id="msBookNo" maxlength="30" placeholder="e.g. MB-2026-04">
+                                </label>
+                                <div class="field"></div>
+                                <label class="field mono-in">
+                                    <span class="lbl">Manual Opening Bill No <span class="req">*</span></span>
+                                    <input type="text" name="manual_opening_no" id="msOpenNo" maxlength="30" placeholder="e.g. M00401">
+                                </label>
+                                <label class="field mono-in">
+                                    <span class="lbl">Manual Closing Bill No <span class="req">*</span></span>
+                                    <input type="text" name="manual_closing_no" id="msCloseNo" maxlength="30" placeholder="e.g. M00425">
+                                </label>
+                                <label class="field">
+                                    <span class="lbl">Downtime From <span class="opt">(Optional)</span></span>
+                                    <input type="datetime-local" name="downtime_from" id="msDownFrom">
+                                </label>
+                                <label class="field">
+                                    <span class="lbl">Downtime To <span class="opt">(Optional)</span></span>
+                                    <input type="datetime-local" name="downtime_to" id="msDownTo">
+                                </label>
+                                <label class="field span2">
+                                    <span class="lbl">Downtime / Manual Reason <span class="req">*</span></span>
+                                    <input type="text" name="manual_reason" id="msReason" minlength="3" maxlength="255" placeholder="e.g. Power outage / network downtime at Arrival Counter">
+                                </label>
+                            </div>
+                        </section>
+
+                        <section class="form-card">
+                            <header>
+                                <span class="step">02</span>
+                                <div class="grow"><h3>Manual Counts &amp; Sales Totals (LKR)</h3></div>
+                            </header>
+                            <div class="grid2">
+                                <label class="field">
+                                    <span class="lbl">Manual Issued Bill Count <span class="req">*</span></span>
+                                    <input type="number" name="manual_bill_count" id="msBillCount" min="0" step="1" value="0">
+                                </label>
+                                <label class="field">
+                                    <span class="lbl">Manual Cancelled Bill Count</span>
+                                    <input type="number" name="manual_cancelled_count" id="msCancelCount" min="0" step="1" value="0">
+                                </label>
+                                <label class="field mono-in">
+                                    <span class="lbl">Manual Cash Total (LKR) <span class="req">*</span></span>
+                                    <input type="number" name="manual_cash_total" id="msCash" min="0" step="0.01" value="0.00">
+                                </label>
+                                <label class="field mono-in">
+                                    <span class="lbl">Manual Card Total (LKR) <span class="req">*</span></span>
+                                    <input type="number" name="manual_card_total" id="msCard" min="0" step="0.01" value="0.00">
+                                </label>
+                                <label class="field span2 mono-in">
+                                    <span class="lbl">Manual Subtotal (Auto-Calculated)</span>
+                                    <input type="text" id="msTotalDisplay" class="turn-code-display" value="LKR 0.00" readonly>
+                                </label>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Combined Grand Total Strip (always visible across both tabs) -->
+            <div class="se-grand-bar">
+                <div class="se-grand-parts">
+                    <span>System: <strong class="mono">LKR <?= $e($money($liveSysTotal)) ?></strong></span>
+                    <span>+</span>
+                    <span>Manual: <strong class="mono" id="seGrandManual">Not included</strong></span>
+                </div>
+                <div class="se-grand-total">
+                    <span class="chip reg" id="seModeChip">SYSTEM ONLY</span>
+                    <span>Total:</span>
+                    <strong class="mono" id="seGrandTotal">LKR <?= $e($money($liveSysTotal)) ?></strong>
+                </div>
+            </div>
+
             <footer class="modal-foot">
                 <button type="button" class="btn-line pill" data-close-modal>Cancel</button>
-                <button type="submit" class="btn-confirm-yellow push">Confirm Close &amp; Open Next Shift</button>
+                <button type="submit" class="btn-confirm-yellow push" id="seSubmitBtn">Confirm Close &amp; Open Next Shift</button>
             </footer>
         </form>
     </div>
 </div>
 <?php endif; ?>
-
-<!-- ==================== MODAL 2: RECORD MANUAL SALES ==================== -->
-<div class="modal-backdrop" id="manualSaleModal" role="dialog" aria-modal="true" aria-labelledby="manualSaleTitle" hidden>
-    <div class="modal modal-lg">
-        <header class="modal-head">
-            <div>
-                <h2 id="manualSaleTitle">Record Manual Downtime Sales</h2>
-                <p>Enter summary totals from manual bill books used during system downtime. Submits directly as Closed for ASA Supervisor approval.</p>
-            </div>
-            <button type="button" class="modal-close" data-close-modal aria-label="Close popup">&times;</button>
-        </header>
-        <form method="post" action="<?= $e($url('/operator/sale-end/manual')) ?>" id="manualSaleForm">
-            <input type="hidden" name="_token" value="<?= $e($csrfToken) ?>">
-            <div class="modal-body">
-                <section class="form-card">
-                    <header>
-                        <span class="step">01</span>
-                        <div class="grow"><h3>Shift &amp; Manual Book Details</h3></div>
-                        <span class="req-note"><span class="req">*</span> Required</span>
-                    </header>
-                    <div class="grid2">
-                        <label class="field">
-                            <span class="lbl">Shift Type <span class="req">*</span></span>
-                            <select name="shift_type_id" required>
-                                <?php foreach ($shiftTypes as $st): ?>
-                                    <?php $tid = (int) ($st['shift_type_id'] ?? 0); ?>
-                                    <option value="<?= $tid ?>"<?= ($openShift !== null && $tid === (int) ($openShift['shift_type_id'] ?? 0)) ? ' selected' : '' ?>>
-                                        <?= $e((string) ($st['code'] ?? '')) ?> — <?= $e((string) ($st['name'] ?? '')) ?> (<?= (int) ($st['duration_hours'] ?? 0) ?>h)
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-                        </label>
-                        <label class="field">
-                            <span class="lbl">Shift Date <span class="req">*</span></span>
-                            <input type="date" name="shift_date" value="<?= $e($today) ?>" required>
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Manual Book No <span class="opt">(Optional)</span></span>
-                            <input type="text" name="manual_book_no" maxlength="30" placeholder="e.g. MB-2026-04">
-                        </label>
-                        <div class="field"></div>
-                        <label class="field mono-in">
-                            <span class="lbl">Manual Opening Bill No <span class="req">*</span></span>
-                            <input type="text" name="manual_opening_no" maxlength="30" placeholder="e.g. M00401" required>
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Manual Closing Bill No <span class="req">*</span></span>
-                            <input type="text" name="manual_closing_no" maxlength="30" placeholder="e.g. M00425" required>
-                        </label>
-                        <label class="field">
-                            <span class="lbl">Downtime From <span class="opt">(Optional)</span></span>
-                            <input type="datetime-local" name="downtime_from">
-                        </label>
-                        <label class="field">
-                            <span class="lbl">Downtime To <span class="opt">(Optional)</span></span>
-                            <input type="datetime-local" name="downtime_to">
-                        </label>
-                        <label class="field span2">
-                            <span class="lbl">Downtime / Manual Reason <span class="req">*</span></span>
-                            <input type="text" name="manual_reason" minlength="3" maxlength="255" placeholder="e.g. Power outage / network downtime at Arrival Counter" required>
-                        </label>
-                    </div>
-                </section>
-
-                <section class="form-card">
-                    <header>
-                        <span class="step">02</span>
-                        <div class="grow"><h3>Counts &amp; Sales Totals (LKR)</h3></div>
-                    </header>
-                    <div class="grid2">
-                        <label class="field">
-                            <span class="lbl">Issued Bill Count <span class="req">*</span></span>
-                            <input type="number" name="bill_count" min="0" step="1" value="0" required>
-                        </label>
-                        <label class="field">
-                            <span class="lbl">Cancelled Bill Count</span>
-                            <input type="number" name="cancelled_count" min="0" step="1" value="0">
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Cash Total (LKR) <span class="req">*</span></span>
-                            <input type="number" name="cash_total" id="msCash" min="0" step="0.01" value="0.00" required>
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Card Total (LKR) <span class="req">*</span></span>
-                            <input type="number" name="card_total" id="msCard" min="0" step="0.01" value="0.00" required>
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Voucher Total (LKR) <span class="req">*</span></span>
-                            <input type="number" name="voucher_total" id="msVoucher" min="0" step="0.01" value="0.00" required>
-                        </label>
-                        <label class="field mono-in">
-                            <span class="lbl">Total Sales (Auto-Calculated)</span>
-                            <input type="text" id="msTotalDisplay" class="turn-code-display" value="LKR 0.00" readonly>
-                        </label>
-                        <label class="field span2">
-                            <span class="lbl">Remark <span class="opt">(Optional)</span></span>
-                            <input type="text" name="remark" maxlength="1000" placeholder="Additional supervisor notes...">
-                        </label>
-                    </div>
-                </section>
-            </div>
-            <footer class="modal-foot">
-                <button type="button" class="btn-line pill" data-close-modal>Cancel</button>
-                <button type="submit" class="btn-primary push">Save Manual Sales</button>
-            </footer>
-        </form>
-    </div>
-</div>
 
 <script src="<?= $e($asset('assets/js/operator.js')) ?>" defer></script>
 <script src="<?= $e($asset('assets/js/operator-sale-end.js')) ?>" defer></script>

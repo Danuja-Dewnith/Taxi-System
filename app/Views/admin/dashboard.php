@@ -88,11 +88,15 @@ require __DIR__ . '/partials/LayoutStart.php';
               <table>
                 <thead><tr><th>Shift</th><th>Date</th><th>Type</th><th>Operators</th><th class="right">Total (LKR)</th><th class="right">Action</th></tr></thead>
                 <tbody>
-                  <?php foreach ($waiting as $r): $manual = strtoupper((string) ($r['sale_type'] ?? '')) === 'MANUAL'; ?>
+                  <?php foreach ($waiting as $r):
+                      $sType = strtoupper((string) ($r['sale_type'] ?? 'SYSTEM'));
+                      $manual = $sType === 'MANUAL';
+                      $combined = $sType === 'COMBINED';
+                  ?>
                     <tr>
                       <td><strong><?= e(trim(($r['type_code'] ?? '') . ' ' . ($r['type_name'] ?? ''))) ?></strong></td>
                       <td class="muted"><?= e($r['shift_date'] ?? '') ?></td>
-                      <td><?= chip($manual ? 'Manual' : 'System', $manual ? 'yellow' : 'blue') ?></td>
+                      <td><?= chip($combined ? 'System + Manual' : ($manual ? 'Manual' : 'System'), $combined ? 'purple' : ($manual ? 'yellow' : 'blue')) ?></td>
                       <td><?= $manual ? e($r['entered_by_name'] ?? '—') : count($r['operators'] ?? []) ?></td>
                       <td class="right bold"><?= money($r['total_sales'] ?? 0) ?></td>
                       <td class="right"><a class="btn <?= $canApproveSomething ? 'btn-primary' : 'btn-outline' ?> btn-review" href="<?= e($url('/admin/sale-approvals/' . (int) $r['shift_sale_id'])) ?>"><?= $canApproveSomething ? 'Review' : 'View' ?></a></td>

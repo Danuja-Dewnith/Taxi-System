@@ -28,12 +28,12 @@ class SalesReportService
      *   title: string,
      *   prevAnchor: string,
      *   nextAnchor: ?string,
-     *   kpis: array{total: float, bills: int, cancelled: int, cash: float, card: float, voucher: float, avg: float},
-     *   prev: array{total: float, bills: int, cancelled: int, cash: float, card: float, voucher: float, avg: float},
+     *   kpis: array{total: float, bills: int, cancelled: int, cash: float, card: float, avg: float},
+     *   prev: array{total: float, bills: int, cancelled: int, cash: float, card: float, avg: float},
      *   labels: array<int, string>,
      *   values: array<int, float>,
      *   chartTitle: string,
-     *   table: array<int, array{name: string, note: string, bills: int, cash: float, card: float, voucher: float, total: float}>,
+     *   table: array<int, array{name: string, note: string, bills: int, cash: float, card: float, total: float}>,
      *   tableHead: array{0: string, 1: string}
      * }
      */
@@ -117,7 +117,7 @@ class SalesReportService
      * Compute aggregate KPIs from a set of `shift_sale` rows.
      *
      * @param array<int, array<string, mixed>> $rows
-     * @return array{total: float, bills: int, cancelled: int, cash: float, card: float, voucher: float, avg: float}
+     * @return array{total: float, bills: int, cancelled: int, cash: float, card: float, avg: float}
      */
     private function summarise(array $rows): array
     {
@@ -126,7 +126,6 @@ class SalesReportService
         $cancelled = 0;
         $cash = 0.0;
         $card = 0.0;
-        $voucher = 0.0;
 
         foreach ($rows as $r) {
             $total += (float) ($r['total_sales'] ?? 0);
@@ -134,7 +133,6 @@ class SalesReportService
             $cancelled += (int) ($r['cancelled_count'] ?? 0);
             $cash += (float) ($r['cash_total'] ?? 0);
             $card += (float) ($r['card_total'] ?? 0);
-            $voucher += (float) ($r['voucher_total'] ?? 0);
         }
 
         $totalRounded = round($total, 2);
@@ -146,7 +144,6 @@ class SalesReportService
             'cancelled' => $cancelled,
             'cash'      => round($cash, 2),
             'card'      => round($card, 2),
-            'voucher'   => round($voucher, 2),
             'avg'       => $avg,
         ];
     }
@@ -177,7 +174,8 @@ class SalesReportService
             );
 
             foreach ($rows as $r) {
-                if (strtoupper(trim((string) ($r['sale_type'] ?? ''))) !== 'SYSTEM') {
+                $saleType = strtoupper(trim((string) ($r['sale_type'] ?? '')));
+                if (!in_array($saleType, [ShiftSale::SYSTEM, ShiftSale::COMBINED], true)) {
                     continue;
                 }
                 $startedAt = trim((string) ($r['started_at'] ?? ''));
@@ -211,7 +209,7 @@ class SalesReportService
      *
      * @param array<int, array<string, mixed>> $rows
      * @param array<int, array<string, mixed>> $typeMap
-     * @return array<int, array{name: string, note: string, bills: int, cash: float, card: float, voucher: float, total: float}>
+     * @return array<int, array{name: string, note: string, bills: int, cash: float, card: float, total: float}>
      */
     private function dailyTable(array $rows, array $typeMap): array
     {
@@ -223,22 +221,24 @@ class SalesReportService
             $typeName = trim((string) ($type['name'] ?? ('Shift #' . $tid)));
             $name = $code !== '' ? ($code . ' · ' . $typeName) : $typeName;
 
-            $isManual = strtoupper(trim((string) ($r['sale_type'] ?? ''))) === 'MANUAL';
+            $saleType = strtoupper(trim((string) ($r['sale_type'] ?? '')));
             $startTs = !empty($r['started_at']) ? strtotime((string) $r['started_at']) : false;
             $endTs = !empty($r['ended_at']) ? strtotime((string) $r['ended_at']) : false;
             $startHm = $startTs !== false ? date('H:i', $startTs) : substr((string) ($type['start_time'] ?? ''), 0, 5);
             $endHm = $endTs !== false ? date('H:i', $endTs) : substr((string) ($type['end_time'] ?? ''), 0, 5);
             $window = ($startHm !== '' && $endHm !== '') ? ($startHm . ' – ' . $endHm) : '—';
-            $note = ($isManual ? 'Manual · ' : 'System · ') . $window;
+            $sourcePrefix = $saleType === ShiftSale::COMBINED
+                ? 'System + Manual · '
+                : ($saleType === ShiftSale::MANUAL ? 'Manual · ' : 'System · ');
+            $note = $sourcePrefix . $window;
 
             $table[] = [
-                'name'    => $name,
-                'note'    => $note,
-                'bills'   => (int) ($r['bill_count'] ?? 0),
-                'cash'    => round((float) ($r['cash_total'] ?? 0), 2),
-                'card'    => round((float) ($r['card_total'] ?? 0), 2),
-                'voucher' => round((float) ($r['voucher_total'] ?? 0), 2),
-                'total'   => round((float) ($r['total_sales'] ?? 0), 2),
+                'name'  => $name,
+                'note'  => $note,
+                'bills' => (int) ($r['bill_count'] ?? 0),
+                'cash'  => round((float) ($r['cash_total'] ?? 0), 2),
+                'card'  => round((float) ($r['card_total'] ?? 0), 2),
+                'total' => round((float) ($r['total_sales'] ?? 0), 2),
             ];
         }
 
@@ -253,7 +253,7 @@ class SalesReportService
      * @return array{
      *   0: array<int, string>,
      *   1: array<int, float>,
-     *   2: array<int, array{name: string, note: string, bills: int, cash: float, card: float, voucher: float, total: float}>
+     *   2: array<int, array{name: string, note: string, bills: int, cash: float, card: float, total: float}>
      * }
      */
     private function dailySeries(
@@ -283,7 +283,6 @@ class SalesReportService
             $bills = 0;
             $cash = 0.0;
             $card = 0.0;
-            $voucher = 0.0;
             $total = 0.0;
             $codes = [];
 
@@ -291,7 +290,6 @@ class SalesReportService
                 $bills += (int) ($r['bill_count'] ?? 0);
                 $cash += (float) ($r['cash_total'] ?? 0);
                 $card += (float) ($r['card_total'] ?? 0);
-                $voucher += (float) ($r['voucher_total'] ?? 0);
                 $total += (float) ($r['total_sales'] ?? 0);
 
                 $tid = (int) ($r['shift_type_id'] ?? 0);
@@ -314,13 +312,12 @@ class SalesReportService
                 }
 
                 $table[] = [
-                    'name'    => $isWeekly ? $cursor->format('D, j M') : $cursor->format('j M (D)'),
-                    'note'    => $note,
-                    'bills'   => $bills,
-                    'cash'    => round($cash, 2),
-                    'card'    => round($card, 2),
-                    'voucher' => round($voucher, 2),
-                    'total'   => $totalRounded,
+                    'name'  => $isWeekly ? $cursor->format('D, j M') : $cursor->format('j M (D)'),
+                    'note'  => $note,
+                    'bills' => $bills,
+                    'cash'  => round($cash, 2),
+                    'card'  => round($card, 2),
+                    'total' => $totalRounded,
                 ];
             }
 
